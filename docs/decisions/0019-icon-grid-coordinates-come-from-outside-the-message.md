@@ -133,6 +133,20 @@ A remembered association (step 3) that no longer passes the match of D3, for
 example because the file was replaced, is dropped, and resolution falls
 through to step 4 (this record's call).
 
+The folder of step 4 is read at its top level only, never the folders
+below it. When files there hold coordinates for a grid that disagree, so
+that attaching them all would be refused, the host asks the user which to
+use rather than picking one; files that agree, such as a CLAT and a CLON, or
+two copies of one CLAT, are all attached (owner decision 3 on #1987,
+2026-12-15). The extension remembers in step 3 only files the user chose,
+not ones it found in the folder (#1987).
+
+Attaching a half the session already has, with the same value at every
+point, changes nothing and is not refused; other values for it are refused,
+and the first kept (owner decision 1 on #1987). A host can't ask a session
+which grids it holds coordinates for, and doesn't need to: it tracks what it
+attached itself (owner decision 2 on #1987, which defers such a listing).
+
 A CLAT without its CLON, or the reverse, is held by the session until its
 partner arrives, from the same file or a later attach. Until then the grid
 stays unresolved (this record's call).
@@ -440,8 +454,6 @@ or the implementing issue:
 - Which source wins when two match the same grid key, for example CLAT/CLON
   in the file (16-bit) and an attached grid NetCDF (exact). The order in D2
   says the in-file pair; precision would say the NetCDF.
-- What happens when two candidate files for one key are found in the same
-  folder, and how deep the folder scan of D2 step 4 goes.
 - Whether a session can drop attached coordinates, or only gain them.
 - Whether the model-name table is keyed on the center and grid number
   (coarse, and a number could be reused) or on the UUID (exact, and needs

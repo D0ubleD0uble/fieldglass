@@ -31,15 +31,26 @@ pub(crate) struct FileSource {
 
 impl FileSource {
     /// Open the file at `path`. A folder, or anything else that is not a
-    /// plain file, is refused rather than read.
+    /// plain file, is refused rather than read: asked before it is opened,
+    /// since opening a named pipe waits for a writer that may never come.
     pub(crate) fn open(path: &Path) -> Result<Self, FieldglassError> {
-        let file = File::open(path).map_err(FieldglassError::Io)?;
-        let metadata = file.metadata().map_err(FieldglassError::Io)?;
-        if !metadata.is_file() {
-            return Err(FieldglassError::Io(std::io::Error::new(
+        let not_a_file = || {
+            FieldglassError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 format!("{} is not a file", path.display()),
-            )));
+            ))
+        };
+        if !std::fs::metadata(path)
+            .map_err(FieldglassError::Io)?
+            .is_file()
+        {
+            return Err(not_a_file());
+        }
+        let file = File::open(path).map_err(FieldglassError::Io)?;
+        // Asked again of what was opened, in case the path changed between.
+        let metadata = file.metadata().map_err(FieldglassError::Io)?;
+        if !metadata.is_file() {
+            return Err(not_a_file());
         }
         Ok(Self {
             file: Mutex::new(file),
@@ -171,5 +182,23 @@ mod tests {
             source.read(ByteRange::new(0, 4)).expect("head").as_ref(),
             b"GRIB"
         );
+    }
+
+    /// A named pipe beside an ICON field is refused at once: opening one to
+    /// read waits for a writer, which would hang the extension's folder scan.
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_is_refused_without_opening_it() {
+        let dir = std::env::temp_dir().join(format!("fieldglass-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let fifo = dir.join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo");
+        let refused = FileSource::open(&fifo);
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+        assert!(refused.is_err(), "a named pipe is no file");
     }
 }

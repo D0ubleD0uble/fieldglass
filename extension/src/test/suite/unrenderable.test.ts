@@ -46,6 +46,9 @@ interface Case {
   placement: string;
   /** What the message says about why, as a user reads it. */
   reason: RegExp;
+  /** The one button the page offers for it, where it offers one: an ICON
+   *  field's grid can be chosen (#1987). */
+  button?: RegExp;
 }
 
 const CASES: Case[] = [
@@ -115,7 +118,8 @@ const CASES: Case[] = [
     name: "an unstructured grid whose positions are in another file (3.101, #1985)",
     bytes: () => grib2("icon_d2_t_2m.grib2"),
     placement: "grid_unresolved",
-    reason: /^the grid's cell positions are in a separate file, which Fieldglass can't open alongside this one yet\.$/,
+    reason: /^the cell positions of grid 47 \(ICON-D2\) are in its CLAT and CLON files, which aren't open\.$/,
+    button: /<button type="button" class="choose-grid">/,
   },
 ];
 
@@ -138,7 +142,13 @@ suite("an unrenderable message names its reason (#1465)", () => {
         assert.ok(!/dimensions unknown/.test(note), `no stale wording: ${note}`);
         const reason = note.slice("Render not available: ".length);
         assert.match(reason, c.reason, `${c.name}: ${note}`);
-        assert.ok(!editor.html().includes("<button"), "and nothing to press");
+        const buttons = editor.html().match(/<button[^>]*>/g) ?? [];
+        if (c.button) {
+          assert.strictEqual(buttons.length, 1, buttons.join(" "));
+          assert.match(buttons[0], c.button);
+        } else {
+          assert.deepStrictEqual(buttons, [], "and nothing to press");
+        }
       } finally {
         editor.close();
         fs.rmSync(dir, { recursive: true, force: true });

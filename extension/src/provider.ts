@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as fs from "fs";
 import * as path from "path";
 
 import {
@@ -12,7 +13,8 @@ import {
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
-import { displayProjectionSummary, gridFamilyName, isUnmodeled } from "./grid-names";
+import { displayProjectionSummary, gridFamilyName, gridPublishedAt, isUnmodeled, unstructuredGridName } from "./grid-names";
+import { gridKey, RememberedGridFiles } from "./grid-files";
 import {
   ATTR_FULL_LIMIT,
   cutAtCharacter,
@@ -74,7 +76,7 @@ import {
   type RenderedGrid,
   type RenderOptions,
 } from "./native";
-import type { ViewSpec } from "./api.generated";
+import type { UnstructuredGridInfo, ViewSpec } from "./api.generated";
 import { AsyncOffThread, CanceledError, isCanceled, isSuperseded, type OffThread } from "./off-thread";
 import { paletteDefaultOf, paletteNoteFor, withPaletteDefault } from "./palette-default";
 import {
@@ -329,12 +331,18 @@ interface OpenInNewPanelMessage {
   variableIndex?: unknown;
 }
 
+/** The file page's Choose Grid File… button (#1987). */
+interface ChooseGridFileMessage {
+  type: "chooseGridFile";
+}
+
 /** A message from the editor page, with the number the page was written
  *  under (#1217). Untrusted, as everything from a webview is. */
 type WebviewMessage = (
   | EditP1Message
   | ReadyMessage
   | OpenInNewPanelMessage
+  | ChooseGridFileMessage
 ) & { page?: unknown };
 
 /** The most of a page's saved view a panel opened from it is written with,
@@ -434,6 +442,8 @@ export class FieldglassEditorProvider
   } {
     useColorTableStore(context.globalState);
     const provider = new FieldglassEditorProvider();
+    // The grid files chosen for ICON fields (#1987, ADR-0019 D5).
+    provider.useGridStore(context.globalStorageUri.fsPath);
     const opts = { supportsMultipleEditorsPerDocument: true };
     return {
       provider,
@@ -479,6 +489,14 @@ export class FieldglassEditorProvider
         vscode.commands.registerCommand(FieldglassEditorProvider.openViewCommand, (file?: unknown) =>
           provider.openViewFile(file),
         ),
+        // Choose Grid File… for the ICON fields of the active editor, and
+        // forget the files chosen before (#1987).
+        vscode.commands.registerCommand(FieldglassEditorProvider.chooseGridFileCommand, () =>
+          provider.chooseGridFilesForActive(),
+        ),
+        vscode.commands.registerCommand(FieldglassEditorProvider.forgetGridFilesCommand, () =>
+          provider.forgetGridFiles(),
+        ),
       ],
     };
   }
@@ -495,6 +513,11 @@ export class FieldglassEditorProvider
   /** Open View… (#1528): a saved `.fgview.json`, or a PNG's view. Checked
    *  against `package.json` by `view-file.test.ts`. */
   public static readonly openViewCommand = "fieldglass.openView";
+
+  /** Choose Grid File… and Forget Remembered Grid Files (#1987). Checked
+   *  against `package.json` by `icon-grid-files.test.ts`. */
+  public static readonly chooseGridFileCommand = "fieldglass.chooseGridFile";
+  public static readonly forgetGridFilesCommand = "fieldglass.forgetGridFiles";
 
   /** Open the TIFF the Explorer menu was used on with the TIFF view type, or
    *  each TIFF in the selection when the clicked file is one of several
@@ -944,6 +967,7 @@ export class FieldglassEditorProvider
       page,
       contents,
       zipRefusal,
+      this.gridsNeeded(document, messages),
     );
   }
 
@@ -990,6 +1014,243 @@ export class FieldglassEditorProvider
   }
 
   // -------------------------------------------------------------------------
+  // ICON grids (#1987, ADR-0019 D2)
+  // -------------------------------------------------------------------------
+
+  /** Where the grid files chosen for each grid are remembered, from
+   *  `register`; none in a provider built without an extension context. */
+  private _gridStore: RememberedGridFiles | undefined;
+
+  /** Remember chosen grid files in `folder`, the extension's
+   *  `globalStorageUri`. */
+  public useGridStore(folder: string): void {
+    this._gridStore = new RememberedGridFiles(folder);
+  }
+
+  /** What each GRIB2 document has had attached, by its URI string. The
+   *  session can't be asked which grids it holds (owner decision 2 on #1987),
+   *  so the extension keeps track: every handle opened on the document again
+   *  is given the same files, once, and a file already attached is never
+   *  attached again. Dropped with the document's last panel. */
+  private readonly _gridsByDoc = new Map<string, DocumentGrids>();
+
+  /** Give a GRIB2 handle just opened on `document` the coordinates its ICON
+   *  fields need. The first handle of a document looks for them, in ADR-0019
+   *  D2's order after the session's own: the files remembered for the grid,
+   *  then the files beside the document. Every later handle is given the
+   *  files the first was. */
+  private prepareGridFiles(document: FieldglassDocument, handle: Handle): void {
+    if (document.uri.scheme !== "file" || handle.format() !== "grib2") return;
+    const key = document.uri.toString();
+    const known = this._gridsByDoc.get(key);
+    if (known) {
+      for (const file of known.attached) attachGridFile(handle, file);
+      return;
+    }
+    const grids: DocumentGrids = { attached: [], disagreeing: [] };
+    this._gridsByDoc.set(key, grids);
+    const native = loadNative();
+    if (!native) return;
+    let needed = unresolvedGrids(handle);
+    if (needed.size === 0) return;
+    // The files chosen for the grid before. One that no longer fits it, as
+    // when it was replaced or moved, is forgotten, and the folder is looked
+    // in instead.
+    const store = this.readableGridStore();
+    if (store) {
+      for (const grid of needed.keys()) {
+        const files = store.get(grid);
+        if (!files) continue;
+        const trial = tryGridFiles(native, document, files);
+        if (trial.placed.has(grid)) {
+          for (const file of files) attachTracked(handle, file, grids);
+        } else {
+          store.forget(grid);
+        }
+      }
+      needed = unresolvedGrids(handle);
+      if (needed.size === 0) return;
+    }
+    // The files beside it. Those that hold coordinates for its grids are
+    // attached together where they agree; where they don't, the user is
+    // asked which to use (owner decision 3 on #1987).
+    const beside = gridFilesBeside(native, document);
+    if (beside.length === 0) return;
+    if (tryGridFiles(native, document, beside).refused === null) {
+      for (const file of beside) attachTracked(handle, file, grids);
+    } else {
+      grids.disagreeing = beside;
+    }
+  }
+
+  /** The store, once it has been read whole: a damaged one is cleared and
+   *  the user told, rather than read in part. */
+  private readableGridStore(): RememberedGridFiles | undefined {
+    const store = this._gridStore;
+    if (!store) return undefined;
+    if (store.read().damaged) {
+      store.clear();
+      void reportProblem("warning", {
+        summary: "Fieldglass: the remembered grid files couldn't be read, so they were forgotten. Choose them again with Choose Grid File….",
+        details: `The file ${store.file} isn't one Fieldglass wrote.`,
+      });
+    }
+    return store;
+  }
+
+  /** What the editor page says about the grids `document`'s fields wait
+   *  for: each grid's name, where DWD publishes its CLAT and CLON, and the
+   *  files beside the document that disagree. */
+  private gridsNeeded(document: FieldglassDocument, messages: MessageListing[] | undefined): GridNeeded[] {
+    const grids = new Map<string, GridNeeded>();
+    for (const m of messages ?? []) {
+      const g = m.unstructuredGrid;
+      if (m.placement !== "grid_unresolved" || g == null) continue;
+      const k = gridKey(g);
+      const known = grids.get(k);
+      if (known) {
+        known.fields += 1;
+        continue;
+      }
+      grids.set(k, { name: unstructuredGridName(g), publishedAt: gridPublishedAt(g.model), fields: 1, disagreeing: [] });
+    }
+    const disagreeing = this._gridsByDoc.get(document.uri.toString())?.disagreeing ?? [];
+    for (const g of grids.values()) g.disagreeing = disagreeing.map((f) => path.basename(f));
+    return [...grids.values()];
+  }
+
+  /** Choose Grid File… (#1987): ask which files hold the coordinates of the
+   *  grids `document`'s fields wait for, attach them, and draw again.
+   *
+   *  Where the files beside the document disagree, they are offered first,
+   *  with Browse… for any other. Each chosen file is attached on its own,
+   *  so one that fits no field is skipped and reported without failing the
+   *  rest (ADR-0019 D2 step 5). Once a grid is placed, the files are
+   *  remembered for it. */
+  public async chooseGridFiles(document: FieldglassDocument): Promise<void> {
+    const key = document.uri.toString();
+    const handle = this._handlesByDoc.get(key);
+    if (!handle) return;
+    const before = unresolvedGrids(handle);
+    if (before.size === 0) {
+      void vscode.window.showInformationMessage("Fieldglass: every field in this file already has its grid.");
+      return;
+    }
+    let grids = this._gridsByDoc.get(key);
+    if (!grids) {
+      grids = { attached: [], disagreeing: [] };
+      this._gridsByDoc.set(key, grids);
+    }
+    const names = [...before.values()].map(unstructuredGridName).join(", ");
+    const picked = await this.pickGridFiles(document, names, grids.disagreeing);
+    if (!picked || picked.length === 0) return;
+    // The handles drawing this document: its own, and any a render panel
+    // holds of its own (#1204). Each gets the same files.
+    const handles = new Set<Handle>([handle]);
+    for (const [panel, doc] of this._renderPanelDocs) {
+      const held = doc === key ? this._renderPanelGates.get(panel)?.handle : undefined;
+      if (held) handles.add(held);
+    }
+    const skipped: string[] = [];
+    for (const file of picked) {
+      if (grids.attached.includes(file)) continue;
+      try {
+        handle.attachGridFile(file);
+      } catch (err) {
+        skipped.push(`${path.basename(file)}: ${errorText(err)}`);
+        continue;
+      }
+      grids.attached.push(file);
+      for (const other of handles) if (other !== handle) attachGridFile(other, file);
+    }
+    const after = unresolvedGrids(handle);
+    const store = document.uri.scheme === "file" ? this.readableGridStore() : undefined;
+    for (const grid of before.keys()) {
+      if (after.has(grid)) continue;
+      store?.remember(grid, grids.attached);
+    }
+    if (after.size < before.size) grids.disagreeing = [];
+    if (skipped.length > 0) {
+      void reportProblem("warning", {
+        summary: skipped.length === 1
+          ? "Fieldglass: 1 file holds no coordinates for this file's grid, and was skipped. Details has why."
+          : `Fieldglass: ${skipped.length} files hold no coordinates for this file's grid, and were skipped. Details has why.`,
+        details: skipped.join("\n"),
+      });
+    } else if (after.size > 0) {
+      const still = [...after.values()].map(unstructuredGridName).join(", ");
+      void vscode.window.showInformationMessage(
+        `Fieldglass: ${still} still needs more of its coordinates. Choose its CLAT and CLON files, or its grid file.`,
+      );
+    }
+    for (const panel of this._panelsByDoc.get(key) ?? []) this.writeEditorPage(document, panel);
+    for (const [panel, doc] of this._renderPanelDocs) {
+      if (doc === key) this._renderPanelBuilders.get(panel)?.();
+    }
+  }
+
+  /** The files the user picks for `names`: from `disagreeing` first when
+   *  there are any, else from the file dialog. */
+  private async pickGridFiles(
+    document: FieldglassDocument,
+    names: string,
+    disagreeing: readonly string[],
+  ): Promise<string[] | undefined> {
+    const browse = async (): Promise<string[] | undefined> => {
+      const uris = await vscode.window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectFolders: false,
+        canSelectMany: true,
+        defaultUri: vscode.Uri.joinPath(document.uri, ".."),
+        openLabel: "Use as Grid",
+        title: `Choose the CLAT and CLON files, or the grid file, for ${names}`,
+      });
+      return uris?.filter((u) => u.scheme === "file").map((u) => u.fsPath);
+    };
+    if (disagreeing.length === 0) return browse();
+    const items: Array<vscode.QuickPickItem & { file: string | null }> = [
+      ...disagreeing.map((file) => ({ label: path.basename(file), description: path.dirname(file), file })),
+      { label: "Browse…", description: "Choose other files", file: null },
+    ];
+    const chosen = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      title: `Choose the grid files for ${names}`,
+      placeHolder: "These files in the folder hold coordinates for this grid, and some of them disagree. Pick the ones to use.",
+    });
+    if (!chosen || chosen.length === 0) return undefined;
+    const files = chosen.flatMap((c) => (c.file === null ? [] : [c.file]));
+    if (chosen.some((c) => c.file === null)) files.push(...((await browse()) ?? []));
+    return files;
+  }
+
+  /** Choose Grid File… from the Command Palette: for the GRIB file in the
+   *  active editor. */
+  public async chooseGridFilesForActive(): Promise<void> {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    const uri = input instanceof vscode.TabInputCustom ? input.uri : undefined;
+    const document = uri ? this._editorDocs.get(uri.toString()) : undefined;
+    const handle = document ? this._handlesByDoc.get(document.uri.toString()) : undefined;
+    if (!document || !handle || unresolvedGrids(handle).size === 0) {
+      void vscode.window.showInformationMessage(
+        "Fieldglass: Choose Grid File… is for an open GRIB2 file with an ICON field whose grid isn't open.",
+      );
+      return;
+    }
+    await this.chooseGridFiles(document);
+  }
+
+  /** Fieldglass: Forget Remembered Grid Files. Files already attached to an
+   *  open file stay attached until it is closed. */
+  public forgetGridFiles(): void {
+    const forgotten = this._gridStore?.clear() ?? 0;
+    void vscode.window.showInformationMessage(
+      forgotten === 1
+        ? "Fieldglass: forgot the grid files chosen for 1 grid. Open files keep theirs until closed."
+        : `Fieldglass: forgot the grid files chosen for ${forgotten} grids. Open files keep theirs until closed.`,
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Edit pipeline
   // -------------------------------------------------------------------------
 
@@ -1007,6 +1268,9 @@ export class FieldglassEditorProvider
       case "edit-p1":
         if (!isNonNegativeInt(msg.messageIndex) || !isNonNegativeInt(msg.value)) return;
         this.applyP1Edit(document, msg.messageIndex, msg.value);
+        return;
+      case "chooseGridFile":
+        void this.chooseGridFiles(document);
         return;
     }
   }
@@ -1627,6 +1891,7 @@ export class FieldglassEditorProvider
         const handle = native.open(document.bytes);
         // Its file, for the worker thread that draws it (#1060).
         this.offThread.register(handle, { bytes: document.bytes });
+        this.prepareGridFiles(document, handle);
         return handle;
       } catch (err) {
         return `The file ${name} could not be opened again: ${errorText(err)}`;
@@ -2390,6 +2655,7 @@ export class FieldglassEditorProvider
           this._handlesByDoc.delete(key);
           this._netcdfHandlesByDoc.delete(key);
           this._zipRefusals.delete(key);
+          this._gridsByDoc.delete(key);
         }
       }
     });
@@ -2422,6 +2688,8 @@ export class FieldglassEditorProvider
     const key = document.uri.toString();
     this._reverts.set(key, (this._reverts.get(key) ?? 0) + 1);
     this._handlesByDoc.delete(key);
+    // A file read from disk again is looked at afresh: its grids may differ.
+    this._gridsByDoc.delete(key);
     this._netcdfHandlesByDoc.delete(key);
     this._zipRefusals.delete(key);
     // The render panels drawing the old file, before an editor's metadata
@@ -2498,6 +2766,7 @@ export class FieldglassEditorProvider
     try {
       const handle = native.open(document.bytes);
       this.offThread.register(handle, { bytes: document.bytes });
+      this.prepareGridFiles(document, handle);
       this._handlesByDoc.set(document.uri.toString(), handle);
       return listMessages(handle);
     } catch (err) {
@@ -2526,6 +2795,7 @@ export class FieldglassEditorProvider
       // Dropped, and closed, with the document's last panel (`trackPanel`).
       if (handle) {
         this.offThread.register(handle, { bytes: document.bytes });
+        this.prepareGridFiles(document, handle);
         this._handlesByDoc.set(key, handle);
       }
       return handle;
@@ -5370,6 +5640,164 @@ function packingCell(
   return native?.packingLabel(packing) ?? packing;
 }
 
+/** What the extension has attached to one GRIB2 document's handles
+ *  (#1987). */
+interface DocumentGrids {
+  /** The files attached, in order, as paths. */
+  attached: string[];
+  /** Files beside the document that hold coordinates for its grids and
+   *  disagree with each other, for the user to choose among. Empty once a
+   *  choice places a grid. */
+  disagreeing: string[];
+}
+
+/** One ICON grid the file page says a field waits for (#1987). */
+export interface GridNeeded {
+  /** `grid 47 (ICON-D2)`. */
+  name: string;
+  /** Where DWD publishes its CLAT and CLON, when the model is known. */
+  publishedAt: { clat: string; clon: string } | null;
+  /** How many fields in the file are on it. */
+  fields: number;
+  /** The names of the files beside the document that disagree. */
+  disagreeing: string[];
+}
+
+/** The ICON grids of `handle`'s fields that have no coordinates yet, by
+ *  {@link gridKey}. Read from the placement, never from a refusal's words. */
+function unresolvedGrids(handle: Handle): Map<string, UnstructuredGridInfo> {
+  const out = new Map<string, UnstructuredGridInfo>();
+  for (const m of listMessages(handle)) {
+    if (m.placement === "grid_unresolved" && m.unstructuredGrid != null) out.set(gridKey(m.unstructuredGrid), m.unstructuredGrid);
+  }
+  return out;
+}
+
+/** The ICON grids of `handle`'s fields that are placed, by {@link gridKey}. */
+function placedGrids(handle: Handle): Set<string> {
+  const out = new Set<string>();
+  for (const m of listMessages(handle)) {
+    if (m.placement === "placed" && m.unstructuredGrid != null) out.add(gridKey(m.unstructuredGrid));
+  }
+  return out;
+}
+
+/** Attach `file` to `handle`; whether it was taken. A file that was taken
+ *  before by another handle on the same bytes is taken again, so a refusal
+ *  here means the file changed since. */
+function attachGridFile(handle: Handle, file: string): boolean {
+  try {
+    handle.attachGridFile(file);
+    return true;
+  } catch (err) {
+    console.error(`[Fieldglass] ${file} no longer fits this file's grid:`, err);
+    return false;
+  }
+}
+
+/** Attach `file` to `handle` and note it in `grids`, unless it is there. */
+function attachTracked(handle: Handle, file: string, grids: DocumentGrids): void {
+  if (grids.attached.includes(file)) return;
+  if (attachGridFile(handle, file)) grids.attached.push(file);
+}
+
+/** What attaching `files`, in order, to a fresh session over `document`
+ *  does, without touching the document's own: the grids then placed, or the
+ *  refusal of the first that didn't fit. The session decides; nothing here
+ *  reads a refusal's words. */
+function tryGridFiles(
+  native: FieldglassNative,
+  document: FieldglassDocument,
+  files: readonly string[],
+): { placed: Set<string>; refused: unknown } {
+  const scratch = native.open(document.bytes);
+  try {
+    for (const file of files) {
+      try {
+        scratch.attachGridFile(file);
+      } catch (err) {
+        return { placed: new Set(), refused: err ?? "refused" };
+      }
+    }
+    return { placed: placedGrids(scratch), refused: null };
+  } finally {
+    scratch.close();
+  }
+}
+
+/** The files at the top level of `document`'s folder that hold coordinates
+ *  for one of its fields, by name (ADR-0019 D2 step 4, owner decision 3 on
+ *  #1987). Each is asked of a session over the document's bytes, which reads
+ *  a file's headers and refuses one that holds nothing for it there; only a
+ *  file that fits has its coordinates read. Folders below are not looked in. */
+function gridFilesBeside(native: FieldglassNative, document: FieldglassDocument): string[] {
+  const self = path.resolve(document.uri.fsPath);
+  const folder = path.dirname(self);
+  let names: string[];
+  try {
+    names = fs.readdirSync(folder).sort();
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  let scratch: Handle | undefined;
+  try {
+    for (const name of names) {
+      const file = path.join(folder, name);
+      if (file === self) continue;
+      try {
+        if (!fs.statSync(file).isFile()) continue;
+      } catch {
+        continue;
+      }
+      scratch ??= native.open(document.bytes);
+      try {
+        scratch.attachGridFile(file);
+      } catch {
+        // Not this file's grid, or no coordinates at all. A refused attach
+        // keeps nothing, so the same session asks the next file.
+        continue;
+      }
+      found.push(file);
+      // It holds coordinates now: the next file is asked of a fresh one.
+      scratch.close();
+      scratch = undefined;
+    }
+  } finally {
+    scratch?.close();
+  }
+  return found;
+}
+
+/** The file page's note on the ICON grids its fields wait for (#1987): which
+ *  grid, where DWD publishes its CLAT and CLON (as text: nothing is
+ *  fetched), the files beside it that disagree, and Choose Grid File…. */
+function renderGridsNeeded(grids: readonly GridNeeded[]): string {
+  if (grids.length === 0) return "";
+  const notes = grids.map((g) => {
+    const which = g.fields === 1 ? "A field in this file is" : `${g.fields} fields in this file are`;
+    const lines = [
+      `${which} on ${escapeHtml(g.name)}, whose cell positions are in two other files, its CLAT and CLON. The grid's NetCDF file holds them too.`,
+    ];
+    if (g.publishedAt) {
+      lines.push(
+        `DWD publishes them at <code>${escapeHtml(g.publishedAt.clat)}</code> and <code>${escapeHtml(g.publishedAt.clon)}</code>.`,
+      );
+    }
+    if (g.disagreeing.length > 0) {
+      lines.push(
+        `These files in the same folder hold coordinates for it, and some of them disagree. Choose which to use: ${g.disagreeing.map((f) => `<code>${escapeHtml(f)}</code>`).join(", ")}.`,
+      );
+    }
+    return `<p>${lines.join(" ")}</p>`;
+  });
+  return `
+    <div class="grid-needed" role="note">
+      ${notes.join("\n      ")}
+      <button type="button" class="choose-grid">Choose Grid File…</button>
+    </div>`;
+}
+
 function messageIsRenderable(m: Pick<MessageListing, "placement">): boolean {
   // An unplaceable grid still draws in its own grid coordinates. One whose
   // placement Rust refuses is `"refused"` (#2119), and every other value,
@@ -5387,7 +5815,9 @@ function messageIsRenderable(m: Pick<MessageListing, "placement">): boolean {
  *  `nj`), and keeps no list of families of its own. `label` is the file's text
  *  for an unsupported template, so the caller escapes the result before it
  *  reaches markup. */
-export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" | "placementRefusal">): string {
+export function unrenderableReason(
+  m: Pick<MessageListing, "placement" | "grid" | "placementRefusal"> & { unstructuredGrid?: UnstructuredGridInfo | null },
+): string {
   // The reader's own reason, where it read the grid and refused to place it
   // (#2103, #2119), such as a HEALPix grid whose `Lo` is coded missing or
   // whose scanning mode it does not place. Truer than any reason read off the
@@ -5402,11 +5832,15 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
     case "refused":
       // Rust always says why with `placementRefusal`, handled above.
       return "the file is damaged where it says where the grid's points go.";
-    case "grid_unresolved":
+    case "grid_unresolved": {
       // A GRIB2 §3.101 grid, such as ICON's, names its grid and leaves the
-      // cell positions to other files (DWD's CLAT and CLON). Choosing them
-      // is #1987.
-      return "the grid's cell positions are in a separate file, which Fieldglass can't open alongside this one yet.";
+      // cell positions to other files: DWD's CLAT and CLON, or the grid's
+      // NetCDF file. The file page offers Choose Grid File… (#1987).
+      const g = m.unstructuredGrid;
+      return g != null
+        ? `the cell positions of ${unstructuredGridName(g)} are in its CLAT and CLON files, which aren't open.`
+        : "the grid's cell positions are in separate files, which aren't open.";
+    }
     case "no_raster": {
       const grid = m.grid;
       if (grid == null) return "the message states no grid.";
@@ -5431,7 +5865,7 @@ function unsupportedGridReason(label: string | undefined): string {
 }
 
 /** The line shown in place of a Render button. */
-function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid" | "placementRefusal">): string {
+function renderUnavailableText(m: Pick<MessageListing, "placement" | "grid" | "placementRefusal" | "unstructuredGrid">): string {
   return `Render not available: ${unrenderableReason(m)}`;
 }
 
@@ -5680,6 +6114,8 @@ export function renderHtml(
   // Why a ZIP archive (format `zip`) held no Zarr store this build reads
   // (#2066).
   zipRefusal?: string,
+  // The ICON grids the file's fields wait for (#1987).
+  gridsNeeded: readonly GridNeeded[] = [],
 ): string {
   // FORMAT_LABELS is a closed Record<string, string>; `format` originates
   // from native detect_bytes which returns one of a fixed set of tokens.
@@ -5762,7 +6198,7 @@ export function renderHtml(
       </tr>`;
     }).join("");
     const fcstHeader = editable ? "Fcst (p1)" : "Fcst";
-    bodyContent = `
+    bodyContent = `${renderGridsNeeded(gridsNeeded)}
     <div class="table-scroll">
     <table>
       <thead>
@@ -5978,6 +6414,9 @@ ${codiconStyles(webview)}
     button:disabled { opacity: 0.4; cursor: default; }
     .render-na { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
     .render-legend { font-size: 0.75rem; color: var(--vscode-descriptionForeground); }
+    .grid-needed { margin: 0.5rem 0 1rem; max-width: 60em; }
+    .grid-needed p { margin: 0 0 0.5rem; }
+    .grid-needed code { overflow-wrap: anywhere; }
   </style>
 </head>
 <body>

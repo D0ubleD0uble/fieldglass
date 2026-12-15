@@ -194,14 +194,15 @@ The session itself finds CLAT and CLON already in the file, and coordinates
 already attached. After that the extension looks in order: the UUID-to-file
 association it remembers in `globalStorageUri` (dropped if the file no longer
 matches), sibling files in the same folder (headers only), and files the user
-picks with Choose grid file... (#1987), which accepts more than one file
-because DWD publishes CLAT and CLON separately. It reads the
-`grid_unresolved` placement to decide to offer that, never the refusal's
-text. A grid NetCDF of up to 1.86 GB is read by range through a file-backed
-source rather than handed over whole. The session side is
-`Session::attach_grid_source` (shipped #1988); `attachGrid(bytes)` takes a
-grid file too, but copies all of it, so the extension still needs a
-file-backed source for its picker.
+picks with Choose Grid File… (shipped #1987), which accepts more than one
+file because DWD publishes CLAT and CLON separately. The folder is read at its
+top level only, and files there that disagree are offered to the user rather
+than picked from. It reads the `grid_unresolved` placement to decide to offer
+that, never the refusal's text, and tracks for each document what it has
+attached. A grid NetCDF of up to 1.86 GB is read by range: the addon's
+`attachGridFile(path)` hands `Session::attach_grid_source` (shipped #1988) a
+file-backed source, so a file beside the field that holds nothing for it is
+refused from its headers.
 
 The browser app passes whatever bytes its page has. opendata.dwd.de sends no
 CORS headers, so an app that wants DWD's files needs its own proxy. Neither

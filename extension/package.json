@@ -162,6 +162,10 @@
         {
           "command": "fieldglass.openInFieldglass",
           "when": "false"
+        },
+        {
+          "command": "fieldglass.chooseGridFile",
+          "when": "activeCustomEditorId == fieldglass.viewer || activeCustomEditorId == fieldglass.viewer.any"
         }
       ]
     },
@@ -184,6 +188,16 @@
       {
         "command": "fieldglass.openView",
         "title": "Open View\u2026",
+        "category": "Fieldglass"
+      },
+      {
+        "command": "fieldglass.chooseGridFile",
+        "title": "Choose Grid File\u2026",
+        "category": "Fieldglass"
+      },
+      {
+        "command": "fieldglass.forgetGridFiles",
+        "title": "Forget Remembered Grid Files",
         "category": "Fieldglass"
       }
     ],
