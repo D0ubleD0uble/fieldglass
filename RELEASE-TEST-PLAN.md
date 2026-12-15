@@ -290,7 +290,8 @@ Each file is opened once; this is where its checks are.
 | `B: samples/0.6.0/air_v2.zarr` | 16 |
 | `F: crates/fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip`, `stores/v3_nested`; any `.docx` | 18 |
 | `F: crates/fieldglass-netcdf/tests/fixtures/hdf5_float16.h5` | 19 |
-| `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif`, `strips_le_f32.tif` | 19, 22 |
+| `F: crates/fieldglass-geotiff/tests/fixtures/tiles_be_f16_deflate_pred3.tif` | 19 |
+| `F: crates/fieldglass-geotiff/tests/fixtures/strips_le_f32.tif` | 19, 22 |
 | `F: crates/fieldglass-grib2/tests/fixtures/healpix_n4_ring.grib2` | 20 |
 | `B: samples/0.6.0/air_v3.zarr` | 21 |
 | `B: samples/rtofs_ice.nc` | 16, 24 |
