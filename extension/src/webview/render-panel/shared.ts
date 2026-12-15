@@ -197,13 +197,53 @@ export interface ControlFacts {
   /** Log₁₀ has a positive floor to work from: a manual minimum above 0, or
    *  the last render's own minimum above 0. */
   logFloor: boolean;
+  /** What {@link ControlFacts.logFloor} was judged on, for the reason Log₁₀
+   *  gives while it is disabled (#1058). Left out, the reason names no value. */
+  logFloorFrom?: LogFloorFrom;
+  /** The field is stored as whole numbers (`VariableInfo.wholeNumbers`,
+   *  #1950), so its minimum is written as the color bar writes it. */
+  wholeNumbers?: boolean;
+}
+
+/** What decided whether Log₁₀ has a positive floor (#1058): the drawn field's
+ *  minimum (`null` when it has no values), the minimum typed under a Manual
+ *  range, or a refusal of log₁₀ that came with no minimum. */
+export type LogFloorFrom =
+  | { kind: "data"; min: number | null }
+  | { kind: "typed"; min: number }
+  | { kind: "refused" };
+
+/** Why Log₁₀ is disabled (#1058), with the value that rules it out where one
+ *  is known: `Log scale needs all values > 0; current min −1.800`. The field's
+ *  minimum is written as the color bar writes it, a typed one as typed. */
+export function logScaleReason(from: LogFloorFrom | undefined, whole?: boolean): string {
+  if (from && from.kind === "typed") return "Log scale needs a minimum > 0; manual min " + typesetMinus(String(from.min));
+  const needs = "Log scale needs all values > 0";
+  if (!from || from.kind === "refused") return needs + "; this field has values ≤ 0";
+  if (from.min === null) return needs + "; this field has no values";
+  return needs + "; current min " + formatReading(from.min, 4, whole);
+}
+
+/** The id of the node that holds a disabled control's reason (#1058), which
+ *  the control's `aria-describedby` names. The keyboard path (#1059) can read
+ *  a control's reason from the same node. */
+export function reasonNodeId(controlId: string): string {
+  return controlId + "-reason";
+}
+
+/** Why a slice panel's stepper for a dimension of length 1 is disabled
+ *  (#1058): there is nothing to step to. */
+export function singleSliceReason(dimName: string): string {
+  return "Nothing to step: " + dimName + " has only one slice";
 }
 
 /** What the page does with one control: `hidden` puts it away (the `hidden`
  *  attribute, the page's one way to hide a control), `disabled` leaves it on
- *  screen but not usable, and `reason` is its tooltip while that is so.
- *  `reason` is `null` for a control that is never disabled with one: its own
- *  tooltip, if any, is left alone. */
+ *  screen but not usable, and `reason` says why while that is so (#1058): the
+ *  page makes it the control's tooltip and its accessible description.
+ *  `reason` is `null` while the control is usable, and for one disabled only
+ *  while it is hidden (Play, whose row goes with it); its own tooltip, if
+ *  any, is then left as it is or put back. */
 export interface ControlState {
   hidden: boolean;
   disabled: boolean;
@@ -257,7 +297,7 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   field("colormap-fieldset", false);
   field("range-fieldset", false);
   put("range-manual-fields", !f.rangeManual);
-  put("scale-log", false, !f.logFloor, f.logFloor ? "" : "Log₁₀ needs a positive range — set a manual minimum above 0");
+  put("scale-log", false, !f.logFloor, f.logFloor ? null : logScaleReason(f.logFloorFrom, f.wholeNumbers));
 
   // Projection. Resampling acts only on a warp: Source paints the array as
   // stored (#1091).

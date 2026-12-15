@@ -1716,6 +1716,29 @@ select's list, the check marks, the slider, and the icons.
       as before. Remove the setting: the lines go back to the theme's
       foreground.
 
+## 31. A control unavailable for now says why (#1058)
+
+`extension/src/test/suite/disabled-reasons.test.ts` holds each disabled
+control's tooltip, its label's tooltip and the text its `aria-describedby`
+names to the reason, and the reason to the state as the range changes. What
+no test sees is the tooltip appearing under the pointer, and a screen reader
+reading the reason.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `sst`.** Sea ice
+is below 0 °C, and `time` and `lev` hold one slice each.
+
+- [ ] **Log₁₀ names the minimum.** Hover Log₁₀ in the Color section: it is
+      grayed out and the tooltip reads `Log scale needs all values > 0;
+      current min −1.800`. Set Color Range to Manual with a minimum of 1:
+      Log₁₀ can be ticked and the tooltip is gone. Type `-3.2`: it is grayed
+      out again, reading `… manual min −3.2`. Failure looks like a gray box
+      with no tooltip, or a tooltip that keeps an old value.
+- [ ] **One-slice steppers.** Hover the `time` stepper: `Nothing to step:
+      time has only one slice`.
+- [ ] **Screen reader.** With Orca (Linux), NVDA (Windows) or VoiceOver
+      (macOS) on, Tab to Log₁₀ while it is grayed out: the reader says the
+      reason after the control's name. Failure looks like the name alone.
+
 ---
 
 ## No manual check

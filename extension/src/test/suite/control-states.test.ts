@@ -171,14 +171,39 @@ suite("controlStates: one function decides which controls show (#1054)", () => {
     assert.deepStrictEqual(delta(facts(), facts({ animateAxes: false })), { hides: ["animate-row"], shows: [] }, "no axis to step through");
   });
 
-  test("Log₁₀ with no positive floor stays on screen, disabled, with its reason", () => {
-    const off = controlStates(facts({ logFloor: false }))["scale-log"];
-    assert.strictEqual(off.hidden, false, "shown");
-    assert.strictEqual(off.disabled, true, "disabled");
-    assert.match(off.reason ?? "", /positive/, "with the reason");
-    assert.deepStrictEqual(controlStates(facts())["scale-log"], { hidden: false, disabled: false, reason: "" }, "and none once it has one");
-    // A control that is never disabled with a reason leaves its own tooltip.
-    assert.strictEqual(controlStates(facts())["anim-play"].reason, null);
+  test("Log₁₀ with no positive floor stays on screen, disabled, with its reason and the value that rules it out (#1058)", () => {
+    const off = (logFloorFrom?: ControlFacts["logFloorFrom"], wholeNumbers?: boolean) =>
+      controlStates(facts({ logFloor: false, logFloorFrom, wholeNumbers }))["scale-log"];
+    assert.deepStrictEqual(off({ kind: "data", min: -3.2 }), {
+      hidden: false,
+      disabled: true,
+      reason: "Log scale needs all values > 0; current min −3.200",
+    }, "shown, disabled, with the field's minimum as the color bar writes it");
+    assert.strictEqual(off({ kind: "data", min: -3 }, true).reason, "Log scale needs all values > 0; current min −3", "a whole-number field's");
+    assert.strictEqual(off({ kind: "data", min: 0 }).reason, "Log scale needs all values > 0; current min 0.000", "as the color bar writes it");
+    assert.strictEqual(off({ kind: "typed", min: -3.2 }).reason, "Log scale needs a minimum > 0; manual min −3.2", "a typed minimum as typed");
+    assert.strictEqual(off({ kind: "data", min: null }).reason, "Log scale needs all values > 0; this field has no values");
+    assert.strictEqual(off({ kind: "refused" }).reason, "Log scale needs all values > 0; this field has values ≤ 0", "a refusal names no minimum");
+    assert.strictEqual(off().reason, "Log scale needs all values > 0; this field has values ≤ 0");
+    // Usable, it has no reason: the page takes the tooltip and the
+    // description away.
+    assert.deepStrictEqual(controlStates(facts({ logFloorFrom: { kind: "data", min: 2 } }))["scale-log"], { hidden: false, disabled: false, reason: null });
+  });
+
+  test("a control is given a reason exactly while it is disabled and on screen (#1058)", () => {
+    // Every combination of the facts that disable something.
+    for (const awaitingPick of [false, true]) {
+      for (const logFloor of [false, true]) {
+        const states = controlStates(facts({ awaitingPick, logFloor }));
+        for (const [id, s] of Object.entries(states)) {
+          if (s.reason !== null) assert.ok(s.disabled && s.reason.length > 0, `${id}: a reason only while disabled`);
+        }
+        // Play is disabled only while its row is put away, so it needs none.
+        if (states["anim-play"].disabled) assert.ok(states["animate-row"].hidden, "Play's row is hidden");
+        assert.strictEqual(states["anim-play"].reason, null);
+        if (states["scale-log"].disabled) assert.ok(states["scale-log"].reason, "Log₁₀ says why");
+      }
+    }
   });
 
   test("the page has every control the function names, and hides none another way", async function () {

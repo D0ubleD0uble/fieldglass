@@ -57,6 +57,7 @@ import {
   joinNotes,
   noteLine,
   layoutAxisLabels,
+  type LogFloorFrom,
   type MapWindow,
   type PickedMessage,
   MAP_MOST_ASPECT,
@@ -73,6 +74,8 @@ import {
   railTicks,
   rangeEndDecimals,
   readingFigures,
+  reasonNodeId,
+  singleSliceReason,
   unavailableItemsHtml,
   unavailableSummary,
   VECTOR_KEY_LEFT_OFF,
@@ -564,6 +567,8 @@ let messagesOffered = false;
 // the box keeps the last verdict. Enabled until something says no: a
 // ticked box restored with the page must be asked for as log₁₀.
 let logFloor = true;
+// What that verdict was judged on, which its reason names (#1058).
+let logFloorFrom: LogFloorFrom | undefined;
 
 function controlFacts() {
   const el = ((id: string) => document.getElementById(id)) as Document['getElementById'];
@@ -597,6 +602,8 @@ function controlFacts() {
     lineAxes: !!SLICE && lineAxes().length > 0,
     animateAxes: !!animate && animate.options.length > 0,
     logFloor: logFloor,
+    logFloorFrom: logFloorFrom,
+    wholeNumbers: WHOLE,
   };
 }
 
@@ -613,14 +620,64 @@ function syncControls() {
     if (s.hidden && !el.hidden && focused && focused !== document.body && el.contains(focused)) focusLost = true;
     if (el.hidden !== s.hidden) el.hidden = s.hidden;
     if (/^(INPUT|BUTTON|SELECT)$/.test(el.tagName) && (el as FormControl).disabled !== s.disabled) (el as FormControl).disabled = s.disabled;
-    if (s.reason !== null) {
-      const label = el.closest('label');
-      for (const t of label ? [el, label] : [el]) {
-        if (t.title !== s.reason) t.title = s.reason;
-      }
-    }
+    showReason(el, s.disabled ? s.reason : null);
   }
   return focusLost;
+}
+
+// A control unavailable for now says why (#1058). The reason is the
+// tooltip of the control and of its label (a disabled control gets no
+// pointer events, so its label shows the tooltip), and the text of a
+// node the control's aria-describedby names, read with the control by
+// a screen reader. The node is hidden: a description is read from a
+// hidden node it names, and the eye gets the tooltip. null takes the
+// reason away and puts the control's own tooltip back. A control with
+// no id names its node with nodeId. The panel's controls are disabled
+// with a reason only through here, so the keyboard path (#1059) can
+// read any reason from the node aria-describedby names.
+function showReason(el: HTMLElement, reason: string | null, nodeId = reasonNodeId(el.id)) {
+  const label = el.closest('label');
+  const targets = label ? [el, label] : [el];
+  const named = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((s) => s && s !== nodeId);
+  let node = document.getElementById(nodeId);
+  if (reason) {
+    for (const t of targets) {
+      // The own tooltip is kept once, the first time a reason covers it.
+      if (!t.hasAttribute('data-own-title')) t.setAttribute('data-own-title', t.getAttribute('title') || '');
+      if (t.title !== reason) t.title = reason;
+    }
+    if (!node) {
+      // Kept apart from the controls, so no row's layout, text or
+      // :last-child rule counts it.
+      let home = document.getElementById('control-reasons');
+      if (!home) {
+        home = document.createElement('div');
+        home.id = 'control-reasons';
+        home.hidden = true;
+        document.body.appendChild(home);
+      }
+      node = document.createElement('span');
+      node.id = nodeId;
+      node.hidden = true;
+      home.appendChild(node);
+    }
+    if (node.textContent !== reason) node.textContent = reason;
+    named.push(nodeId);
+  } else {
+    for (const t of targets) {
+      const own = t.getAttribute('data-own-title');
+      if (own === null) continue;
+      t.removeAttribute('data-own-title');
+      if (own) t.title = own;
+      else t.removeAttribute('title');
+    }
+    if (node) node.textContent = '';
+  }
+  const list = named.join(' ');
+  if ((el.getAttribute('aria-describedby') || '') !== list) {
+    if (list) el.setAttribute('aria-describedby', list);
+    else el.removeAttribute('aria-describedby');
+  }
 }
 
 // Field B's picker (a GRIB message, or a slice panel's steppers) shows
@@ -688,6 +745,7 @@ function buildSliceAxes() {
   requestStepperAxes();
   fillSliceCoordinates();
   buildAnimationControls();
+  explainSingleSteppers(wrap, v);
   fillLineAxes();
   syncCrossSectionMode();
 }
@@ -832,7 +890,19 @@ function buildCompareAxes() {
   // A variable with no dimension to hold still has no steppers, and
   // the row still says which field is B.
   wrap.innerHTML = dimStepperHtml(v, sliceState.yDim, sliceState.xDim, compareIndices, true) || 'Field B';
+  explainSingleSteppers(wrap, v);
   fillSliceCoordinates();
+}
+
+// A stepper for a dimension of length 1 is disabled, and says why like
+// every disabled control (#1058). Its slider and number box share one
+// reason node, named for the container and the dimension.
+function explainSingleSteppers(wrap: HTMLElement, v: VariableInfo) {
+  wrap.querySelectorAll<HTMLInputElement>('input[data-dim]:disabled').forEach((el) => {
+    const dim = Number(el.dataset.dim);
+    const d = v.dims[dim];
+    if (d) showReason(el, singleSliceReason(d.name), reasonNodeId(wrap.id + '-dim-' + dim));
+  });
 }
 
 function syncCompareIndex(dim: number, value: string) {
@@ -2205,25 +2275,35 @@ function typedRangeMin() {
   return raw !== undefined && raw !== '' && Number.isFinite(Number(raw));
 }
 
-function logHasPositiveFloor() {
+// The minimum the floor is judged on, which the reason Log₁₀ gives
+// while it is off names (#1058).
+function logFloorSource(): LogFloorFrom {
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
   if (mode && mode.value === 'manual') {
     // A typed minimum is the floor; a blank one comes from the data,
     // like the automatic range's (#1155).
     const raw = readBound('range-min');
     const min = raw === undefined || raw === '' ? NaN : Number(raw);
-    if (Number.isFinite(min)) return min > 0;
+    if (Number.isFinite(min)) return { kind: 'typed', min: min };
   }
-  return !!(lastPayload && typeof lastPayload.usedMin === 'number'
-    && lastPayload.usedMin > 0);
+  // A minimum that is not a finite number is no minimum.
+  const used = lastPayload ? lastPayload.usedMin : null;
+  return { kind: 'data', min: typeof used === 'number' && Number.isFinite(used) ? used : null };
 }
 
-// Enable/disable the log toggle to match logHasPositiveFloor(), with a
-// hint on why it's off, and drop the check when it becomes unavailable
-// so a stale ✓ can't send a request Rust would reject.
+function logHasPositiveFloor(from: LogFloorFrom) {
+  return from.kind !== 'refused' && from.min !== null && from.min > 0;
+}
+
+// Enable/disable the log toggle to match logHasPositiveFloor(), with
+// its reason when it's off, and drop the check when it becomes
+// unavailable so a stale ✓ can't send a request Rust would reject.
 function updateLogAvailability() {
   // No picture and no typed minimum: no new verdict.
-  if (lastPayload || typedRangeMin()) logFloor = logHasPositiveFloor();
+  if (lastPayload || typedRangeMin()) {
+    logFloorFrom = logFloorSource();
+    logFloor = logHasPositiveFloor(logFloorFrom);
+  }
   syncControls();
   const logEl = document.getElementById('scale-log');
   if (logEl && logEl.disabled && logEl.checked) logEl.checked = false;
@@ -2544,6 +2624,8 @@ function handleGridError(msg: GridErrorMessage) {
     && !isManual) {
     logEl.checked = false;
     logFloor = false;
+    // The refusal names no minimum; the linear render's answer will.
+    logFloorFrom = { kind: 'refused' };
     syncControls();
     requestRender();
     return;
