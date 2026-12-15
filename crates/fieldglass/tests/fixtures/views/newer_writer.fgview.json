@@ -1,0 +1,46 @@
+{
+  "version": 2,
+  "fieldglass": "99.0.0",
+  "source": {
+    "kind": "file",
+    "uri": "gfs_0p25_rh_2mb.grib2"
+  },
+  "selection": {
+    "kind": "message",
+    "index": 0,
+    "identity": {
+      "dataPoints": 1038240,
+      "derivedForecast": null,
+      "dimensions": [
+        1440,
+        721
+      ],
+      "discipline": 0,
+      "edition": "grib2",
+      "ensembleMember": null,
+      "ensembleType": null,
+      "firstSurface": {
+        "scaleFactor": 0,
+        "scaledValue": 200,
+        "surfaceType": 100
+      },
+      "forecastTime": 0,
+      "forecastTimeUnit": 1,
+      "gridTemplate": 0,
+      "localCentre": null,
+      "parameterCategory": 1,
+      "parameterNumber": 1,
+      "productOctets": null,
+      "productTemplate": 0,
+      "rangeEnd": null,
+      "referenceTime": "2026-09-04T00:00:00Z",
+      "secondSurface": {
+        "scaleFactor": 0,
+        "scaledValue": 0,
+        "surfaceType": 255
+      },
+      "statistics": []
+    }
+  },
+  "scaleMode": "cube_root"
+}

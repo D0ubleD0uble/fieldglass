@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical, ViewSpec } from "./api.generated";
 
 export type {
   Addressing,
@@ -711,6 +711,19 @@ export interface FieldglassNative {
   /** A unit string typeset for display (ADR-0007), as the panel shows a
    *  variable's units; blank comes back empty. */
   typesetUnits(units: string): string;
+  /** Read a `.fgview.json` document (#1528), every key present. Throws
+   *  with `code: "invalid_view"` for one this build does not read, with
+   *  `newerVersion` set when it is of a newer version, and `newerWriter`
+   *  when a newer Fieldglass wrote one of this version that is refused. */
+  readView(text: string): ViewSpec;
+  /** `view` as the text of a `.fgview.json` file, which `readView` reads
+   *  back to the same view. Throws `invalid_view` for one it would refuse. */
+  writeView(view: ViewSpec): string;
+  /** `png` carrying `view` in an `iTXt` chunk keyed `fieldglass:view`,
+   *  replacing one it carries already. */
+  pngWithView(png: Uint8Array, view: ViewSpec): Uint8Array;
+  /** The view a PNG carries, or `null` for none. */
+  viewInPng(png: Uint8Array): ViewSpec | null;
 }
 
 let cached: FieldglassNative | undefined;
