@@ -11,6 +11,7 @@
 
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { escapeHtml, FOCUS_RING_CSS } from "./html";
+import { steppedWidthCss } from "./stepped-width";
 import { INVENTORY_HIDE_TITLE } from "./webview/render-panel/shared";
 
 /** The most of one value the page holds, in UTF-16 code units (what
@@ -381,10 +382,10 @@ export const INVENTORY_CSS = `
     .inventory {
       position: sticky;
       top: 1.5rem;
-      /* Whole pixels wide, as the drawer is. The line before is for
-         Chromium before 125 (VS Code down to the 1.85 floor), which drops
-         the round() line; the page script floors it there (#2125). */
-      width: var(--floored-width, clamp(13rem, 24cqi, 22rem));
+      /* Whole pixels wide, as the drawer is. The clamp() is for Chromium
+         before 125 (VS Code down to the 1.85 floor), which drops the round()
+         line; the steps after this rule keep it whole there (#2125). */
+      width: clamp(13rem, 24cqi, 22rem);
       width: round(down, clamp(13rem, 24cqi, 22rem), 1px);
       max-height: calc(100vh - 3rem);
       overflow-y: auto;
@@ -393,6 +394,9 @@ export const INVENTORY_CSS = `
       box-sizing: border-box;
       font-size: 0.85rem;
     }
+    /* The steps start at a frame about 54.2rem wide, above the 44rem where the
+       list goes above the map with no width of its own. */
+${steppedWidthCss(".inventory", "viewer", 13, 0.24, 22)}
     .inventory.closed { width: auto; }
     .inv-head { display: flex; margin-bottom: 0.3rem; }
     /* The way the list goes: a codicon chevron (#1056). */

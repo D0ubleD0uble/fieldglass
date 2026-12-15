@@ -10,6 +10,8 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 
+import { steppedWidthCss } from "../../stepped-width";
+
 /** CSS functions Chromium 114 does not have: the stepped-value and sign-related
  *  ones (125 and later), `light-dark()` (123), `calc-size()` (129) and anchor
  *  positioning (125). */
@@ -46,5 +48,38 @@ suite("The pages' CSS on VS Code 1.85's Chromium (#2125)", () => {
       });
     }
     assert.deepStrictEqual(missing, [], "no fallback on the line before");
+  });
+
+  // The steps, read as Chromium 114 reads them, at 16 px to the rem: at every
+  // container width the clamp's width is taken down to a whole pixel, and by
+  // less than the half rem a step spans.
+  for (const [what, min, fraction, max] of [["drawer", 18, 0.34, 26], ["file list", 13, 0.24, 22]] as const) {
+    test(`the ${what}'s width without round() is whole at every container width`, () => {
+      const css = steppedWidthCss(".box", "c", min, fraction, max);
+      const steps = Array.from(css.matchAll(/min-width: ([\d.]+)rem\) \{ \.box \{ width: ([\d.]+)rem;/g), (m) => ({
+        from: Number(m[1]) * 16,
+        width: Number(m[2]) * 16,
+      }));
+      assert.strictEqual(steps.length, (max - min) * 2 + 1);
+      for (let px = 300; px <= 2000; px += 0.25) {
+        const clamp = Math.min(Math.max(min * 16, fraction * px), max * 16);
+        const step = steps.filter((s) => px >= s.from).pop();
+        const width = step ? step.width : clamp;
+        assert.ok(Number.isInteger(width) && width <= clamp && clamp - width < 8, `${px} px: ${width} for ${clamp}`);
+      }
+    });
+  }
+
+  test("each stepped width steps the clamp its file writes", () => {
+    let calls = 0;
+    for (const file of sources(SRC)) {
+      const text = fs.readFileSync(file, "utf8");
+      for (const m of text.matchAll(/steppedWidthCss\("([^"]+)", "[^"]+", ([\d.]+), ([\d.]+), ([\d.]+)\)/g)) {
+        calls++;
+        const clamp = `width: clamp(${m[2]}rem, ${Math.round(Number(m[3]) * 100)}cqi, ${m[4]}rem);`;
+        assert.ok(text.includes(clamp), `${path.relative(SRC, file)}: ${m[1]} steps ${clamp}`);
+      }
+    }
+    assert.strictEqual(calls, 2, "the drawer and the file list");
   });
 });

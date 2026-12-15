@@ -5326,49 +5326,6 @@ function applyDrawer() {
   }
 }
 
-// The drawer and the file's list are whole pixels wide, so the Bounds
-// fields, which scroll a page at a time, end on the drawer's edge and not
-// a fraction past it. Their CSS does that with round(), which Chromium
-// gained in 125; VS Code down to the 1.85 floor runs an older one, which
-// drops the line and keeps the clamp() before it. There this floors the
-// clamp's width into --floored-width, the value that line reads, again
-// when the container the width is measured on changes size, or the box
-// is opened or closed (#2125). Where the box is closed or narrow, another
-// rule sets its width and the value goes unread until it is measured
-// again.
-function floorWidthsWithoutCssRound() {
-  if (typeof CSS === 'undefined' || typeof ResizeObserver !== 'function') return;
-  if (CSS.supports('width', 'round(down, 1.5px, 1px)')) return;
-  // Each box, and its query container: the drawer's is the panel's
-  // layout, and the list's the frame around the editor's two columns.
-  const drawer = document.getElementById('drawer');
-  const layout = document.getElementById('panel-layout');
-  const list = document.getElementById('inventory');
-  const frame = document.getElementById('viewer')?.parentElement ?? null;
-  // The list first: its width sets the drawer's container's.
-  const pairs: Array<[HTMLElement, HTMLElement]> = [];
-  if (list && frame) pairs.push([list, frame]);
-  if (drawer && layout) pairs.push([drawer, layout]);
-  if (pairs.length === 0) return;
-  const floor = () => {
-    for (const [box] of pairs) {
-      box.style.removeProperty('--floored-width');
-      const width = box.getBoundingClientRect().width;
-      if (width > 0 && width !== Math.floor(width)) box.style.setProperty('--floored-width', `${Math.floor(width)}px`);
-    }
-  };
-  // Not in the callback: the new width changes the height of what is
-  // observed, which the browser reports as a ResizeObserver loop.
-  const resized = new ResizeObserver(() => requestAnimationFrame(floor));
-  // A toggle changes the class at once, and is measured before it paints.
-  const toggled = new MutationObserver(floor);
-  for (const [box, container] of pairs) {
-    resized.observe(container);
-    toggled.observe(box, { attributes: true, attributeFilter: ['class'] });
-  }
-  floor();
-}
-
 function setupDrawer() {
   const toggle = document.getElementById('drawer-toggle');
   if (toggle) {
@@ -6470,7 +6427,6 @@ restoreState();
 attachControls();
 setupDrawer();
 setupInventory();
-floorWidthsWithoutCssRound();
 // Picked from a drawer shown only for the pick, now put away again:
 // the focus goes to the drawer's button, not the page. With the
 // drawer open it goes back to the picker.

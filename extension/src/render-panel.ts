@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import { INVENTORY_CSS } from "./inventory";
+import { steppedWidthCss } from "./stepped-width";
 import type { PickerColormap } from "./color-tables";
 import type { ViewSource } from "./webview/render-panel/view-record";
 import type {
@@ -1027,9 +1028,9 @@ ${codiconStyles(webview)}
          time, end on the drawer's edge and not a fraction past it. Wide
          enough at its narrowest for the Animate buttons on one line.
          Chromium before 125, which VS Code down to the 1.85 floor runs,
-         has no round() and drops that line, so the line before it stands
-         there, and the page script floors it into --floored-width (#2125). */
-      width: var(--floored-width, clamp(18rem, 34cqi, 26rem));
+         has no round() and drops that line; the clamp() before it stands
+         there, and the steps after this rule keep it whole (#2125). */
+      width: clamp(18rem, 34cqi, 26rem);
       width: round(down, clamp(18rem, 34cqi, 26rem), 1px);
       max-height: calc(100vh - 3rem);
       overflow-y: auto;
@@ -1046,6 +1047,9 @@ ${codiconStyles(webview)}
       flex-direction: column;
       gap: 0.4rem;
     }
+    /* The steps start at a panel about 52.9rem wide, above the 40rem where the
+       drawer goes under the map with no width of its own. */
+${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
     /* Closed, the drawer is its button, and the map takes the room. */
     .drawer.closed { width: auto; }
     .drawer-head { display: flex; justify-content: flex-end; }
