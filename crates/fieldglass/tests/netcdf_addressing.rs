@@ -147,6 +147,75 @@ fn the_wrong_addressing_mode_says_which_call_to_make() {
     );
 }
 
+/// The refusal names the calls as data, by their `Session` names in Rust and
+/// by their `Handle` names once a JavaScript host throws it (#2144).
+#[test]
+fn the_wrong_addressing_calls_are_named_in_the_api_called() {
+    let grib = Session::open(GRIB2.to_vec()).expect("GRIB2 opens");
+    let err = grib
+        .decode_slice(0, 0, 1, &[0, 0], &DecodeOptions::default())
+        .expect_err("slices are the other mode");
+    // Rust keeps the Rust names, in `Display` and in the fields.
+    assert_eq!(
+        err.to_string(),
+        "this session is addressed by messages: `decode_slice` addresses variables; call \
+         `decode` instead"
+    );
+    assert_eq!(calls(&err), ("decode_slice", Some("decode")));
+
+    // A JavaScript host throws the camelCase names, in the text and the
+    // fields alike, and keeps the mode.
+    let js = err.in_javascript();
+    assert_eq!(
+        js.message(),
+        "this session is addressed by messages: `decodeSlice` addresses variables; call \
+         `decode` instead"
+    );
+    assert_eq!(calls(&js), ("decodeSlice", Some("decode")));
+    assert_eq!(expected_mode(&js), "messages");
+    let wire = serde_json::to_value(&js).expect("serializes");
+    assert_eq!(wire["called"], "decodeSlice");
+    assert_eq!(wire["instead"], "decode");
+
+    // The other direction, from a lookup, and a call with no counterpart.
+    let netcdf = Session::open(NETCDF.to_vec()).expect("NetCDF opens");
+    let err = netcdf
+        .find_messages(&fieldglass::MessageFilter::default())
+        .expect_err("messages are the other mode")
+        .in_javascript();
+    assert_eq!(calls(&err), ("findMessages", Some("variable")));
+    assert!(
+        err.message()
+            .contains("`findMessages` addresses messages; call `variable`")
+    );
+    // A call that asks another first still names itself.
+    let err = netcdf
+        .probe_message(0, 0.0, 0.0)
+        .expect_err("messages are the other mode");
+    assert_eq!(calls(&err), ("probe_message", Some("decode_slice")));
+    let mut netcdf = netcdf;
+    let err = netcdf
+        .attach_grid(GRIB2.to_vec())
+        .expect_err("a container of variables has no message to place")
+        .in_javascript();
+    assert_eq!(calls(&err), ("attachGrid", None));
+    assert_eq!(
+        err.message(),
+        "this session is addressed by variables: `attachGrid` addresses messages, and this \
+         session holds none"
+    );
+}
+
+/// The calls a `wrong_addressing` refusal names.
+fn calls(err: &fieldglass::Error) -> (&str, Option<&str>) {
+    match err {
+        fieldglass::Error::WrongAddressing {
+            called, instead, ..
+        } => (called, instead.as_deref()),
+        other => panic!("expected a wrong_addressing refusal, got {other:?}"),
+    }
+}
+
 /// The mode a `wrong_addressing` refusal says the session is in: the wire
 /// value a host reads out of the error's JSON form.
 fn expected_mode(err: &fieldglass::Error) -> &str {

@@ -1247,15 +1247,11 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
 /// from it rather than written at the call site, because until #679 the
 /// message-stream direction reported a GRIB session as addressed by variables
 /// and said `decode_slice` addressed messages.
+///
+/// The calls are `Session` method names; a JavaScript host renames them by
+/// [`Error::in_javascript`] (#2144).
 fn wrong_addressing(mode: Addressing, called: &str, instead: &str) -> Error {
-    let (this, other) = match mode {
-        Addressing::Messages => ("messages", "variables"),
-        Addressing::Variables => ("variables", "messages"),
-    };
-    Error::WrongAddressing {
-        expected: this.to_string(),
-        detail: format!("`{called}` addresses {other}; call `{instead}` instead"),
-    }
+    Error::wrong_addressing(mode, called, Some(instead))
 }
 
 /// The element type's name on the wire.
@@ -5330,8 +5326,17 @@ impl Session {
         lat: f64,
         lon: f64,
     ) -> Result<Option<MessageProbe>, Error> {
-        // Asked first, so a variable container is refused by name rather than
-        // by `decode`'s own refusal, which names a different call.
+        // Asked first, so a variable container is refused naming this call
+        // rather than by `probe_full_detail`'s or `decode`'s refusal, which
+        // name another (#2144).
+        #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+        if matches!(self.reader, Reader::Arrays(_)) {
+            return Err(wrong_addressing(
+                Addressing::Variables,
+                "probe_message",
+                "decode_slice",
+            ));
+        }
         let full_detail = self.probe_full_detail(index, lat, lon)?;
         let field = self.decode(index, &DecodeOptions::new(Dtype::Auto))?;
         Ok(self.probe(&field, lat, lon).map(|p| MessageProbe {

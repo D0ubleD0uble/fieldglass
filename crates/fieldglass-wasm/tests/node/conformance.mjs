@@ -297,10 +297,10 @@ function rasterObservation(raster) {
   };
 }
 
-/** What the browser host answers for one case. Failures become the same
- *  `{ error: { code, hasMessage } }` shape the Rust runner records, with an
- *  `ambiguous_variable`'s `candidates` — and the
- *  code is really there, because `throw()` sets it on the JS `Error`. */
+/** What the browser host answers for one case. A failure becomes the shape
+ *  the Rust runner records, the error's whole wire form less its prose
+ *  (`thrownObservation`) — and the code is really there, because `throw()`
+ *  sets it on the JS `Error`. */
 /** Error codes only a *transport* can produce, which this binding does not have.
  *
  *  `wasm.open` takes a `Uint8Array` the page already fetched, so the host holds
@@ -416,16 +416,42 @@ function observe(caseSpec) {
   try {
     return run(caseSpec, new Uint8Array(bytes));
   } catch (e) {
-    const error = {
-      code: e && typeof e.code === 'string' ? e.code : null,
-      hasMessage: Boolean(e && e.message),
-    };
-    // The suite records an `ambiguous_variable`'s candidates (#1071).
-    if (error.code === 'ambiguous_variable') error.candidates = e.candidates;
-    // A refused color range's fields (#1193).
-    if (e && e.rangeRefusal) error.rangeRefusal = e.rangeRefusal;
-    return { error };
+    lastThrown = e;
+    return { error: thrownObservation(e) };
   }
+}
+
+/** The error a case threw, for the `wrong_addressing` check below. */
+let lastThrown = null;
+
+/** The properties `throw()` set on an error, prose aside (#2144).
+ *
+ *  Every own property but `name`, `stack` and `cause`, which a JS `Error`
+ *  has of its own, with the prose reduced as the suite records it: `detail`
+ *  dropped, and `hasMessage` and `hasHelp` for `message` and `help`. So the
+ *  whole wire form is compared, and a field this binding drops, adds or
+ *  renders differently is a disagreement. */
+function thrownObservation(e) {
+  if (!(e instanceof Error) || typeof e.code !== 'string') {
+    return { code: null, hasMessage: Boolean(e && e.message) };
+  }
+  const error = {};
+  for (const key of Object.keys(e)) {
+    if (['name', 'stack', 'cause', 'message', 'detail', 'help'].includes(key)) continue;
+    error[key] = e[key];
+  }
+  error.hasMessage = Boolean(e.message);
+  error.hasHelp = e.help !== null && e.help !== undefined;
+  return error;
+}
+
+/** The calls a `wrong_addressing` error names: its `called` and `instead`,
+ *  and every name in backticks in its message. */
+function namedCalls(e) {
+  const names = [...String(e.message).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  if (typeof e.called === 'string') names.push(e.called);
+  if (typeof e.instead === 'string') names.push(e.instead);
+  return [...new Set(names)];
 }
 
 function run(caseSpec, bytes) {
@@ -718,6 +744,7 @@ if (!Array.isArray(suite.cases) || suite.cases.length === 0) {
 }
 
 let failures = 0;
+let wrongAddressingCases = 0;
 const codesSeen = new Set();
 let notComparable = 0;
 const reached = new Map();
@@ -731,9 +758,31 @@ for (const entry of suite.cases) {
   }
   current = caseSpec.id;
   reached.set(caseSpec.op, (reached.get(caseSpec.op) ?? 0) + 1);
+  lastThrown = null;
   const observed = observe(caseSpec);
   if (observed && observed.error && typeof observed.error.code === 'string') {
     codesSeen.add(observed.error.code);
+  }
+  // Every call a `wrong_addressing` error names is a method on this binding's
+  // `Handle` (#2144): the call made, the call to make, and each name its
+  // message quotes. Before #2144 they were `Session`'s Rust names, such as
+  // `decode_slice`, which no `Handle` has.
+  if (expect && expect.error && expect.error.code === 'wrong_addressing') {
+    wrongAddressingCases += 1;
+    const handle = wasm.open(new Uint8Array(readFileSync(join(repoRoot, 'crates', caseSpec.fixture))));
+    try {
+      const names = lastThrown ? namedCalls(lastThrown) : [];
+      const missing = names.filter((n) => typeof handle[n] !== 'function');
+      if (!lastThrown || typeof lastThrown.called !== 'string' || missing.length) {
+        failures += 1;
+        console.error(
+          `FAIL ${caseSpec.id}: the refusal names calls this Handle does not have: ` +
+            `${missing.join(', ') || '(none named)'} in ${lastThrown && lastThrown.message}`,
+        );
+      }
+    } finally {
+      handle.free();
+    }
   }
   // A display field answers only the keys `DISPLAY_FIELD_KEYS` names.
   const expected =
@@ -747,6 +796,12 @@ for (const entry of suite.cases) {
     for (const line of lines.slice(0, 8)) console.error(`       ${line}`);
     if (lines.length > 8) console.error(`       … and ${lines.length - 8} more`);
   }
+}
+
+// Each of the suite's `wrong_addressing` cases was checked for its names.
+if (wrongAddressingCases !== 8) {
+  failures += 1;
+  console.error(`FAIL wrong_addressing: ${wrongAddressingCases} cases checked for the calls they name, not 8`);
 }
 
 // The ops that moved into the suite from files of their own (#1683), each with
@@ -957,9 +1012,7 @@ let combinedCount = 0;
         handle.free();
       }
     } catch (e) {
-      observed = {
-        error: { code: e && typeof e.code === 'string' ? e.code : null, hasMessage: Boolean(e && e.message) },
-      };
+      observed = { error: thrownObservation(e) };
     }
     const lines = compare(expect, observed, suite.tolerance);
     if (lines.length) {

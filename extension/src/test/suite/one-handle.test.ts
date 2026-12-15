@@ -243,6 +243,29 @@ suite("One handle for every container (#1073)", () => {
       codeOf(() => grib.renderGrid(slice, { projection: "source", resampling: "nearest", orientation: "north_up" })),
       "wrong_addressing",
     );
+    // Each names the call made and the call to make by this Handle's names,
+    // as fields and in its message (#2144); they were Rust names, such as
+    // `find_messages`, where the refusal came from the library.
+    const named = (call: () => unknown, handle: object) => {
+      try {
+        call();
+      } catch (e) {
+        const err = e as { code?: string; message: string; called?: string; instead?: string | null };
+        assert.strictEqual(err.code, "wrong_addressing", err.message);
+        const quoted = [...err.message.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+        const methods = handle as Record<string, unknown>;
+        for (const name of [err.called, err.instead, ...quoted]) {
+          if (name === null) continue;
+          assert.strictEqual(typeof methods[name ?? "(none)"], "function", `${name} in ${err.message}`);
+        }
+        return [err.called, err.instead];
+      }
+      return assert.fail("must throw");
+    };
+    assert.deepStrictEqual(named(() => grib.variable("t2m"), grib), ["variable", "findMessages"]);
+    assert.deepStrictEqual(named(() => netcdf.findMessages({}), netcdf), ["findMessages", "variable"]);
+    assert.deepStrictEqual(named(() => netcdf.decode(0), netcdf), ["decode", "decodeSlice"]);
+    assert.deepStrictEqual(named(() => grib.decodeSlice(slice), grib), ["decodeSlice", "decode"]);
     // The listings answer empty for a message stream rather than refusing.
     assert.deepStrictEqual(grib.variables(), []);
     assert.deepStrictEqual(grib.leftOut(), []);

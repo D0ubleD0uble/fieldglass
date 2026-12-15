@@ -111,11 +111,27 @@ pub enum Error {
     /// messages *at all*, so answering "index 0 is outside the 0 available"
     /// would tell a caller its index was wrong when its whole question was.
     /// [`crate::Session::addressing`] is what to ask first.
+    ///
+    /// The calls are data as well as prose (#2144), named as the API the
+    /// caller called names them: a [`crate::Session`] method in Rust, and in
+    /// JavaScript the `Handle` method, the camelCase of the `Session` name
+    /// (ADR-0006).
+    #[non_exhaustive]
     WrongAddressing {
         /// The mode this session is in, named as the wire value.
         expected: String,
-        /// Which call was made, and what to call instead.
+        /// Which call was made, and what to call instead, in prose.
         detail: String,
+        /// The call that was made, by its name in the API the caller called.
+        /// Empty in an error read from a document written before 0.7.0.
+        #[serde(default)]
+        called: String,
+        /// The call to make instead, named as `called` is. The same call when
+        /// only what it was given was wrong: a slice passed to a session of
+        /// messages, or a message index to one of variables. `null` when this
+        /// session has no call for the question.
+        #[serde(default)]
+        instead: Option<String>,
     },
     /// A source served fewer bytes than it was asked for.
     ///
@@ -451,6 +467,58 @@ impl Error {
         }
     }
 
+    /// [`Self::WrongAddressing`] for a session addressed by `mode`, asked
+    /// `called`, a question of the other mode, with `instead` the call to
+    /// make in its place (#2144).
+    ///
+    /// The calls are named as the API the caller called names them, and the
+    /// `detail` is worded from them, so the prose and the fields cannot
+    /// disagree. Pass `called` as `instead` when the call is right and what
+    /// it was given addresses the other mode, and `None` when this session
+    /// has no call for the question.
+    #[must_use]
+    pub fn wrong_addressing(mode: crate::Addressing, called: &str, instead: Option<&str>) -> Self {
+        let expected = match mode {
+            crate::Addressing::Messages => "messages",
+            crate::Addressing::Variables => "variables",
+        };
+        Self::WrongAddressing {
+            expected: expected.to_string(),
+            detail: addressing_detail(expected, called, instead),
+            called: called.to_string(),
+            instead: instead.map(str::to_string),
+        }
+    }
+
+    /// This error as both JavaScript hosts throw it (#2144).
+    ///
+    /// A `wrong_addressing` error names its calls by their JavaScript names,
+    /// in its fields and its text: the camelCase of the `Session` name, which
+    /// is the `Handle` method's (ADR-0006's 2026-10-19 amendment). Every other
+    /// error, and a `wrong_addressing` error that names no call, is returned
+    /// as it is.
+    #[must_use]
+    pub fn in_javascript(self) -> Self {
+        match self {
+            Self::WrongAddressing {
+                expected,
+                called,
+                instead,
+                ..
+            } if !called.is_empty() => {
+                let called = javascript_name(&called);
+                let instead = instead.as_deref().map(javascript_name);
+                Self::WrongAddressing {
+                    detail: addressing_detail(&expected, &called, instead.as_deref()),
+                    expected,
+                    called,
+                    instead,
+                }
+            }
+            other => other,
+        }
+    }
+
     /// [`Self::ShortRead`] of `got` of `wanted` bytes at `at`.
     pub fn short_read(at: u64, got: u64, wanted: u64) -> Self {
         Self::ShortRead {
@@ -627,6 +695,41 @@ impl Error {
     }
 }
 
+/// A `wrong_addressing` error's prose: what `called` addresses, and what to
+/// do instead in a session addressed by `expected`.
+fn addressing_detail(expected: &str, called: &str, instead: Option<&str>) -> String {
+    // The other mode, and what addresses one field in each.
+    let (other, target, other_target) = match expected {
+        "messages" => ("variables", "a message index", "a slice"),
+        _ => ("messages", "a slice", "a message index"),
+    };
+    match instead {
+        Some(same) if same == called => format!(
+            "`{called}` was given {other_target}, which addresses {other}; pass {target} instead"
+        ),
+        Some(instead) => format!("`{called}` addresses {other}; call `{instead}` instead"),
+        None => format!("`{called}` addresses {other}, and this session holds none"),
+    }
+}
+
+/// A `Session` method's name as JavaScript spells it: `decode_slice` is
+/// `decodeSlice` (ADR-0006).
+fn javascript_name(rust: &str) -> String {
+    let mut out = String::with_capacity(rust.len());
+    let mut upper = false;
+    for c in rust.chars() {
+        if c == '_' {
+            upper = true;
+        } else if upper {
+            out.extend(c.to_uppercase());
+            upper = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// `text`, then the place in parentheses when there is one.
 fn with_place(text: String, location: &ErrorLocation) -> String {
     if location.is_empty() {
@@ -674,7 +777,9 @@ impl std::fmt::Display for Error {
             Self::NoSuchMessage { index, count } => {
                 format!("message {index} is out of range; the file holds {count}")
             }
-            Self::WrongAddressing { expected, detail } => {
+            Self::WrongAddressing {
+                expected, detail, ..
+            } => {
                 format!("this session is addressed by {expected}: {detail}")
             }
             Self::InvalidOption { detail, .. } => detail.clone(),
@@ -838,10 +943,7 @@ mod tests {
             Error::NoSuchMessage { index: 3, count: 1 },
             Error::unsupported("x"),
             Error::short_read(4, 7, 8),
-            Error::WrongAddressing {
-                expected: "variables".into(),
-                detail: "x".into(),
-            },
+            Error::wrong_addressing(crate::Addressing::Variables, "decode", Some("decode_slice")),
             Error::invalid_option("x"),
             Error::closed("handle"),
             Error::not_fetched(vec!["t/0.0".into()]),
@@ -1039,6 +1141,88 @@ mod tests {
         assert_eq!(old, Error::short_read(1, 2, 3));
         let old: Error = serde_json::from_str(r#"{"code":"not_fetched","keys":["a"]}"#).unwrap();
         assert_eq!(old, Error::not_fetched(vec!["a".into()]));
+        // A `wrong_addressing` error from before it named its calls reads,
+        // and a JavaScript host leaves its prose as it was.
+        let old: Error = serde_json::from_str(
+            r#"{"code":"wrong_addressing","expected":"messages","detail":"`decode_slice` x"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.clone().in_javascript(), old);
+        assert_eq!(
+            old.to_string(),
+            "this session is addressed by messages: `decode_slice` x"
+        );
+    }
+
+    /// A `wrong_addressing` error's three shapes, in Rust and as both
+    /// JavaScript hosts throw it (#2144).
+    #[test]
+    fn a_wrong_addressing_error_names_its_calls_in_the_api_called() {
+        use crate::Addressing;
+        let e = Error::wrong_addressing(
+            Addressing::Variables,
+            "decode_display",
+            Some("decode_slice"),
+        );
+        assert_eq!(
+            e.to_string(),
+            "this session is addressed by variables: `decode_display` addresses messages; call \
+             `decode_slice` instead"
+        );
+        let js = e.in_javascript();
+        assert_eq!(
+            js.to_string(),
+            "this session is addressed by variables: `decodeDisplay` addresses messages; call \
+             `decodeSlice` instead"
+        );
+        assert_eq!(
+            serde_json::to_value(&js).unwrap(),
+            serde_json::json!({
+                "code": "wrong_addressing",
+                "expected": "variables",
+                "detail": "`decodeDisplay` addresses messages; call `decodeSlice` instead",
+                "called": "decodeDisplay",
+                "instead": "decodeSlice",
+            })
+        );
+
+        // The right call given the other mode's target.
+        let js = Error::wrong_addressing(Addressing::Messages, "render_grid", Some("render_grid"))
+            .in_javascript();
+        assert_eq!(
+            js.to_string(),
+            "this session is addressed by messages: `renderGrid` was given a slice, which \
+             addresses variables; pass a message index instead"
+        );
+        let js = Error::wrong_addressing(Addressing::Variables, "probe_pixel", Some("probe_pixel"))
+            .in_javascript();
+        assert_eq!(
+            js.to_string(),
+            "this session is addressed by variables: `probePixel` was given a message index, \
+             which addresses messages; pass a slice instead"
+        );
+
+        // No call for the question.
+        let js =
+            Error::wrong_addressing(Addressing::Variables, "attach_grid", None).in_javascript();
+        assert_eq!(
+            js.to_string(),
+            "this session is addressed by variables: `attachGrid` addresses messages, and this \
+             session holds none"
+        );
+        assert_eq!(
+            serde_json::to_value(&js).unwrap()["instead"],
+            serde_json::Value::Null
+        );
+
+        // A name of one word, or of several, and every other error as it was.
+        assert_eq!(javascript_name("variable"), "variable");
+        assert_eq!(
+            javascript_name("decode_line_combined"),
+            "decodeLineCombined"
+        );
+        let other = Error::invalid_option("`decode_slice`");
+        assert_eq!(other.clone().in_javascript(), other);
     }
 
     /// Keeping a cause took none of the auto traits 0.6 `Error` had.

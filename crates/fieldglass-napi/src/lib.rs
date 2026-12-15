@@ -3756,26 +3756,15 @@ impl RenderError {
             Self::Napi(e) => return e,
             Self::Api(e) => e,
         };
-        let thrown = (|| -> napi::Result<()> {
-            let mut error = env.create_error(napi::Error::from_reason(e.message()))?;
+        let (message, properties) = thrown(&e);
+        let built = (|| -> napi::Result<()> {
+            let mut error = env.create_error(napi::Error::from_reason(message.clone()))?;
             error.set_named_property("name", "FieldglassError")?;
-            // The wire form's fields, `code` among them, as the declaration
-            // generated from the schema names them.
-            if let Ok(serde_json::Value::Object(fields)) = serde_json::to_value(&e) {
-                for (key, value) in &fields {
-                    error.set_named_property(key.as_str(), env.to_js_value(value)?)?;
+            for (key, value) in &properties {
+                match value {
+                    serde_json::Value::Null => error.set_named_property(key.as_str(), Null)?,
+                    value => error.set_named_property(key.as_str(), env.to_js_value(value)?)?,
                 }
-            }
-            error.set_named_property("code", e.code())?;
-            match e.range_refusal() {
-                Some(refusal) => {
-                    error.set_named_property("rangeRefusal", env.to_js_value(refusal)?)?;
-                }
-                None => error.set_named_property("rangeRefusal", Null)?,
-            }
-            match e.help() {
-                Some(help) => error.set_named_property("help", help)?,
-                None => error.set_named_property("help", Null)?,
             }
             if let Some(source) = std::error::Error::source(&e) {
                 let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
@@ -3783,11 +3772,11 @@ impl RenderError {
             }
             env.throw(error)
         })();
-        match thrown {
+        match built {
             Ok(()) => napi::Error::from_status(napi::Status::PendingException),
             // The object could not be built; the prose still says what was
             // wrong.
-            Err(_) => napi::Error::from_reason(e.message()),
+            Err(_) => napi::Error::from_reason(message),
         }
     }
 
@@ -3795,7 +3784,7 @@ impl RenderError {
     #[cfg(test)]
     fn reason(&self) -> String {
         match self {
-            Self::Api(e) => e.message(),
+            Self::Api(e) => thrown(e).0,
             Self::Napi(e) => e.reason.clone(),
         }
     }
@@ -3810,12 +3799,45 @@ impl RenderError {
     }
 }
 
+/// What a thrown engine refusal carries: its `message`, and every property
+/// set on it but `name` and `cause` (#1072, #2144).
+///
+/// The error is the one JavaScript reads, [`fieldglass::Error::in_javascript`],
+/// so a `wrong_addressing` refusal names `Handle` methods. The properties are
+/// its wire form's fields, `code` among them, as the declaration generated
+/// from the schema names them; `rangeRefusal`, the refused color range or
+/// `null`, on every error; and `help`, or `null`.
+///
+/// One function for [`RenderError::throw`] and the conformance runner, so the
+/// runner observes what a caller is thrown.
+fn thrown(e: &fieldglass::Error) -> (String, serde_json::Map<String, serde_json::Value>) {
+    let e = e.clone().in_javascript();
+    let mut properties = match serde_json::to_value(&e) {
+        Ok(serde_json::Value::Object(fields)) => fields,
+        _ => serde_json::Map::new(),
+    };
+    properties.insert("code".to_string(), e.code().into());
+    properties.insert(
+        "rangeRefusal".to_string(),
+        e.range_refusal()
+            .and_then(|r| serde_json::to_value(r).ok())
+            .unwrap_or(serde_json::Value::Null),
+    );
+    properties.insert(
+        "help".to_string(),
+        e.help()
+            .map_or(serde_json::Value::Null, serde_json::Value::from),
+    );
+    (e.message(), properties)
+}
+
 /// The error with its fields dropped, for a caller that reports in prose: the
-/// characterization golden, the conformance runner.
+/// characterization golden, the conformance runner. The prose is what a
+/// thrown error's `message` says.
 impl From<RenderError> for napi::Error {
     fn from(e: RenderError) -> Self {
         match e {
-            RenderError::Api(e) => napi::Error::from_reason(e.message()),
+            RenderError::Api(e) => napi::Error::from_reason(thrown(&e).0),
             RenderError::Napi(e) => e,
         }
     }
