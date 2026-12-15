@@ -11,8 +11,8 @@ message is a committed fixture with one or two octets changed.
 
 | Message | Cut from | Change | Decode |
 | --- | --- | --- | --- |
-| 0 | `ieee32_regular_latlon.grib2` | §1 tables version 35, §5 precision 0 (Code Table 5.7 reserves it) | `decode` |
-| 1 | `ieee32_regular_latlon.grib2` | §1 tables version 36, §5 precision 0 | `unsupported` |
+| 0 | `ieee32_regular_latlon.grib2` | §1 tables version 37, §5 precision 0 (Code Table 5.7 reserves it) | `decode` |
+| 1 | `ieee32_regular_latlon.grib2` | §1 tables version 38, §5 precision 0 | `unsupported` |
 | 2 | `complex_regular_latlon.grib2` | §5 missing-value management 3 (Code Table 5.5 reserves it) | `decode` |
 | 3 | `complex_spd2_regular_latlon.grib2` | §5 order of spatial differencing 3 (Code Table 5.6 reserves it) | `decode` |
 | 4 | `regular_latlon_surface.grib2` | §5 bits per value 33 | `unsupported` |
@@ -100,8 +100,8 @@ def grib2_messages() -> bytes:
     precision = 1  # §5 octet 12 of template 5.4: 32-bit IEEE
     return b"".join(
         [
-            patched(ieee, [(1, 10, version, 35), (5, 12, precision, 0)]),
-            patched(ieee, [(1, 10, version, 36), (5, 12, precision, 0)]),
+            patched(ieee, [(1, 10, version, 37), (5, 12, precision, 0)]),
+            patched(ieee, [(1, 10, version, 38), (5, 12, precision, 0)]),
             # Template 5.2 octet 23, missing-value management: 0, none.
             patched(complex_, [(5, 23, 0, 3)]),
             # Template 5.3 octet 48, order of spatial differencing: 2.
