@@ -18,15 +18,17 @@ import * as vscode from "vscode";
 
 import type { ViewSpec } from "../../api.generated";
 import { loadNative } from "../../native";
-import { PICK_FROM_LIST } from "../../render-panel";
+import { KEPT_PICTURE_NOTE, PICK_FROM_LIST } from "../../render-panel";
 import {
   cancelDuring,
+  classicNetcdf,
   extensionPath,
   holdCalls,
   isType,
   marked,
   answerToRender,
   type Msg,
+  openEditor,
   openReal,
   provider,
   pageNumberOf,
@@ -139,6 +141,7 @@ async function agreeOn(panel: RealPanel, index: number, projection: string, titl
     `${when}: the list marks message ${index}`,
   );
   assert.strictEqual(state.projection, projection, `${when}: the picker shows ${projection}`);
+  assert.strictEqual(state.keptNote, null, `${when}: the picture is not marked as an older one`);
   const copied = await copiedView(panel);
   assert.strictEqual(indexOf(copied), index, `${when}: Copy View names message ${index}`);
   assert.strictEqual(copied.projection?.target, projection, `${when}: Copy View records ${projection}`);
@@ -417,6 +420,162 @@ suite("A canceled message pick leaves the editor on the message drawn before (#2
         again.dispose();
       }
     } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** Click Export PNG with the save dialog answered "cancel": the view the
+ *  PNG carries, or `null` and the line the page said instead. */
+async function tryExport(panel: RealPanel): Promise<{ view: ViewSpec | null; status: string }> {
+  const saved = vscode.window.showSaveDialog;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (vscode.window as any).showSaveDialog = () => Promise.resolve(undefined);
+  try {
+    const from = panel.received.length;
+    const sentFrom = panel.sent.length;
+    await panel.drive([{ id: "export-png", click: true }]);
+    const until = Date.now() + 15_000;
+    for (;;) {
+      const exported = panel.received.slice(from).find(isType("exportPng"));
+      if (exported) {
+        await panel.waitSent(isType("exportPngDone"), sentFrom, "the PNG export's outcome");
+        return { view: loadNative()!.readView(JSON.stringify(exported.view)), status: "" };
+      }
+      const status = (await panel.drive([])).exportStatus;
+      if (status.startsWith("Export failed")) return { view: null, status };
+      if (Date.now() > until) throw new Error(`no export and no refusal: ${status}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } finally {
+    vscode.window.showSaveDialog = saved;
+  }
+}
+
+const LAST_RENDER_FAILED = "Export failed: the last render failed; see the status line.";
+
+suite("A canceled change to the controls leaves a picture older than they are (#2143)", function () {
+  this.timeout(180_000);
+
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  /** On a fresh editor with message 0 drawn, `act` held and canceled:
+   *  Export PNG is refused, and the picture is marked as an older one. */
+  async function canceledChange(act: (panel: RealPanel) => Promise<void>, what: string): Promise<void> {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      await pick(panel, 0);
+      await cancelDuring(panel, ["renderGrid"], () => act(panel), canceledRender, what);
+      const state = await panel.drive([]);
+      assert.strictEqual(state.keptNote, KEPT_PICTURE_NOTE, `${what}: the picture is marked as the last one drawn`);
+      const out = await tryExport(panel);
+      assert.strictEqual(out.view, null, `${what}: Export PNG writes no view the picture does not match`);
+      assert.strictEqual(out.status, LAST_RENDER_FAILED);
+    } finally {
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("a colormap change canceled: Export PNG is refused", async () => {
+    await canceledChange((panel) => panel.drive([{ id: "picker-colormap", value: "turbo" }]).then(() => undefined), "turbo");
+  });
+
+  test("a projection change canceled: Export PNG is refused", async () => {
+    await canceledChange((panel) => panel.drive([{ id: "picker-projection", value: "mollweide" }]).then(() => undefined), "mollweide");
+  });
+
+  test("a NetCDF slice step canceled: Export PNG is refused", async () => {
+    const ny = 11;
+    const nx = 20;
+    const vals = (t: number) => Array.from({ length: ny * nx }, (_, i) => 270 + t * 10 + (i % nx));
+    const bytes = classicNetcdf([["time", 2], ["lat", ny], ["lon", nx]], [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: Array.from({ length: ny }, (_, j) => -5 + j) },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: Array.from({ length: nx }, (_, k) => k * 2) },
+      { name: "t2m", dims: ["time", "lat", "lon"], attrs: { units: "K" }, values: [...vals(0), ...vals(1)] },
+    ]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-2143-"));
+    const file = path.join(dir, "t.nc");
+    fs.writeFileSync(file, bytes);
+    const p = await provider();
+    const editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: 2 }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "time 0 drawn");
+      await cancelDuring(panel, ["renderGrid"], async () => {
+        await panel.drive([{ selector: '#slice-dims .slice-number[data-dim="0"]', value: 1 }]);
+      }, canceledRender, "the step to time 1");
+      const state = await panel.drive([]);
+      assert.strictEqual(state.keptNote, KEPT_PICTURE_NOTE, "the picture is marked as the last one drawn");
+      const out = await tryExport(panel);
+      assert.strictEqual(out.view, null, "Export PNG writes no view of time 1 over time 0");
+      assert.strictEqual(out.status, LAST_RENDER_FAILED);
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a range refused off the data stands through a canceled pick", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      const first = await pick(panel, 0);
+      const past = Math.ceil(first.usedMax as number) + 1000;
+      const from = panel.sent.length;
+      await panel.drive([
+        { selector: 'input[name="range-mode"][value="manual"]', checked: true },
+        { id: "range-max", value: "" },
+        { id: "range-min", value: past },
+      ]);
+      await panel.waitSent((m: Msg) => m.type === "gridError" && m.rangeRefusal?.end === "min", from, "the range refused");
+      const before = await panel.drive([]);
+      assert.ok(before.rangeNote, "the refusal is said at the range fields");
+      const refused = await tryExport(panel);
+      assert.strictEqual(refused.view, null);
+
+      await cancelDuring(panel, ["renderGrid"], () => clickRow(panel, 2), canceledRender, "the pick of message 2");
+      const after = await panel.drive([]);
+      assert.strictEqual(after.rangeNote, before.rangeNote, "the refusal still stands");
+      assert.strictEqual(after.keptNote, KEPT_PICTURE_NOTE, "over a picture the controls do not ask for");
+      const out = await tryExport(panel);
+      assert.strictEqual(out.view, null, "and Export PNG is still refused");
+      assert.strictEqual(out.status, refused.status);
+    } finally {
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a pick refused after it replaced another on its way leaves the message drawn before", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      await pick(panel, 0);
+      const ready = panel.received.filter(isType("ready")).slice(-1)[0];
+      const { restoring: _restoring, seq: _seq, ...options } = ready;
+      const page = pageNumberOf(panel.html());
+      const hold = holdCalls(await provider(), ["renderGrid"]);
+      try {
+        await clickRow(panel, 2);
+        await waitUntil(() => (hold.held() >= 1 ? true : undefined), "the pick of message 2 held");
+        // A pick of a message the file does not hold replaces it, and is
+        // refused.
+        const from = panel.sent.length;
+        await panel.sendAsPage({ ...options, type: "rerenderRequest", page, seq: 9001, message: 99 });
+        const refused = await panel.waitSent((m: Msg) => drawnOrRefused(m) && m.seq === 9001, from, "the refused pick");
+        assert.strictEqual(refused.type, "gridError");
+      } finally {
+        hold.release();
+      }
+      const from = panel.sent.length;
+      await panel.sendAsPage({ ...options, type: "rerenderRequest", page, seq: 9002 });
+      const answer = await panel.waitSent((m: Msg) => drawnOrRefused(m) && m.seq === 9002, from, "the render without a message");
+      assert.strictEqual(answer.type, "gridReady", `${answer.error ?? ""}`);
+      assert.strictEqual(answer.messageIndex, 0, "message 0, the one on screen");
+    } finally {
+      panel.dispose();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

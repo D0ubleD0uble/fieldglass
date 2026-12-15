@@ -2580,24 +2580,29 @@ function handleGridReady(msg: GridReadyMessage) {
   if (!sameScene) releaseLineRoom();
 }
 
-function handleGridError(msg: GridErrorMessage) {
+// Returns whether the answer was a cancel that left the picture on
+// screen current: the controls still ask for it (#2143).
+function handleGridError(msg: GridErrorMessage): boolean {
   // A frame that fails ends playback rather than retrying it forever.
   stopAnimation();
+  // Read before anything below moves a control.
+  const canceledOverCurrent = msg.canceled === true && controlsAskForDrawn();
   // As a drawn render: only the answer to the last request ends what
   // a gesture is waiting for.
   const latest = channels.render.accept(msg);
   if (latest) {
     clearGesturePreview();
-  }
-  // A cancel is not a failure: the picture before stays, and Export PNG
-  // exports it, as it did before the render was asked for (#2143).
-  if (latest && msg.canceled !== true) {
+    // A cancel (#1060) of a request the controls no longer make, such as
+    // a message pick, leaves the picture on screen current: Export PNG
+    // exports it. Any other cancel leaves an older picture than the
+    // controls ask for, as a failure does (#1187).
+    if (canceledOverCurrent) lastRenderFailed = false;
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
     // A field with no cells is not a failure either (#1425).
-    if (msg.nothingToDraw === true || msg.choose === true) lastRenderFailed = false;
+    else if (msg.nothingToDraw === true || msg.choose === true) lastRenderFailed = false;
     else if (!msg.rangeRefusal) lastRenderFailed = true;
-    drawnNoCells = msg.nothingToDraw === true;
+    if (!canceledOverCurrent) drawnNoCells = msg.nothingToDraw === true;
   }
   const err = msg.error || 'render failed';
   // A pick refused (a message that can't be drawn) moved nothing.
@@ -2675,7 +2680,7 @@ function handleGridError(msg: GridErrorMessage) {
     logFloorFrom = { kind: 'refused' };
     syncControls();
     requestRender();
-    return;
+    return canceledOverCurrent;
   }
   // A range the user typed that does not hold is shown at the fields
   // it is about, in Rust's words. An error that is not about the range
@@ -2687,14 +2692,38 @@ function handleGridError(msg: GridErrorMessage) {
   // refusal read off the data (#1186).
   if (refusal) {
     showRangeRefusal(refusal, msg.rangeMessage, askedKey);
-  } else if (rangeRefused && !(rangeRefusalFixed || refusedFieldKey === askedKey)) {
+  } else if (msg.canceled !== true && rangeRefused && !(rangeRefusalFixed || refusedFieldKey === askedKey)) {
     // A refusal that was read off the data is about the field it was
     // read from. The field has changed and the new render failed before
     // reading any range, so the note would be about a field no longer
     // chosen (#1186). One that names only typed values stands for any
-    // field.
+    // field. A cancel read nothing, and leaves the note standing (#2143).
     rangeEdited();
   }
+  return canceledOverCurrent;
+}
+
+// Whether the controls, as they stand, ask for the picture on screen: a
+// render asked for now would name the field (the message, the slice and
+// Compare, as fieldKey reads them) and the options of the request that
+// drew it. After a canceled render (#1060), the picture is current only
+// then; otherwise it is older than the controls (#2143).
+function controlsAskForDrawn(): boolean {
+  if (!drawnRequest || !lastPayload) return false;
+  return drawnRequest.field === fieldKey()
+    && canonicalJson(drawnRequest.options) === canonicalJson(currentOptions(true));
+}
+
+// `value` as JSON with every object's keys in order, and keys whose value
+// is undefined left out, so two requests built in another order compare.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    return '{' + Object.keys(o).filter((k) => o[k] !== undefined).sort()
+      .map((k) => JSON.stringify(k) + ':' + canonicalJson(o[k])).join(',') + '}';
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
 }
 
 // Every request the page sends carries an id from its kind's channel,
@@ -6740,13 +6769,15 @@ window.addEventListener('message', (event) => {
       savePage({ focusAfterPick: undefined });
     }
     const latest = channels.render.isLatest(msg);
-    handleGridError(msg);
+    const current = handleGridError(msg);
     // The answer to the last request refused or failed: the picture
     // still on screen is an earlier request's, which a page loaded
-    // again asks for before the controls' own (#1427).
+    // again asks for before the controls' own (#1427). Not after a
+    // cancel the controls no longer ask for, such as a message pick:
+    // the picture is still the one they ask for (#2143).
     if (latest) {
-      pictureKept = !!lastPayload && drawnRequest !== null;
-      failedOver = !!lastPayload;
+      pictureKept = !current && !!lastPayload && drawnRequest !== null;
+      failedOver = !current && !!lastPayload;
       snapshotState();
     }
     syncKeptPicture();

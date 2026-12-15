@@ -2024,9 +2024,11 @@ export class FieldglassEditorProvider
       setTitle(titleOf(shown));
       return null;
     };
-    // A cancel of the render a move asked for puts the panel back where the
-    // move found it (#2143). Nothing to do once that render was answered.
-    const moveCanceled = (): void => {
+    // A cancel of the render a move asked for, or a later move refused once
+    // it had replaced that render, puts the panel back where the move found
+    // it (#2143): the page still shows that message. Nothing to do once the
+    // render was answered.
+    const undoMove = (): void => {
       if (!movedFrom) return;
       ({ shown, picking, choosing } = movedFrom);
       movedFrom = null;
@@ -2127,7 +2129,7 @@ export class FieldglassEditorProvider
         unlessSuperseded(err);
         if (isCanceled(err)) {
           // The page keeps the picture before, and the panel its message.
-          moveCanceled();
+          undoMove();
           return canceledRender(drawn.index, ask);
         }
         // The message is named even when it fails to draw (#1388): a first
@@ -2200,7 +2202,12 @@ export class FieldglassEditorProvider
       render: async (req, signal) => {
         const moving = viewer && req.type === "rerenderRequest" && req.message !== undefined;
         const refused = moving ? moveTo(req.message, seqOf(req)) : null;
-        if (refused) return refused;
+        if (refused) {
+          // This request replaced the render of a move still on its way,
+          // which is never drawn now: the page shows the message before it.
+          undoMove();
+          return refused;
+        }
         // The editor opened on its list, as after a window reload, and its
         // page's saved view names the message it drew (#1065): that one is
         // drawn again if the file holds it, found by its identity. If not,
