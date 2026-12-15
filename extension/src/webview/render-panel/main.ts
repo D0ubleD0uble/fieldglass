@@ -2482,7 +2482,6 @@ function takePickedMessage(p: PickedMessage) {
 function handleGridReady(msg: GridReadyMessage) {
   lastPayload = msg;
   lastRenderFailed = false;
-  canceledOver = false;
   drawnNoCells = false;
   // Read before blit takes the request's record.
   const scene = askedScene(msg);
@@ -2597,7 +2596,6 @@ function handleGridError(msg: GridErrorMessage): boolean {
     // a message pick, leaves the picture on screen current: Export PNG
     // exports it. Any other cancel leaves an older picture than the
     // controls ask for, as a failure does (#1187).
-    canceledOver = msg.canceled === true && !canceledOverCurrent;
     if (canceledOverCurrent) lastRenderFailed = false;
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
@@ -3046,7 +3044,6 @@ function clearDrawn() {
   lineHeldFor = null;
   zonalAskedFor = null;
   zonalHeldFor = null;
-  canceledOver = false;
   // The overlay on screen went with the picture, so the key it was
   // drawn under is spent: a pick that lands on the same variable
   // number and axes asks for the coastlines, graticule and arrows
@@ -3131,6 +3128,7 @@ function handleOverlayError(msg: OverlayErrorReply) {
       lastOverlay = Object.assign({}, lastOverlay, {
         layers: (lastOverlay.layers || []).filter((l) => l.name !== 'graticule'),
       });
+      graticuleHeldAt = null;
       drawOverlay();
     }
     return;
@@ -3182,16 +3180,15 @@ let rangeRefused = false;
 // lastPayload then still holds an older picture (#1187). Cleared by a
 // gridReady.
 let lastRenderFailed = false;
-// The latest render was canceled, and the controls no longer ask for the
-// picture left on screen (#2143). Copy View and Save View then describe a
-// view that is not drawn, so they refuse, as Export PNG does (#2142).
-let canceledOver = false;
 // The last answer was a field with no cells (#1425): nothing is drawn,
 // and nothing failed.
 let drawnNoCells = false;
 const NOTHING_TO_EXPORT = 'Nothing to export: this field has no cells; see the status line.';
-const VIEW_NOT_COPIED = 'View not copied: the last render was canceled, so the picture on screen is not the one the controls describe.';
-const VIEW_NOT_SAVED = 'View not saved: the last render was canceled, so the picture on screen is not the one the controls describe.';
+// Copy View and Save View after a render that failed or was canceled over
+// an older picture (lastRenderFailed): the view the controls describe is
+// not drawn, so they refuse, as Export PNG does (#2142).
+const VIEW_NOT_COPIED = 'View not copied: the last render failed or was canceled, so the picture on screen is not the one the controls describe; see the status line.';
+const VIEW_NOT_SAVED = 'View not saved: the last render failed or was canceled, so the picture on screen is not the one the controls describe; see the status line.';
 // Whether that refusal is independent of the data, and the field it was
 // said of (#1186).
 let rangeRefusalFixed = false;
@@ -5492,7 +5489,7 @@ function sendView(type: 'copyView' | 'saveView') {
     setExportStatus(pickBeforeExport('a view'));
     return;
   }
-  if (canceledOver) {
+  if (lastRenderFailed) {
     setExportStatus(type === 'copyView' ? VIEW_NOT_COPIED : VIEW_NOT_SAVED);
     return;
   }
