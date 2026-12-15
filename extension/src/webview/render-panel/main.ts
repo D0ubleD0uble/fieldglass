@@ -12,7 +12,6 @@
 import { readPageData } from "../page-data";
 import { Channels, firstId } from "./channels";
 import {
-  applyReprojectable,
   axisDecimals,
   axisTickIndices,
   colorbarLabels,
@@ -51,6 +50,8 @@ import {
   formatLatLon,
   formatRangeEnd,
   heldSliceParts,
+  followSliceGrid,
+  holdChoice,
   isMapSlice,
   isWorldProjection,
   joinNotes,
@@ -1013,6 +1014,14 @@ function requestedProjection() {
   return (document.getElementById('picker-projection') || {} as { value?: string }).value || 'source';
 }
 
+// The projection a gesture's window is for. The source view held while the
+// picker is on the map a field with no source view was moved to (#2134)
+// is not what that field is drawn in: the picker's map is.
+function gestureProjection() {
+  if (heldProjection !== 'source') return requestedProjection();
+  return (document.getElementById('picker-projection') || {} as { value?: string }).value || 'source';
+}
+
 // Place the tick labels down the left of the image and under it. A label
 // sits at the fraction of the image its index does — the center of its
 // row or column, or between two centers for a round value that falls
@@ -1223,37 +1232,27 @@ function drawAxisRails() {
 }
 
 // Take a slice render's own answer to whether it can be reprojected
-// (#822); see applyReprojectable. A map target the answer takes off the
+// (#822); see applyReprojectable. A choice the answer takes off the
 // picker is held, and a held one goes back on once the answer offers
 // it again (#1099). Returns whether the selection moved.
 function applySliceGrid(sliceGrid: SliceAnswer) {
-  const picker = document.getElementById('picker-projection');
-  const before = picker ? picker.value : 'source';
-  const next = applyReprojectable(picker, sliceGrid, mapsOffered, MAP_PROJECTIONS);
-  mapsOffered = next.offered;
-  if (next.moved) holdProjection(before);
-  return releaseHeldProjection() || next.moved;
+  const next = followSliceGrid(
+    document.getElementById('picker-projection'),
+    sliceGrid,
+    { held: heldProjection, mapsOffered },
+    MAP_PROJECTIONS,
+    isCrossSection(),
+  );
+  heldProjection = next.held;
+  mapsOffered = next.mapsOffered;
+  return next.moved;
 }
 
-// Hold a map target the picker is about to stop showing (#1099). The
-// first one held stands: what replaces it is the source view, which is
+// Hold the choice the picker is about to stop showing (#1099, #2134). The
+// first one held stands: what replaces it is the grid's, which is
 // not a choice.
 function holdProjection(value: string|null) {
-  if (heldProjection === null && typeof value === 'string' && value !== 'source') heldProjection = value;
-}
-
-// Put the held map target back on the picker where the field on screen
-// takes it: the axes are a map and the picker offers it. Set as a
-// value, not a change event, so it is not a new choice and asks for
-// nothing; the render that drew this answer already asked for it
-// (currentOptions). Returns whether the picker moved.
-function releaseHeldProjection() {
-  const picker = document.getElementById('picker-projection');
-  if (heldProjection === null || !picker || !mapsOffered || isCrossSection()) return false;
-  if (!Array.from(picker.options).some((o) => o.value === heldProjection)) return false;
-  picker.value = heldProjection;
-  heldProjection = null;
-  return true;
+  heldProjection = holdChoice(heldProjection, value);
 }
 
 // Whether the overlays, contours and arrows apply to the field on
@@ -1792,6 +1791,10 @@ function currentOptions(render?: boolean): PageOptions {
   const orientation = rowsFlipped() ? 'flipped' : 'north_up';
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
   const options: PageOptions = { projection, resampling, orientation };
+  // What the center and the window are read for: the map the field is drawn
+  // on, where the choice held is a source view it has none of (#2134). The
+  // request still names the held choice, and the provider draws the map.
+  const shape = render === true ? gestureProjection() : projection;
   // Colors. The name is a registry name the Rust side knows; reverse
   // flips the ramp end-for-end.
   const cmapEl = document.getElementById('picker-colormap');
@@ -1812,13 +1815,13 @@ function currentOptions(render?: boolean): PageOptions {
     const v = Number((document.getElementById(id) as HTMLInputElement | null || {} as { value?: string }).value);
     return Number.isFinite(v) ? v : undefined;
   };
-  if (projection === 'orthographic') {
+  if (shape === 'orthographic') {
     options.centerLat = num('picker-center-lat');
     options.centerLon = num('picker-center-lon');
-  } else if (projection === 'polar_stereographic') {
+  } else if (shape === 'polar_stereographic') {
     options.projectionPreset = (document.getElementById('picker-preset-polar') || {} as { value?: string }).value;
     options.centerLon = num('picker-central-meridian');
-  } else if (isWorldProjection(projection)) {
+  } else if (isWorldProjection(shape)) {
     // The world targets have no preset — only a central meridian.
     options.centerLon = num('picker-world-meridian');
   }
@@ -1856,7 +1859,7 @@ function currentOptions(render?: boolean): PageOptions {
   // (equirectangular + Web Mercator), which both render a lat/lon
   // window. Send all four edges or none; the Rust side validates and
   // falls back to the computed bounds for a partial/inverted box.
-  const typed = warpsLatLon(projection) ? typedMapWindow() : null;
+  const typed = warpsLatLon(shape) ? typedMapWindow() : null;
   if (typed) {
     options.boundsLatMin = typed.latMin;
     options.boundsLatMax = typed.latMax;
@@ -3748,7 +3751,7 @@ let windowAwaited = false;
 // a wheel over the old map while a Mollweide render is on its way
 // would tick Bounds Manual for a target that ignores them (#1147).
 function drawnMapWindow() {
-  if (!warpsLatLon(drawnProjection()) || !warpsLatLon(requestedProjection())) return null;
+  if (!warpsLatLon(drawnProjection()) || !warpsLatLon(gestureProjection())) return null;
   if (!lastPayload || lastPayload.usedLatMin == null) return null;
   return {
     latMin: lastPayload.usedLatMin!,
@@ -3817,7 +3820,7 @@ function resetMapWindow() {
 // clamps it; a pole would put the window's edge at infinity.
 function boundsAsked() {
   clearGesturePreview();
-  const target = requestedProjection();
+  const target = gestureProjection();
   let typed = warpsLatLon(target) ? typedMapWindow() : null;
   if (typed && target === 'web_mercator') {
     const band = 85.05112877980659;
@@ -3989,7 +3992,7 @@ function onWheel(ev: WheelEvent) {
   // no lat/lon map is coming from that.
   const drawn = drawnMapWindow();
   const coming = !drawn && heldProjection === null && channels.render.pending() &&
-    warpsLatLon(requestedProjection()) && !warpsLatLon(drawnProjection());
+    warpsLatLon(gestureProjection()) && !warpsLatLon(drawnProjection());
   if (!drawn && !coming) return;
   const at = imageFraction(ev.clientX, ev.clientY);
   if (!at || at.fx < 0 || at.fx > 1 || at.fy < 0 || at.fy > 1) return;
@@ -5628,7 +5631,9 @@ function snapshotState() {
       filled: { min: filledEnd('range-min'), max: filledEnd('range-max') },
     },
     projection: {
-      target: heldProjection !== null ? heldProjection : val('picker-projection'),
+      // A held source view is not recorded: the view says what is drawn, and
+      // a field with no source view is drawn on the picker's map (#2134).
+      target: heldProjection !== null && heldProjection !== 'source' ? heldProjection : val('picker-projection'),
       centerLon: val('picker-center-lon'),
       centerLat: val('picker-center-lat'),
       polarPreset: val('picker-preset-polar'),

@@ -2018,6 +2018,11 @@ select's list, the check marks, the slider, and the icons.
   there, and `css-floor.test.ts` fails a CSS function newer than Chromium 114
   with no fallback before it. The manual pass runs on current VS Code.
 
+- **#2134, the source view after an ICON field.** The Electron test
+  `icon-source-view.test.ts` drives the real panel from the source view over an
+  ICON field and back to an ordinary message, and checks what is drawn and the
+  picker. The picker rules are unit-tested in `render-panel-shared.test.ts`.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in

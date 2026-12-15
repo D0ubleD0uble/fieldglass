@@ -99,6 +99,7 @@ import {
   PICK_FROM_LIST,
   UNPLACED_LONG_CSV_NOTE,
   offersOverlays,
+  offersSourceView,
   renderImagePanelHtml,
   sliceVectorFields,
   sanitizeExportName,
@@ -2055,7 +2056,7 @@ export class FieldglassEditorProvider
       // map (#2083), and the answer says so, so the picker follows. A
       // difference or a direction the user chose no colors for is drawn in
       // its own (#1972), and the answer's options name them.
-      let drawnWith = onAMapWhereNeeded(options, drawn.supports);
+      let drawnWith = onAMapWhereNeeded(options, drawn.supports, drawn.reprojectable);
       try {
         const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
         const paletteNote = paletteNoteFor(drawnWith, palette);
@@ -2912,7 +2913,8 @@ export class FieldglassEditorProvider
         grid?.reprojectable || requested.projection === "source"
           ? requested
           : { ...requested, projection: "source" },
-        grid?.reprojectable ? grid.supports : null,
+        grid?.supports,
+        grid?.reprojectable === true,
       );
       try {
         // A difference or a direction the user chose no colors for is drawn
@@ -4346,10 +4348,16 @@ export interface OverlayLayerPayload {
 /** `options`, drawn on the first map in place of the source view when the
  *  field's cells as stored are no picture of it: a list of cells, such as an
  *  ICON field placed by its CLAT and CLON, whose source view Rust refuses
- *  (`supports.sourceView` is `false`, #2083). Such a field reprojects. Any
- *  other request is returned as it is. */
-export function onAMapWhereNeeded(options: RenderOptions, supports: GridSupport | null | undefined): RenderOptions {
-  return options.projection === "source" && supports?.sourceView === false
+ *  (`supports.sourceView` is `false`, #2083). Such a field reprojects: where
+ *  it does not, the source view is all there is. Any other request is
+ *  returned as it is. */
+export function onAMapWhereNeeded(
+  options: RenderOptions,
+  supports: GridSupport | null | undefined,
+  reprojectable: boolean,
+): RenderOptions {
+  // The picker's own test of whether the source view is offered (#2134).
+  return options.projection === "source" && !offersSourceView(reprojectable, supports?.sourceView)
     ? { ...options, projection: "equirectangular" }
     : options;
 }
