@@ -382,6 +382,16 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/variable/not_at_the_root",
     "error/variable/wrong_addressing",
     "error/wrong_addressing",
+    // One decode per message of the built error-class files (#2155): damage
+    // is `decode`, a valid message this build does not read `unsupported`.
+    "error_class/grib1/bits_per_value_33",
+    "error_class/grib1/no_grid_255",
+    "error_class/grib1/no_grid_7",
+    "error_class/grib2/bits_per_value_33",
+    "error_class/grib2/reserved_missing_value_management",
+    "error_class/grib2/reserved_spatial_differencing_order",
+    "error_class/grib2/reserved_under_tables_35",
+    "error_class/grib2/reserved_under_tables_36",
     // A line's refusals (#172): the three a slice has, plus an axis to read
     // along that the variable does not have.
     "ersst/decode_line/no_such_axis",

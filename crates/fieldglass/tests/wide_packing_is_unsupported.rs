@@ -234,6 +234,45 @@ fn a_grib1_second_order_field_width_from_33_to_64_is_unsupported() {
     }
 }
 
+/// The conformance suite's `error_class/*` cases decode each message of these
+/// two built files (`tools/build_conformance_error_class_fixtures.py`). Each
+/// is refused for the one change made to it, which is what the case means to
+/// pin, and not for anything else the build broke.
+#[test]
+fn each_error_class_fixture_is_refused_for_its_change() {
+    for (file, cases) in [
+        (
+            "tests/fixtures/error_classes.grib2",
+            &[
+                (0, "decode", "precision 0 is reserved"),
+                (1, "unsupported", "version 36"),
+                (2, "decode", "missing-value management 3"),
+                (3, "decode", "spatial-differencing order 3"),
+                (4, "unsupported", "bits_per_value of 33 bits"),
+            ][..],
+        ),
+        (
+            "tests/fixtures/error_classes.grib1",
+            &[
+                (0, "decode", "255"),
+                (1, "unsupported", "grid number, 7,"),
+                (2, "unsupported", "bits_per_value of 33 bits"),
+            ][..],
+        ),
+    ] {
+        let session = Session::open(std::fs::read(file).unwrap()).expect("opens");
+        assert_eq!(session.count() as usize, cases.len(), "{file}");
+        for &(index, code, needle) in cases {
+            let err = session
+                .decode(index, &DecodeOptions::default())
+                .expect_err("refused");
+            let what = format!("{file} message {index}");
+            assert_code(&err, code, &what);
+            assert!(err.message().contains(needle), "{what}: {}", err.message());
+        }
+    }
+}
+
 /// GRIB1 BDS octet 11, bits per value, in every packing that reads it as the
 /// width of its values: simple, spectral simple and complex, and the
 /// first-order values of second-order packing, extended and classic.
