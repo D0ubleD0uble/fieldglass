@@ -134,12 +134,17 @@ example because the file was replaced, is dropped, and resolution falls
 through to step 4 (this record's call).
 
 The folder of step 4 is read at its top level only, never the folders
-below it. When files there hold coordinates for a grid that disagree, so
-that attaching them all would be refused, the host asks the user which to
-use rather than picking one; files that agree, such as a CLAT and a CLON, or
-two copies of one CLAT, are all attached (owner decision 3 on #1987,
-2026-12-15). The extension remembers in step 3 only files the user chose,
-not ones it found in the folder (#1987).
+below it, and when more than one file there could serve, the host asks the
+user rather than guessing (owner decision 3 on #1987, 2026-12-15). The PR for
+#1987 reads decision 3 as about files that disagree: when attaching them all
+would be refused, the host asks which to use. Files that can all be
+attached together, such as a CLAT and a CLON, or two copies of one CLAT,
+are all attached without asking; that reading is the PR's, not the owner's.
+The look reads at most 64 MiB of any one file, so a file that is mostly
+something else costs a bounded read; a file the user chooses has no limit.
+The extension remembers in step 3 only files the user chose, not ones it
+found in the folder, and for each grid only the files that serve it
+(#1987).
 
 Attaching a half the session already has, with the same value at every
 point, changes nothing and is not refused; other values for it are refused,

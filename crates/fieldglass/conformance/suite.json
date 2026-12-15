@@ -55361,7 +55361,7 @@
         "index": 0,
         "attach": [
           "fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2",
-          "fieldglass/tests/fixtures/icon_d2_coordinates_constant.grib2"
+          "fieldglass/tests/fixtures/icon_d2_clat_other_values.grib2"
         ],
         "indexV": 0,
         "truncate": null,
@@ -55396,17 +55396,9 @@
       },
       "expect": {
         "error": {
-          "code": "decode",
+          "code": "invalid_option",
           "hasHelp": false,
           "hasMessage": true,
-          "location": {
-            "byteOffset": null,
-            "fieldInMessage": null,
-            "messageIndex": null,
-            "section": null,
-            "template": null,
-            "variable": null
-          },
           "rangeRefusal": null
         }
       }

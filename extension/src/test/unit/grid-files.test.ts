@@ -34,7 +34,7 @@ suite("remembered grid files (#1987)", () => {
     try {
       const store = new RememberedGridFiles(path.join(dir, "made-on-write"));
       assert.strictEqual(store.get(gridKey(D2)), undefined, "nothing yet");
-      assert.deepStrictEqual(store.read(), { grids: new Map(), damaged: false });
+      assert.deepStrictEqual(store.read(), { grids: new Map(), damaged: false, newer: false });
       const files = [path.join(dir, "clat.grib2"), path.join(dir, "clon.grib2")];
       store.remember(gridKey(D2), files);
       store.remember("other/1/1/1", [path.join(dir, "x.nc")]);
@@ -61,23 +61,56 @@ suite("remembered grid files (#1987)", () => {
         "not json",
         "null",
         "[]",
-        JSON.stringify({ version: 2, grids: {} }),
+        JSON.stringify({ version: "1", grids: {} }),
         JSON.stringify({ version: 1, grids: [] }),
         JSON.stringify({ version: 1 }),
       ]) {
         write(text);
         const read = store.read();
         assert.ok(read.damaged, text);
+        assert.ok(!read.newer, text);
         assert.strictEqual(read.grids.size, 0, text);
       }
-      // One bad entry beside a good one: the good one is kept, and it says so.
-      write(JSON.stringify({
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("one bad entry is dropped on its own, and the rest kept", () => {
+    const dir = folder();
+    try {
+      const store = new RememberedGridFiles(dir);
+      fs.writeFileSync(store.file, JSON.stringify({
         version: 1,
         grids: { good: [path.join(dir, "a")], relative: ["a.grib2"], empty: [], number: [1] },
       }));
       const read = store.read();
-      assert.ok(read.damaged);
+      assert.ok(!read.damaged, "the store is not damaged for one entry");
       assert.deepStrictEqual([...read.grids.keys()], ["good"]);
+      // The next change writes the good one back, and only it.
+      store.remember("other", [path.join(dir, "b")]);
+      assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(store.file, "utf8")).grids), ["good", "other"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a later release's file is left alone, and this window remembers in memory", () => {
+    const dir = folder();
+    try {
+      const store = new RememberedGridFiles(dir);
+      const later = JSON.stringify({ version: 2, grids: { x: { files: ["/a"] } } });
+      fs.writeFileSync(store.file, later);
+      const read = store.read();
+      assert.ok(read.newer);
+      assert.ok(!read.damaged);
+      store.remember(gridKey(D2), [path.join(dir, "clat.grib2")]);
+      assert.deepStrictEqual(store.get(gridKey(D2)), [path.join(dir, "clat.grib2")]);
+      store.forget(gridKey(D2));
+      assert.strictEqual(store.get(gridKey(D2)), undefined);
+      store.remember(gridKey(D2), [path.join(dir, "clat.grib2")]);
+      assert.strictEqual(store.clear(), 1);
+      assert.strictEqual(fs.readFileSync(store.file, "utf8"), later, "never written over or deleted");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

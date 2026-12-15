@@ -1893,51 +1893,6 @@ wind speed from 0.21 to 75.2.
       is a group named Color bar, and reads the caption and the tick values
       top to bottom, and the triangles' meaning when shown.
 
-## 34. An ICON field whose grid isn't open says which grid it needs (#1987)
-
-`extension/src/test/suite/icon-grid-files.test.ts` holds, through the real
-editor, the page's words, the files found beside the field, files that
-disagree, a choice remembered and forgotten, and the Forget command, with the
-dialogs stubbed. The session's side is held by
-`crates/fieldglass/tests/unstructured_attach.rs` and the conformance suite's
-`attach_grid` cases. What no test sees is the real file dialog, the real pick
-list, the note's look in a theme, and a window really reloaded.
-
-Copy the three ICON fixtures in `crates/fieldglass-grib2/tests/fixtures/` out
-first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
-`icon_d2_clat.grib2` and `icon_d2_clon.grib2` in another folder `B`.
-
-- [ ] **priority** **It says which grid, and where DWD publishes it.** Run
-      *Fieldglass: Forget Remembered Grid Files* first. Open `A/icon_d2_t_2m.grib2`.
-      Above the table: "A field in this file is on grid 47 (ICON-D2)…", the
-      two `https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/` folders as
-      text, not links, and a Choose Grid File… button. The row reads "Render
-      not available: the cell positions of grid 47 (ICON-D2) are in its CLAT
-      and CLON files, which aren't open." Failure looks like `grid_unresolved`,
-      a UUID, or a link anywhere on the page.
-- [ ] **priority** **Choose Grid File… draws it.** Press the button. The file
-      dialog opens in `A`. Go to `B`, select both files and confirm: the
-      editor becomes the map of the temperature over Germany, as in section 17.
-- [ ] **Remembered across a reload.** Close the editor and run *Developer:
-      Reload Window*, then open `A/icon_d2_t_2m.grib2` again: it opens drawn,
-      with no dialog. Run *Fieldglass: Forget Remembered Grid Files*: it says
-      it forgot the files of 1 grid. Close and open the file again: the note
-      and the button are back.
-- [ ] **Found beside it.** Copy the two files from `B` into `A`, and open
-      `A/icon_d2_t_2m.grib2`: it opens drawn, with nothing asked.
-- [ ] **Files that disagree are asked about.** In `A`, add a copy of
-      `icon_d2_clat.grib2` named `clat_changed.grib2` whose latitudes are
-      shifted about 0.02°: `cp icon_d2_clat.grib2 clat_changed.grib2 &&
-      printf '\x3d' | dd of=clat_changed.grib2 bs=1 seek=146 conv=notrunc`
-      (the reference value in its section 5). Open the field again: it is not
-      drawn, and the note names the files in the folder that hold coordinates
-      and says some of them disagree. Choose Grid File… offers them in a pick
-      list with Browse…; pick `icon_d2_clat.grib2` and `icon_d2_clon.grib2`:
-      it draws.
-- [ ] **Command Palette.** With the field's editor active and its grid not
-      open, *Fieldglass: Choose Grid File…* opens the same dialog. With any
-      other editor active, it says what it is for.
-
 ---
 
 ## 33. A saved view names coastlines and arrows as the theme does (#2149)
@@ -1976,6 +1931,52 @@ for an upgrade to be checked by hand.
       -10. The map shows the grid's own window. Copy View as JSON works,
       and its `camera` says `"mode": "auto"` with the edges typed. Failure
       looks like an error from Copy View or Save View….
+
+## 34. An ICON field whose grid isn't open says which grid it needs (#1987)
+
+`extension/src/test/suite/icon-grid-files.test.ts` holds, through the real
+editor, the page's words, the files found beside the field, files that
+disagree, a choice remembered and forgotten, and the Forget command, with the
+dialogs stubbed. The session's side is held by
+`crates/fieldglass/tests/unstructured_attach.rs` and the conformance suite's
+`attach_grid` cases. What no test sees is the real file dialog, the real pick
+list, the note's look in a theme, and a window really reloaded.
+
+Copy the three ICON fixtures in `crates/fieldglass-grib2/tests/fixtures/` out
+first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
+`icon_d2_clat.grib2` and `icon_d2_clon.grib2` in another folder `B`.
+
+- [ ] **priority** **It says which grid, and where DWD publishes it.** Run
+      *Fieldglass: Forget Remembered Grid Files* first. Open `A/icon_d2_t_2m.grib2`.
+      Above the table: "A field in this file is on grid 47 (ICON-D2)…", the
+      two `https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/` folders as
+      text, not links, and a Choose Grid File… button. The row reads "Render
+      not available: the cell positions of grid 47 (ICON-D2) are in its CLAT
+      and CLON files, which aren't open. Run Fieldglass: Choose Grid File… to
+      choose them, or the grid's NetCDF file, which holds them too." Failure looks like `grid_unresolved`,
+      a UUID, or a link anywhere on the page.
+- [ ] **priority** **Choose Grid File… draws it.** Press the button. The file
+      dialog opens in `A`. Go to `B`, select both files and confirm: the
+      editor becomes the map of the temperature over Germany, as in section 17.
+- [ ] **Remembered across a reload.** Close the editor and run *Developer:
+      Reload Window*, then open `A/icon_d2_t_2m.grib2` again: it opens drawn,
+      with no dialog. Run *Fieldglass: Forget Remembered Grid Files*: it says
+      it forgot the files of 1 grid. Close and open the file again: the note
+      and the button are back.
+- [ ] **Found beside it.** Copy the two files from `B` into `A`, and open
+      `A/icon_d2_t_2m.grib2`: it opens drawn, with nothing asked.
+- [ ] **Files that disagree are asked about.** In `A`, add a copy of
+      `icon_d2_clat.grib2` named `clat_changed.grib2` whose latitudes are
+      shifted about 0.02°: `cp icon_d2_clat.grib2 clat_changed.grib2 &&
+      printf '\x3d' | dd of=clat_changed.grib2 bs=1 seek=146 conv=notrunc`
+      (the reference value in its section 5). Open the field again: it is not
+      drawn, and the note names the files in the folder that hold coordinates
+      and says some of them disagree. Choose Grid File… offers them in a pick
+      list with Browse…; pick `icon_d2_clat.grib2` and `icon_d2_clon.grib2`:
+      it draws.
+- [ ] **Command Palette.** With the field's editor active and its grid not
+      open, *Fieldglass: Choose Grid File…* opens the same dialog. With any
+      other editor active, it says what it is for.
 
 ---
 

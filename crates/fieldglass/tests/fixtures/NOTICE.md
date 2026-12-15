@@ -709,7 +709,7 @@ Wetterdienst". Remapped as described.
 
 ## Built ICON coordinate files that `attach_grid` refuses (#2083)
 
-Four small files cut from DWD's ICON-D2 CLAT and CLON,
+Five small files cut from DWD's ICON-D2 CLAT and CLON,
 `crates/fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2` and
 `icon_d2_clon.grib2` (provenance in that directory's `NOTICE.md`), by
 `tools/build_icon_attach_refusal_fixtures.py`. Each message keeps §0 to §4 as
@@ -717,10 +717,15 @@ DWD wrote them, with one header field changed where noted, and replaces §5 to
 §7 with simple packing (template 5.0) at zero bits a value and no bitmap: one
 constant for all 542,040 points. Each is refused from its header, before any
 value is decoded, so the real 586 kB of positions is not needed. The
+exception is `icon_d2_clat_other_values.grib2` (#1987): it stores one bit a
+value, all zero, so it is decoded as 10° N at every point, and is refused
+only because the session already holds the real CLAT. A constant packing
+would be refused `decode` before that comparison. The
 conformance suite's `attach_grid/*` cases attach them to
 `icon_d2_t_2m.grib2`. eccodes 2.34.1 `grib_ls` reads each as the CLAT
-(`tlat`) or CLON (`tlon`) of grid 47, `grid_simple` at 0 bits, 542,040
-values.
+(`tlat`) or CLON (`tlon`) of grid 47, `grid_simple` at 0 bits (1 bit for
+`icon_d2_clat_other_values.grib2`, whose `grib_get -p max,min` reads 10 10),
+542,040 values.
 
 | File | Messages | Refused as | Bytes | SHA-256 |
 |---|---|---|---|---|
@@ -728,6 +733,7 @@ values.
 | `icon_d2_clat_twice.grib2` | CLAT, twice | `invalid_option`, one half twice | 338 | `089cd5a6d6fe36771ef5b1617440aa848006046023b79df993fbc27f1c622282` |
 | `icon_d2_clat_ecmwf.grib2` | CLAT, originating center 98 (ECMWF) | `unsupported`, not DWD's | 169 | `225f9e97354bde0998d63e81a487095683aea0f5b723026059cbd39f49124cfc` |
 | `icon_d2_coordinates_constant.grib2` | CLAT and CLON | `decode`, one place for every point | 338 | `dde6cc3e0887310a9b453683a62ecc8f2eda6112f7d8432aeed029e2c9c44eeb` |
+| `icon_d2_clat_other_values.grib2` | CLAT, 10° N at one bit a value, every bit zero | `invalid_option`, after the real CLAT: other values for it (#1987) | 67,924 | `8abbbd65efbc657331e6d58e4a6557464ecb9d599538a47975868ce1cbabac8c` |
 
 The headers are DWD's data: CC BY 4.0, "Source: Deutscher Wetterdienst".
 Modified as described.

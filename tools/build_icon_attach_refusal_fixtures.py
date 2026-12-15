@@ -10,7 +10,10 @@ value is decoded.
 Each message is the real CLAT or CLON with §0 to §4 kept as DWD wrote them,
 one header field changed where the case needs it, and §5 to §7 replaced by
 simple packing (template 5.0) at zero bits a value with no bitmap: one
-constant for all 542,040 points.
+constant for all 542,040 points. The last is the exception: it stores one
+bit a value, all zero, so it is no constant packing and is decoded, and then
+refused only because the session already holds other values for the CLAT (a
+constant one would be refused `decode` before that).
 
 | File | Messages | Refused as |
 | --- | --- | --- |
@@ -18,6 +21,7 @@ constant for all 542,040 points.
 | `icon_d2_clat_twice.grib2` | CLAT, twice | `invalid_option`: one half twice |
 | `icon_d2_clat_ecmwf.grib2` | CLAT, originating center 98 (ECMWF) | `unsupported`: not DWD's |
 | `icon_d2_coordinates_constant.grib2` | CLAT and CLON | `decode`: one place for every point |
+| `icon_d2_clat_other_values.grib2` | CLAT, 10° N at one bit a value | `invalid_option`: after the real CLAT, other values for it (#1987) |
 
 The bytes kept are DWD's, CC BY 4.0, "Source: Deutscher Wetterdienst";
 provenance in ``crates/fieldglass/tests/fixtures/NOTICE.md``.
@@ -96,6 +100,23 @@ def constant(source: bytes, *, center: int | None = None, flip_uuid: bool = Fals
     return source[:8] + struct.pack(">Q", total) + body
 
 
+def one_bit(source: bytes, reference: float) -> bytes:
+    """`source` with §5 to §7 replaced by simple packing at one bit a value,
+    every bit zero: `reference` at every point, stored as one bit each."""
+    parts = sections(source)
+    s3 = parts[3]
+    if struct.unpack(">H", s3[12:14])[0] != 101:
+        raise SystemExit("not grid template 3.101")
+    (points,) = struct.unpack(">I", s3[6:10])
+    s5 = struct.pack(">IBIHfhhBB", 21, 5, points, 0, reference, 0, 0, 1, 0)
+    s6 = struct.pack(">IBB", 6, 6, 255)
+    data = bytes((points + 7) // 8)
+    s7 = struct.pack(">IB", 5 + len(data), 7) + data
+    body = parts[1] + parts[2] + s3 + parts[4] + s5 + s6 + s7 + b"7777"
+    total = 16 + len(body)
+    return source[:8] + struct.pack(">Q", total) + body
+
+
 def write(name: str, body: bytes) -> None:
     (OUT / name).write_bytes(body)
     print(f"wrote {name} ({len(body)} bytes, sha256 {hashlib.sha256(body).hexdigest()})")
@@ -110,6 +131,7 @@ def main() -> int:
     write("icon_d2_clat_twice.grib2", constant(clat) * 2)
     write("icon_d2_clat_ecmwf.grib2", constant(clat, center=98))
     write("icon_d2_coordinates_constant.grib2", constant(clat) + constant(clon))
+    write("icon_d2_clat_other_values.grib2", one_bit(clat, 10.0))
     return 0
 
 

@@ -1345,3 +1345,36 @@ mod netcdf_compiled_out {
         }
     }
 }
+
+#[cfg(test)]
+mod same_coordinate {
+    use super::Coordinate;
+
+    /// The same values on other points are another coordinate: attaching one
+    /// after the other is no repeat (#1987).
+    #[test]
+    fn the_same_values_at_other_points_are_not_the_same() {
+        let a = Coordinate::of(vec![Some(1.0), None, Some(2.0)], None);
+        let b = Coordinate::of(vec![None, Some(1.0), Some(2.0)], None);
+        assert!(!a.same_as(&b));
+        assert!(a.same_as(&Coordinate::of(vec![Some(1.0), None, Some(2.0)], None)));
+    }
+
+    /// Every point given a value is another coordinate from one that masks
+    /// a point, though the values it does give match.
+    #[test]
+    fn a_masked_point_is_not_the_same_as_every_point() {
+        let all = Coordinate::of(vec![Some(1.0), Some(2.0)], None);
+        let masked = Coordinate::of(vec![Some(1.0), Some(2.0), None], None);
+        assert!(!all.same_as(&masked));
+        assert!(!masked.same_as(&all));
+    }
+
+    /// Values are compared bit for bit: a sign of zero counts.
+    #[test]
+    fn values_are_compared_bit_for_bit() {
+        let a = Coordinate::of(vec![Some(0.0), Some(1.0)], None);
+        let b = Coordinate::of(vec![Some(-0.0), Some(1.0)], None);
+        assert!(!a.same_as(&b));
+    }
+}

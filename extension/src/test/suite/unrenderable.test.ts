@@ -118,7 +118,7 @@ const CASES: Case[] = [
     name: "an unstructured grid whose positions are in another file (3.101, #1985)",
     bytes: () => grib2("icon_d2_t_2m.grib2"),
     placement: "grid_unresolved",
-    reason: /^the cell positions of grid 47 \(ICON-D2\) are in its CLAT and CLON files, which aren't open\.$/,
+    reason: /^the cell positions of grid 47 \(ICON-D2\) are in its CLAT and CLON files, which aren't open\. Run Fieldglass: Choose Grid File… to choose them, or the grid's NetCDF file, which holds them too\.$/,
     button: /<button type="button" class="choose-grid">/,
   },
 ];

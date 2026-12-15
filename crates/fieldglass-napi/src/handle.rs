@@ -1169,12 +1169,24 @@ impl Handle {
     /// NetCDF file's header, and its `clat` and `clon` only. So a file that
     /// holds no coordinates for this file is refused from its headers.
     ///
+    /// `readLimit`, when given, is the most bytes of the file read in all:
+    /// past it the file is refused as unreadable. The extension's look
+    /// through the files beside a field sets one, so a file that is mostly
+    /// something else costs a bounded read; a file the user chose has none.
+    ///
     /// Throws as `attachGrid` does, and with `code: "decode"` when the file
-    /// can't be opened or read (missing, a folder, no permission). The file
-    /// is read during the call and not kept open.
+    /// can't be opened or read (missing, a folder, no permission, past
+    /// `readLimit`), or when reading it panicked: this reads files the user
+    /// never opened, so a panic is the file's refusal, not the host's crash.
+    /// The file is read during the call and not kept open.
     #[napi(js_name = "attachGridFile")]
-    pub fn attach_grid_file_for_js(&mut self, env: Env, path: String) -> napi::Result<()> {
-        self.attach_grid_file(std::path::Path::new(&path))
+    pub fn attach_grid_file_for_js(
+        &mut self,
+        env: Env,
+        path: String,
+        read_limit: Option<u32>,
+    ) -> napi::Result<()> {
+        self.attach_grid_file(std::path::Path::new(&path), read_limit.map(u64::from))
             .map_err(|e| e.throw(&env))
     }
 
@@ -1664,10 +1676,33 @@ impl Handle {
     }
 
     /// See `attach_grid_file_for_js`.
-    pub(crate) fn attach_grid_file(&mut self, path: &std::path::Path) -> Result<(), RenderError> {
-        self.attach_grid_from(|| {
-            crate::file_source::FileSource::open(path)
-                .map_err(|e| RenderError::from(fieldglass::Error::from(e)))
+    pub(crate) fn attach_grid_file(
+        &mut self,
+        path: &std::path::Path,
+        read_limit: Option<u64>,
+    ) -> Result<(), RenderError> {
+        let attach = std::panic::AssertUnwindSafe(|| {
+            self.attach_grid_from(|| {
+                let source = crate::file_source::FileSource::open(path)
+                    .map_err(|e| RenderError::from(fieldglass::Error::from(e)))?;
+                Ok(match read_limit {
+                    Some(limit) => source.with_read_limit(limit),
+                    None => source,
+                })
+            })
+        });
+        // As `off_thread.rs` catches a panic in a long call: one here is this
+        // file's refusal, not the extension host's crash.
+        std::panic::catch_unwind(attach).unwrap_or_else(|panic| {
+            let why = panic
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".to_string());
+            Err(RenderError::from(fieldglass::Error::decode(format!(
+                "reading {} panicked: {why}",
+                path.display()
+            ))))
         })
     }
 

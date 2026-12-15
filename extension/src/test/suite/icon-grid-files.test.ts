@@ -17,7 +17,7 @@ import * as vscode from "vscode";
 import { GRID_FILES_NAME, gridKey, RememberedGridFiles } from "../../grid-files";
 import type { Handle } from "../../native";
 import { FieldglassEditorProvider } from "../../provider";
-import { extensionPath, isType, openEditor, openReal, provider } from "./real-panel";
+import { extensionPath, isType, openEditor, openReal, pageNumberOf, provider } from "./real-panel";
 
 const FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "fixtures");
 
@@ -149,7 +149,10 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
       assert.match(html, /<button type="button" class="choose-grid">Choose Grid File…<\/button>/);
       assert.ok(!page.includes("disagree"), "no files disagree");
       assert.ok(
-        page.includes("Render not available: the cell positions of grid 47 (ICON-D2) are in its CLAT and CLON files, which aren't open."),
+        page.includes(
+          "Render not available: the cell positions of grid 47 (ICON-D2) are in its CLAT and CLON files, which aren't open. "
+            + "Run Fieldglass: Choose Grid File… to choose them, or the grid's NetCDF file, which holds them too.",
+        ),
         page,
       );
       // It lists normally, and its values and their statistics decode.
@@ -279,7 +282,7 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
         editor.send({ type: "chooseGridFile" });
         await until(() => handleOf(p, file).messageListing(0).placement === "placed", "the chosen files to place it");
         assert.strictEqual(dialogs.warnings.length, 1, JSON.stringify(dialogs.warnings));
-        assert.match(dialogs.warnings[0], /^Fieldglass: 1 file holds no coordinates for this file's grid, and was skipped/);
+        assert.match(dialogs.warnings[0], /^Fieldglass: 1 file couldn't be used for this file's grid, and was skipped/);
         // The file opened again while its editor is open (the edit path's
         // reparse): the new handle is given the same files.
         (p as Any).reparseAndCache(editor.document);
@@ -303,6 +306,18 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
         assert.strictEqual(handleOf(p, file).messageListing(0).placement, "placed");
       } finally {
         editor.close();
+      }
+
+      // A remembered file that can't be read now, as on a drive not
+      // mounted, is passed over and kept.
+      fs.renameSync(path.join(grid, "CLAT.grib2"), path.join(grid, "away.grib2"));
+      editor = await openEditor(p, file);
+      try {
+        assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved");
+        assert.deepStrictEqual(store(p).get(D2_KEY), chosen.slice(1), "kept while it can't be read");
+      } finally {
+        editor.close();
+        fs.renameSync(path.join(grid, "away.grib2"), path.join(grid, "CLAT.grib2"));
       }
 
       // A remembered file that no longer fits the grid is forgotten.
@@ -352,6 +367,177 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
       editor.close();
       fs.rmSync(fields, { recursive: true, force: true });
       fs.rmSync(grid, { recursive: true, force: true });
+    }
+  });
+
+  test("a choice waits for a render in flight, and reaches a render panel's own handle", async function () {
+    this.timeout(60_000);
+    const p = await provider();
+    // The ICON field, and a large lat/lon field whose world map takes about a
+    // second to draw: a render that holds its handle while the choice is made.
+    const nbm = fs.readFileSync(path.join(extensionPath(), "..", "crates", "fieldglass", "tests", "fixtures", "nbm_core_co_apcp.grib2"));
+    const fields = folder({ "both.grib2": Buffer.concat([fixture("icon_d2_t_2m.grib2"), nbm]) });
+    const grid = folder({ "CLAT.grib2": fixture("icon_d2_clat.grib2"), "CLON.grib2": fixture("icon_d2_clon.grib2") });
+    const file = path.join(fields, "both.grib2");
+    const key = vscode.Uri.file(file).toString();
+    const dialogs = stubDialogs({ open: () => ["CLAT.grib2", "CLON.grib2"].map((n) => path.join(grid, n)) });
+    let editor = await openEditor(p, file);
+    const panels: Array<{ dispose(): void }> = [];
+    try {
+      // A render panel that keeps the first handle once its editor closes
+      // (#1204), and a second one on the editor opened again.
+      const own = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 1 }));
+      panels.push(own);
+      await own.waitSent(isType("gridReady"), 0, "the first panel's render");
+      editor.close();
+      editor = await openEditor(p, file);
+      const busy = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 1 }));
+      panels.push(busy);
+      await busy.waitSent(isType("gridReady"), 0, "the second panel's render");
+      const gates = (p as Any)._renderPanelGates as Map<unknown, { handle?: Handle }>;
+      const docs = [...((p as Any)._renderPanelDocs as Map<unknown, string>)];
+      const ownHandle = docs
+        .filter(([, doc]) => doc === key)
+        .map(([panel]) => gates.get(panel)?.handle)
+        .find((h) => h !== undefined && h !== handleOf(p, file));
+      assert.ok(ownHandle, "a render panel holds a handle of its own");
+      assert.strictEqual(ownHandle.messageListing(0).placement, "grid_unresolved");
+
+      const from = busy.sent.length;
+      await busy.sendAsPage({
+        type: "rerenderRequest",
+        page: pageNumberOf(busy.html()),
+        seq: 1987,
+        projection: "mollweide",
+        resampling: "bilinear",
+        orientation: "north_up",
+      });
+      await until(() => (p.offThread as Any).busy === true, "the slow render to start");
+      // With one field it can draw, the editor is that field's map page, which
+      // takes no file page message: asked as the Command Palette asks.
+      const choosing = p.chooseGridFiles(editor.document);
+      await until(() => handleOf(p, file).messageListing(0).placement === "placed", "the chosen files to place it");
+      assert.deepStrictEqual(dialogs.warnings, [], "nothing skipped for a handle in use");
+      assert.strictEqual(ownHandle.messageListing(0).placement, "placed", "the render panel's own handle has them too");
+      const drawn = await busy.waitSent(
+        (m: Any) => (m.type === "gridReady" || m.type === "gridError") && m.seq === 1987,
+        from,
+        "the slow render",
+      );
+      assert.strictEqual(drawn.type, "gridReady", "the render in flight is drawn");
+      await choosing;
+    } finally {
+      for (const panel of panels) panel.dispose();
+      dialogs.restore();
+      editor.close();
+      fs.rmSync(fields, { recursive: true, force: true });
+      fs.rmSync(grid, { recursive: true, force: true });
+    }
+  });
+
+  test("a document read again, or closed, while the dialog is open is handled as it is then", async () => {
+    const p = await provider();
+    const fields = folder({ "t_2m.grib2": fixture("icon_d2_t_2m.grib2") });
+    const grid = folder({ "CLAT.grib2": fixture("icon_d2_clat.grib2"), "CLON.grib2": fixture("icon_d2_clon.grib2") });
+    const file = path.join(fields, "t_2m.grib2");
+    const files = ["CLAT.grib2", "CLON.grib2"].map((n) => path.join(grid, n));
+    let editor = await openEditor(p, file);
+    // Read from disk again while the dialog is open: the new handle is given
+    // the files.
+    let dialogs = stubDialogs({
+      open: () => {
+        (p as Any).reloadDocument(editor.document);
+        return files;
+      },
+    });
+    try {
+      const old = handleOf(p, file);
+      editor.send({ type: "chooseGridFile" });
+      await until(
+        () => handleOf(p, file) !== old && handleOf(p, file).messageListing(0).placement === "placed",
+        "the new handle to be placed",
+      );
+      assert.deepStrictEqual(dialogs.warnings, []);
+    } finally {
+      dialogs.restore();
+      editor.close();
+    }
+    // Closed while the dialog is open: nothing is attached, and nothing fails.
+    store(p).clear();
+    editor = await openEditor(p, file);
+    let asked = false;
+    dialogs = stubDialogs({
+      open: () => {
+        asked = true;
+        editor.close();
+        return files;
+      },
+    });
+    try {
+      editor.send({ type: "chooseGridFile" });
+      await until(() => asked, "the dialog");
+      await new Promise((r) => setTimeout(r, 200));
+      assert.deepStrictEqual(dialogs.warnings, []);
+      assert.strictEqual((p as Any)._handlesByDoc.get(vscode.Uri.file(file).toString()), undefined);
+      assert.strictEqual(store(p).get(D2_KEY), undefined, "nothing remembered for a closed file");
+    } finally {
+      dialogs.restore();
+      fs.rmSync(fields, { recursive: true, force: true });
+      fs.rmSync(grid, { recursive: true, force: true });
+    }
+  });
+
+  test("a grid is remembered with the files that serve it, not every file chosen", async () => {
+    const p = await provider();
+    const fields = folder({ "t_2m.grib2": fixture("icon_d2_t_2m.grib2") });
+    const grid = folder({
+      "CLAT.grib2": fixture("icon_d2_clat.grib2"),
+      "CLAT_copy.grib2": fixture("icon_d2_clat.grib2"),
+      "CLON.grib2": fixture("icon_d2_clon.grib2"),
+    });
+    const file = path.join(fields, "t_2m.grib2");
+    const dialogs = stubDialogs({
+      open: () => ["CLAT.grib2", "CLAT_copy.grib2", "CLON.grib2"].map((n) => path.join(grid, n)),
+    });
+    const editor = await openEditor(p, file);
+    try {
+      editor.send({ type: "chooseGridFile" });
+      await until(() => handleOf(p, file).messageListing(0).placement === "placed", "the chosen files to place it");
+      const kept = store(p).get(D2_KEY) ?? [];
+      assert.strictEqual(kept.length, 2, JSON.stringify(kept));
+      assert.ok(kept.includes(path.join(grid, "CLON.grib2")));
+    } finally {
+      dialogs.restore();
+      editor.close();
+      fs.rmSync(fields, { recursive: true, force: true });
+      fs.rmSync(grid, { recursive: true, force: true });
+    }
+  });
+
+  test("a CLAT followed by more than the look's read limit is passed over beside, and taken when chosen", async function () {
+    this.timeout(60_000);
+    const p = await provider();
+    const long = Buffer.concat([fixture("icon_d2_clat.grib2"), Buffer.alloc(65 * 1024 * 1024)]);
+    const dir = folder({
+      "t_2m.grib2": fixture("icon_d2_t_2m.grib2"),
+      "clat.grib2": long,
+      "clon.grib2": fixture("icon_d2_clon.grib2"),
+    });
+    const file = path.join(dir, "t_2m.grib2");
+    const dialogs = stubDialogs({ open: () => [path.join(dir, "clat.grib2")] });
+    const editor = await openEditor(p, file);
+    try {
+      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved", "not read to its end");
+      editor.send({ type: "chooseGridFile" });
+      await until(
+        () => handleOf(p, file).messageListing(0).placement === "placed",
+        "the chosen CLAT, with the CLON found beside it",
+      );
+      assert.deepStrictEqual(dialogs.warnings, []);
+    } finally {
+      dialogs.restore();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

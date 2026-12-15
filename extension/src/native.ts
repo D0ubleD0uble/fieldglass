@@ -566,8 +566,9 @@ export interface Handle {
   /** {@link attachGrid} from the file at `path`, read by range (#1987): a
    *  file that holds no coordinates for this file is refused from its
    *  headers, and a grid NetCDF file is read for its `clat` and `clon` only.
-   *  Throws `decode` when the file can't be read. */
-  attachGridFile(path: string): void;
+   *  Throws `decode` when the file can't be read, when more than
+   *  `readLimit` bytes of it would be read, or when reading it panicked. */
+  attachGridFile(path: string, readLimit?: number | null): void;
   /** The variables a slice can be drawn from, as the browser package lists
    *  them (#1073): `index` is the position every slice request names, and
    *  `units` is the file's own spelling, which {@link FieldglassNative.typesetUnits}

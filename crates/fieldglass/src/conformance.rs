@@ -2428,10 +2428,7 @@ fn attach_refusal_cases() -> Vec<Case> {
         (
             "one_half_attached_twice_with_other_values",
             t_2m.clone(),
-            vec![
-                clat.clone(),
-                format!("{F}icon_d2_coordinates_constant.grib2"),
-            ],
+            vec![clat.clone(), format!("{F}icon_d2_clat_other_values.grib2")],
         ),
         // Bytes that are no format this build reads: unsupported_format.
         (

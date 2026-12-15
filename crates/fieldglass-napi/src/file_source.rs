@@ -27,9 +27,22 @@ pub(crate) struct FileSource {
     /// the file's one position.
     file: Mutex<File>,
     size: u64,
+    /// How many more bytes may be read, when the caller set a limit: the
+    /// extension's folder scan does, so a file beside a field that is
+    /// mostly something else costs a bounded read (see `with_read_limit`).
+    left: Option<Mutex<u64>>,
 }
 
 impl FileSource {
+    /// This source, refusing any read once `limit` bytes in all have been
+    /// read. A GRIB2 file's message search reads everything between its
+    /// messages, so a CLAT followed by 2 GiB of other bytes is otherwise read
+    /// to its end (4 s on the extension host's thread, #1987).
+    pub(crate) fn with_read_limit(mut self, limit: u64) -> Self {
+        self.left = Some(Mutex::new(limit));
+        self
+    }
+
     /// Open the file at `path`. A folder, or anything else that is not a
     /// plain file, is refused rather than read: asked before it is opened,
     /// since opening a named pipe waits for a writer that may never come.
@@ -46,7 +59,7 @@ impl FileSource {
         {
             return Err(not_a_file());
         }
-        let file = File::open(path).map_err(FieldglassError::Io)?;
+        let file = open_without_waiting(path).map_err(FieldglassError::Io)?;
         // Asked again of what was opened, in case the path changed between.
         let metadata = file.metadata().map_err(FieldglassError::Io)?;
         if !metadata.is_file() {
@@ -55,8 +68,28 @@ impl FileSource {
         Ok(Self {
             file: Mutex::new(file),
             size: metadata.len(),
+            left: None,
         })
     }
+}
+
+/// Open `path` to read. On unix it is opened with `O_NONBLOCK`, so a named
+/// pipe swapped in after the check before it opens at once rather than
+/// waiting for a writer, and is then refused by the check of what was
+/// opened. A plain file reads as it would without the flag.
+#[cfg(unix)]
+fn open_without_waiting(path: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+}
+
+/// Open `path` to read. Elsewhere nothing a folder lists waits when opened.
+#[cfg(not(unix))]
+fn open_without_waiting(path: &Path) -> std::io::Result<File> {
+    File::open(path)
 }
 
 impl ByteSource for FileSource {
@@ -74,6 +107,15 @@ impl ByteSource for FileSource {
         let end = range.end().ok_or_else(past)?;
         if end > self.size {
             return Err(past());
+        }
+        if let Some(left) = &self.left {
+            let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
+            *left = left.checked_sub(range.len).ok_or_else(|| {
+                FieldglassError::Io(std::io::Error::other(
+                    "read as much of the file as a look for coordinates may, and found \
+                     none it could use",
+                ))
+            })?;
         }
         // Under the size checked above, which a file of this size fits in
         // memory for, or the allocation below fails as an error.
@@ -158,6 +200,28 @@ mod tests {
         );
     }
 
+    /// A CLAT followed by many bytes that are no message is read to its end
+    /// when nothing limits the read, and refused once the limit is reached
+    /// when something does; under a limit it fits in, it attaches.
+    #[test]
+    fn a_read_limit_stops_a_long_search() {
+        let dir = std::env::temp_dir().join(format!("fieldglass-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("clat_and_tail.grib2");
+        let mut bytes = std::fs::read(fixture("icon_d2_clat.grib2")).expect("fixture");
+        let clat = bytes.len() as u64;
+        bytes.resize(bytes.len() + (8 << 20), 0);
+        std::fs::write(&path, &bytes).expect("written");
+        let open = || FileSource::open(&path).expect("opens");
+        let limited = icon_field().attach_grid_source(open().with_read_limit(2 * clat));
+        let roomy = icon_field().attach_grid_source(open().with_read_limit(64 << 20));
+        let unlimited = icon_field().attach_grid_source(open());
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+        assert!(limited.is_err(), "stopped in the tail");
+        roomy.expect("a limit it fits in");
+        unlimited.expect("no limit");
+    }
+
     /// A folder, a missing file and a read past the end are errors, not
     /// panics.
     #[test]
@@ -188,7 +252,7 @@ mod tests {
     /// read waits for a writer, which would hang the extension's folder scan.
     #[cfg(unix)]
     #[test]
-    fn a_named_pipe_is_refused_without_opening_it() {
+    fn a_named_pipe_is_refused_and_never_waited_on() {
         let dir = std::env::temp_dir().join(format!("fieldglass-fifo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let fifo = dir.join("pipe");
@@ -198,7 +262,11 @@ mod tests {
             .expect("mkfifo runs");
         assert!(made.success(), "mkfifo");
         let refused = FileSource::open(&fifo);
+        // A pipe swapped in after that check is opened without waiting, and
+        // the check of what was opened sees it is no file.
+        let opened = open_without_waiting(&fifo).and_then(|f| f.metadata());
         std::fs::remove_dir_all(&dir).expect("cleaned up");
         assert!(refused.is_err(), "a named pipe is no file");
+        assert!(!opened.expect("opened at once").is_file());
     }
 }

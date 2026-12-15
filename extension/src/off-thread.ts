@@ -91,6 +91,10 @@ export interface OffThread<H extends OffThreadHandle> {
   forget(handle: H): void;
   /** Stop: every call still waiting rejects. */
   dispose(): void;
+  /** `work()`, run on this thread once no native call runs on any handle,
+   *  and before the next starts: for a call that changes a handle, which the
+   *  addon refuses while a long call holds it (#1987, `attachGridFile`). */
+  between<T>(work: () => T): Promise<T>;
 }
 
 /** What {@link AsyncOffThread} calls on a handle: the addon's one internal
@@ -106,9 +110,8 @@ function closedHandle(): Error {
 }
 
 interface Job {
-  handle: AsyncHandle;
-  method: OffThreadMethod;
-  args: unknown[];
+  /** The native work: started once nothing runs. */
+  start(signal: AbortSignal): Promise<unknown>;
   resolve(value: unknown): void;
   reject(err: unknown): void;
   /** Set once the caller has its answer (an abort): a late one is dropped. */
@@ -152,13 +155,30 @@ export class AsyncOffThread<H extends AsyncHandle> implements OffThread<H> {
     args: Parameters<H[M]>,
     signal?: AbortSignal,
   ): Promise<ReturnType<H[M]>> {
+    return this.queue(
+      (stop) => handle.runOffThread(method, args as unknown[], stop),
+      signal,
+    ) as Promise<ReturnType<H[M]>>;
+  }
+
+  between<T>(work: () => T): Promise<T> {
+    // Run on this thread, as a call of its own in the queue: the one before
+    // it has settled in the addon, and the next waits for it.
+    return this.queue(() => {
+      try {
+        return Promise.resolve(work());
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }) as Promise<T>;
+  }
+
+  private queue(start: (signal: AbortSignal) => Promise<unknown>, signal?: AbortSignal): Promise<unknown> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     if (this.disposed) return Promise.reject(closedHandle());
     return new Promise((resolve, reject) => {
       const job: Job = {
-        handle,
-        method,
-        args: args as unknown[],
+        start,
         resolve: resolve as (value: unknown) => void,
         reject,
         settled: false,
@@ -226,7 +246,7 @@ export class AsyncOffThread<H extends AsyncHandle> implements OffThread<H> {
     this.running = job;
     let work: Promise<unknown>;
     try {
-      work = job.handle.runOffThread(job.method, job.args, job.stop.signal);
+      work = job.start(job.stop.signal);
     } catch (err) {
       // Refused before it started: arguments the addon could not read, or a
       // closed handle.

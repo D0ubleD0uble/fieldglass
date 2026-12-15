@@ -31,18 +31,27 @@ export function gridKey(g: Pick<UnstructuredGridInfo, "uuid" | "numberOfGridUsed
   return `${g.uuid}/${g.numberOfGridUsed}/${g.numberOfGridInReference}/${g.points}`;
 }
 
-/** What the file on disk holds, read. `damaged` when it is there and is not
- *  a store this version wrote; it is then read as empty and written over on
- *  the next change. */
+/** What the file on disk holds, read.
+ *
+ *  `damaged` when it is there and is no store at all (not JSON, not an
+ *  object, no `grids`): it is read as empty. An entry that is not a list of
+ *  absolute paths is dropped on its own, and the rest kept. `newer` when its
+ *  `version` is one this release doesn't know, as a later release might
+ *  write: it is left alone, and this window remembers in memory only. */
 interface Read {
   grids: Map<string, string[]>;
   damaged: boolean;
+  newer: boolean;
 }
 
 /** The associations from a grid to the files chosen for it, kept in
  *  `folder`. Every call reads the file again, so two windows that share the
  *  folder see each other's changes. */
 export class RememberedGridFiles {
+  /** What this window remembers when the file is a later release's, which
+   *  is never written over. */
+  private memory: Map<string, string[]> | null = null;
+
   constructor(private readonly folder: string) {}
 
   /** The file the associations are kept in. */
@@ -50,36 +59,40 @@ export class RememberedGridFiles {
     return path.join(this.folder, GRID_FILES_NAME);
   }
 
-  /** Every association, and whether the file was damaged. */
+  /** Every association, whether the file was damaged, and whether it is a
+   *  later release's. */
   read(): Read {
+    if (this.memory) return { grids: new Map(this.memory), damaged: false, newer: true };
     let text: string;
     try {
       text = fs.readFileSync(this.file, "utf8");
     } catch {
       // Not there yet: nothing remembered.
-      return { grids: new Map(), damaged: false };
+      return { grids: new Map(), damaged: false, newer: false };
     }
     const grids = new Map<string, string[]>();
+    const damaged = { grids, damaged: true, newer: false };
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
-      return { grids, damaged: true };
+      return damaged;
     }
     const stored = (parsed as { version?: unknown; grids?: unknown } | null) ?? null;
-    if (stored === null || typeof stored !== "object" || stored.version !== 1
-      || typeof stored.grids !== "object" || stored.grids === null || Array.isArray(stored.grids)) {
-      return { grids, damaged: true };
+    if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return damaged;
+    if (typeof stored.version === "number" && stored.version !== 1) {
+      this.memory = new Map();
+      return { grids, damaged: false, newer: true };
     }
-    let damaged = false;
+    if (stored.version !== 1 || typeof stored.grids !== "object" || stored.grids === null || Array.isArray(stored.grids)) {
+      return damaged;
+    }
     for (const [key, files] of Object.entries(stored.grids as Record<string, unknown>)) {
       if (Array.isArray(files) && files.length > 0 && files.every((f) => typeof f === "string" && path.isAbsolute(f))) {
         grids.set(key, files as string[]);
-      } else {
-        damaged = true;
       }
     }
-    return { grids, damaged };
+    return { grids, damaged: false, newer: false };
   }
 
   /** The files chosen for the grid `key`, or `undefined`. */
@@ -101,9 +114,14 @@ export class RememberedGridFiles {
     this.write(grids);
   }
 
-  /** Forget every grid; how many there were. */
+  /** Forget every grid; how many there were. A later release's file is left
+   *  as it is: only what this window remembered is forgotten. */
   clear(): number {
     const { grids } = this.read();
+    if (this.memory) {
+      this.memory = new Map();
+      return grids.size;
+    }
     try {
       fs.rmSync(this.file, { force: true });
     } catch {
@@ -113,6 +131,10 @@ export class RememberedGridFiles {
   }
 
   private write(grids: Map<string, string[]>): void {
+    if (this.memory) {
+      this.memory = new Map(grids);
+      return;
+    }
     fs.mkdirSync(this.folder, { recursive: true });
     const body = { version: 1, grids: Object.fromEntries([...grids].sort(([a], [b]) => a.localeCompare(b))) };
     // Written whole beside it and moved over it, so a window that reads
