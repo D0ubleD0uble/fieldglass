@@ -2482,6 +2482,7 @@ function takePickedMessage(p: PickedMessage) {
 function handleGridReady(msg: GridReadyMessage) {
   lastPayload = msg;
   lastRenderFailed = false;
+  canceledOver = false;
   drawnNoCells = false;
   // Read before blit takes the request's record.
   const scene = askedScene(msg);
@@ -2596,6 +2597,7 @@ function handleGridError(msg: GridErrorMessage): boolean {
     // a message pick, leaves the picture on screen current: Export PNG
     // exports it. Any other cancel leaves an older picture than the
     // controls ask for, as a failure does (#1187).
+    canceledOver = msg.canceled === true && !canceledOverCurrent;
     if (canceledOverCurrent) lastRenderFailed = false;
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
@@ -3030,6 +3032,21 @@ function clearDrawn() {
   // Replies in flight were asked about the picture that goes.
   channels.invalidate('cleared');
   lastContourKey = null;
+  // And what each layer was asked for and drawn at, which a cancel reads
+  // (#2131, #2142): nothing is on screen or on its way now.
+  contourAskedKey = null;
+  contourHeldKey = null;
+  contoursCanceledAway = false;
+  vectorsAskedFor = null;
+  vectorsAskedPair = null;
+  vectorsHeldPair = null;
+  graticuleAskedAt = null;
+  graticuleHeldAt = null;
+  lineAskedFor = null;
+  lineHeldFor = null;
+  zonalAskedFor = null;
+  zonalHeldFor = null;
+  canceledOver = false;
   // The overlay on screen went with the picture, so the key it was
   // drawn under is spent: a pick that lands on the same variable
   // number and axes asks for the coastlines, graticule and arrows
@@ -3104,9 +3121,20 @@ function syncKeptPicture() {
 function handleOverlayError(msg: OverlayErrorReply) {
   if (!channels.overlay.accept(msg)) return; // stale: a newer request superseded it
   lastOverlayKey = null;
-  // Canceled (#1060): not a failure. The lines on screen stay, and the
-  // next render asks again.
-  if (msg.canceled) return;
+  // Canceled (#1060): not a failure, and the next render asks again.
+  // The lines on screen stay where the controls still ask for them. A
+  // new geometry clears them before it asks (handleGridReady), and an
+  // unticked layer is not drawn (drawOverlay), so what is left to tell
+  // is the graticule's spacing: lines at another one go (#2142).
+  if (msg.canceled) {
+    if (lastOverlay && graticuleHeldAt !== graticuleAskedAt) {
+      lastOverlay = Object.assign({}, lastOverlay, {
+        layers: (lastOverlay.layers || []).filter((l) => l.name !== 'graticule'),
+      });
+      drawOverlay();
+    }
+    return;
+  }
   clearOverlay();
   setOverlayStatus('Overlay error: ' + (msg.error || 'projection failed'));
 }
@@ -3154,10 +3182,16 @@ let rangeRefused = false;
 // lastPayload then still holds an older picture (#1187). Cleared by a
 // gridReady.
 let lastRenderFailed = false;
+// The latest render was canceled, and the controls no longer ask for the
+// picture left on screen (#2143). Copy View and Save View then describe a
+// view that is not drawn, so they refuse, as Export PNG does (#2142).
+let canceledOver = false;
 // The last answer was a field with no cells (#1425): nothing is drawn,
 // and nothing failed.
 let drawnNoCells = false;
 const NOTHING_TO_EXPORT = 'Nothing to export: this field has no cells; see the status line.';
+const VIEW_NOT_COPIED = 'View not copied: the last render was canceled, so the picture on screen is not the one the controls describe.';
+const VIEW_NOT_SAVED = 'View not saved: the last render was canceled, so the picture on screen is not the one the controls describe.';
 // Whether that refusal is independent of the data, and the field it was
 // said of (#1186).
 let rangeRefusalFixed = false;
@@ -3199,6 +3233,12 @@ let contourHeldKey: string | null = null;
 // that changes only range/resampling leaves this unchanged, so we skip
 // a redundant reprojection round-trip.
 let lastOverlayKey: string | null = null;
+// The graticule spacing the latest overlay request asked for, and the one
+// the lines on screen were drawn at. Unlike lastOverlayKey, neither is
+// cleared by a cancel, which keeps the graticule only when it is the one
+// asked for (#2142).
+let graticuleAskedAt: number | null = null;
+let graticuleHeldAt: number | null = null;
 // The overlay layers, in draw order: the vector layers, then the
 // graticule on top. `flag` is the field the provider reads on an
 // overlayRequest; `name` is what it labels the projected runs with and
@@ -3412,13 +3452,19 @@ function requestOverlay() {
     clearOverlay();
     return;
   }
+  graticuleAskedAt = graticuleSpacing();
   vscode.postMessage(Object.assign({
     type: 'overlayRequest',
     seq: channels.overlay.ask(),
     options: currentOptions(),
-    graticuleSpacing: Math.min(90, Math.max(5,
-      Number((document.getElementById('graticule-spacing') || {}).value) || 30)),
+    graticuleSpacing: graticuleAskedAt,
   }, state, drawnSliceFields()));
+}
+
+// The graticule's spacing in degrees, as an overlay request sends it.
+function graticuleSpacing(): number {
+  return Math.min(90, Math.max(5,
+    Number((document.getElementById('graticule-spacing') || {}).value) || 30));
 }
 
 function handleOverlayReady(msg: OverlayReadyReply) {
@@ -3426,6 +3472,7 @@ function handleOverlayReady(msg: OverlayReadyReply) {
   // against the current raster.
   if (!channels.overlay.accept(msg)) return;
   lastOverlay = msg;
+  graticuleHeldAt = graticuleAskedAt;
   drawOverlay();
 }
 
@@ -3566,7 +3613,6 @@ function requestVectors() {
   // A new pair or spacing is a new question: the last answer's refusal
   // is not about it. A refusal is re-reported when the reply lands.
   setVectorStatus('');
-  const spacing = Number((document.getElementById('vector-spacing') || {}).value);
   // The pair is the user's, whatever the map colors (#1048). A slice
   // panel's two variables are held at the slice of the image on screen,
   // which the arrows are drawn over, as the contours are (#1145).
@@ -3577,7 +3623,7 @@ function requestVectors() {
     seq: channels.vector.ask(),
     messageIndexU: u,
     messageIndexV: v,
-    spacing: Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined,
+    spacing: arrowSpacing(),
     options: currentOptions(),
   }, drawnSliceFields()));
 }
@@ -3589,16 +3635,25 @@ function vectorSliceKey(): string {
   return JSON.stringify(drawnSpec() || null);
 }
 
-// The slice and the pair the latest arrows were asked for, and the ones the
-// arrows on screen are of. A canceled answer keeps the arrows on screen
-// only when they are of what was asked (#1060); arrows of another step or
-// another pair would sit over a map they are not of (#2131).
+// The slice, the pair and the spacing the latest arrows were asked for,
+// and the ones the arrows on screen are of. A canceled answer keeps the
+// arrows on screen only when they are of what was asked (#1060); arrows of
+// another step or another pair would sit over a map they are not of
+// (#2131), and arrows at another spacing are not the ones the controls,
+// Copy View and the saved view describe (#2142).
 let vectorsAskedPair: string | null = null;
 let vectorsHeldPair: string | null = null;
 function vectorPairKey(): string {
   const u = (document.getElementById('vector-field-u') || {} as { value?: string }).value;
   const v = (document.getElementById('vector-field-v') || {} as { value?: string }).value;
-  return JSON.stringify([drawnSpec() || null, u, v]);
+  return JSON.stringify([drawnSpec() || null, u, v, arrowSpacing() ?? null]);
+}
+
+// The arrow spacing in grid cells, as a vector request sends it: none
+// (blank) fits about 24 across.
+function arrowSpacing(): number | undefined {
+  const spacing = Number((document.getElementById('vector-spacing') || {}).value);
+  return Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined;
 }
 
 // The units the arrows' speeds are in: their u's (#1048), which on a
@@ -5437,6 +5492,10 @@ function sendView(type: 'copyView' | 'saveView') {
     setExportStatus(pickBeforeExport('a view'));
     return;
   }
+  if (canceledOver) {
+    setExportStatus(type === 'copyView' ? VIEW_NOT_COPIED : VIEW_NOT_SAVED);
+    return;
+  }
   vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
   setExportStatus(type === 'copyView' ? 'Copying the view…' : 'Saving the view…');
 }
@@ -6585,7 +6644,15 @@ function attachControls() {
   const contourWidth = document.getElementById('width-contours');
   if (contourWidth) contourWidth.addEventListener('input', drawOverlay);
   const contoursOnly = document.getElementById('contours-only');
-  if (contoursOnly) contoursOnly.addEventListener('change', applyContoursOnly);
+  if (contoursOnly) {
+    contoursOnly.addEventListener('change', () => {
+      applyContoursOnly();
+      // Isolines a cancel left unasked (handleContourError) are asked for
+      // again: ticked, "only" would otherwise hide the raster over no
+      // lines at all (#2142).
+      if (contourKey() !== lastContourKey) requestContours();
+    });
+  }
   // The overlay layers, the contours and the arrows redraw the lines
   // without a new render, which is what clears the export line. Any
   // edit to them changes what Export PNG would write, so the line no

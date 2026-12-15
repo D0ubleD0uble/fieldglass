@@ -21,6 +21,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
+import type { ViewSpec } from "../../api.generated";
 import { loadNative } from "../../native";
 import {
   classicNetcdf,
@@ -44,6 +45,7 @@ type Image = ReturnType<typeof decodePng>;
 const ARROW_INK = "#ff00ff";
 const CONTOUR_INK = "#00ff00";
 const COAST_INK = "#00ffff";
+const GRATICULE_INK = "#ff8000";
 
 const canceledArrows = (m: Msg) => isType("vectorResult")(m);
 
@@ -70,6 +72,26 @@ async function exportedPng(panel: RealPanel): Promise<Image> {
   } finally {
     vscode.window.showSaveDialog = saved;
   }
+}
+
+/** How many pixels differ between two images of one size. */
+function differing(a: Image, b: Image): number {
+  assert.deepStrictEqual([a.width, a.height], [b.width, b.height], "two images of one size");
+  let n = 0;
+  for (let i = 0; i < a.rgba.length; i += 4) {
+    if (a.rgba[i] !== b.rgba[i] || a.rgba[i + 1] !== b.rgba[i + 1] || a.rgba[i + 2] !== b.rgba[i + 2] || a.rgba[i + 3] !== b.rgba[i + 3]) n += 1;
+  }
+  return n;
+}
+
+/** The view Copy View as JSON puts on the clipboard, read back (#1528). */
+async function copiedView(panel: RealPanel): Promise<ViewSpec> {
+  await vscode.env.clipboard.writeText("");
+  const from = panel.sent.length;
+  await panel.drive([{ id: "copy-view", click: true }]);
+  const done = await panel.waitSent(isType("viewDone"), from, "the view copied");
+  assert.deepStrictEqual(done.outcome, { status: "copied" });
+  return loadNative()!.readView(await vscode.env.clipboard.readText());
 }
 
 /** How many pixels of `image` are `hex`, give or take a little. */
@@ -332,14 +354,14 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
     }
   });
 
-  test("a canceled redraw of the same slice and pair keeps the arrows, their key and the note on their pair (#1060)", async () => {
+  test("a canceled redraw of the same slice, pair and spacing keeps the arrows, their key and the note on their pair (#1060)", async () => {
     const { panel, names, close } = await windPanel();
     try {
       const before = await swappedArrows(panel, names);
-      // Another spacing asks for the same pair at the same slice again.
+      // The spacing committed again as it is asks for the same arrows again.
       await cancelDuring(panel, ["projectVectors"], async () => {
-        await panel.drive([{ id: "vector-spacing", value: 2 }]);
-      }, canceledArrows, "the arrows at another spacing");
+        await panel.drive([{ id: "vector-spacing", value: "" }]);
+      }, canceledArrows, "the same arrows asked for again");
       const after = await arrowsShown(panel);
       assert.strictEqual(after.scale, before.scale, "the full-length arrow is still said");
       assert.strictEqual(after.pairNote, before.pairNote, "the note on the pair stays");
@@ -602,6 +624,133 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       }, isType("overlayError"), "the graticule alone");
       assert.strictEqual((await panel.drive([])).coastlineInk, 0, "no coastlines on screen");
       assert.strictEqual(inked(await exportedPng(panel), COAST_INK), 0, "Export PNG draws no coastlines");
+    } finally {
+      close();
+    }
+  });
+});
+
+suite("A cancel keeps lines only when the controls still ask for them (#2142)", function () {
+  this.timeout(120_000);
+
+  test("a canceled graticule spacing change keeps no graticule at the spacing before, and keeps the coastlines", async () => {
+    const { panel, close } = await windPanel();
+    const canceledOverlay = (m: Msg) => isType("overlayError")(m);
+    const names = (m: Msg) => (m.layers || []).map((l: { name: string }) => l.name);
+    try {
+      let from = panel.sent.length;
+      await panel.drive([
+        { id: "color-coastline", value: COAST_INK },
+        { id: "width-coastline", value: 3 },
+        { id: "color-graticule", value: GRATICULE_INK },
+        { id: "width-graticule", value: 3 },
+        { id: "overlay-coastlines", checked: true },
+      ]);
+      await panel.waitSent((m: Msg) => isType("overlayReady")(m) && names(m).includes("coastline"), from, "the coastlines");
+      const coast = await exportedPng(panel);
+      const coastOnScreen = (await panel.drive([])).coastlineInk;
+      assert.ok(coastOnScreen > 0, "the coastlines are on screen");
+
+      from = panel.sent.length;
+      await panel.drive([{ id: "graticule-spacing", value: 30 }, { id: "overlay-graticule", checked: true }]);
+      await panel.waitSent((m: Msg) => isType("overlayReady")(m) && names(m).includes("graticule"), from, "the graticule at 30°");
+      const at30 = await panel.drive([]);
+      assert.ok(at30.graticuleInk > 0, "the graticule is on screen");
+      const png30 = await exportedPng(panel);
+      assert.ok(differing(png30, coast) > 0, "Export PNG draws the graticule");
+
+      // 30° committed again asks for the same lines again: a canceled
+      // redraw, which keeps them (#1060).
+      await cancelDuring(panel, ["projectOverlay"], async () => {
+        await panel.drive([{ id: "graticule-spacing", value: 30 }]);
+      }, canceledOverlay, "the graticule at 30° asked for again");
+      assert.strictEqual((await panel.drive([])).graticuleInk, at30.graticuleInk, "the graticule at 30° stays on screen");
+      assert.strictEqual(differing(await exportedPng(panel), png30), 0, "and in Export PNG");
+
+      await cancelDuring(panel, ["projectOverlay"], async () => {
+        await panel.drive([{ id: "graticule-spacing", value: 5 }]);
+      }, canceledOverlay, "the graticule at 5°");
+      const after = await panel.drive([]);
+      assert.strictEqual(after.graticuleInk, 0, "no graticule at 30° on screen under a spacing of 5°");
+      assert.strictEqual(after.coastlineInk, coastOnScreen, "the coastlines, still asked for, stay");
+      assert.ok(!/^Overlay error/.test(after.overlayStatus ?? ""), `a cancel is not a failure: "${after.overlayStatus}"`);
+      assert.strictEqual(differing(await exportedPng(panel), coast), 0, "Export PNG draws the coastlines and no graticule");
+      const view = await copiedView(panel);
+      assert.strictEqual(view.overlays?.graticuleSpacing, 5, "Copy View records the spacing asked for");
+      assert.strictEqual(view.overlays?.layers?.graticule?.on, true, "with the graticule on, which the next render draws");
+
+      // The next request draws the graticule at 5°.
+      from = panel.sent.length;
+      await panel.drive([{ id: "graticule-spacing", value: 5 }]);
+      await panel.waitSent((m: Msg) => isType("overlayReady")(m) && names(m).includes("graticule"), from, "the graticule at 5°");
+      const at5 = await panel.drive([]);
+      assert.ok(at5.graticuleInk > at30.graticuleInk, "more graticule at 5° than at 30°");
+      const png5 = await exportedPng(panel);
+      assert.ok(differing(png5, coast) > 0 && differing(png5, png30) > 0, "Export PNG draws the graticule at 5°");
+    } finally {
+      close();
+    }
+  });
+
+  test("a canceled arrow spacing change keeps no arrows at the spacing before", async () => {
+    const { panel, names, close } = await windPanel();
+    try {
+      await swappedArrows(panel, names);
+      await cancelDuring(panel, ["projectVectors"], async () => {
+        await panel.drive([{ id: "vector-spacing", value: 2 }]);
+      }, canceledArrows, "the arrows every 2 cells");
+      assertNoArrows(await arrowsShown(panel), "after the canceled spacing");
+      const view = await copiedView(panel);
+      assert.strictEqual(view.overlays?.vectors?.spacing, 2, "Copy View records the spacing asked for");
+      assert.strictEqual(view.overlays?.vectors?.on, true, "with the arrows on, which the next render draws");
+
+      // The next request draws them every 2 cells.
+      const from = panel.sent.length;
+      await panel.drive([{ id: "vector-spacing", value: 2 }]);
+      const result = await latestArrows(panel, from, "the arrows every 2 cells");
+      assert.ok(!result.error, result.error);
+      const shown = await arrowsShown(panel);
+      assert.ok(shown.inPng > 0 && shown.key && shown.scale !== "", "the arrows every 2 cells are drawn");
+    } finally {
+      close();
+    }
+  });
+
+  test("Contours \"only\" ticked again after a cancel took the isolines asks for them again", async () => {
+    const { panel, close } = await windPanel();
+    try {
+      let from = panel.sent.length;
+      await panel.drive([
+        { id: "color-contours", value: CONTOUR_INK },
+        { id: "width-contours", value: 3 },
+        { id: "contour-interval", value: 1 },
+        { id: "overlay-contours", checked: true },
+        { id: "contours-only", checked: true },
+      ]);
+      await panel.waitSent(isType("contourReady"), from, "the contours at time 0");
+      await cancelDuring(panel, ["projectContours"], async () => {
+        from = panel.sent.length;
+        await panel.drive(stepTo(1));
+        await panel.waitSent(isType("gridReady"), from, "t2m at time 1");
+      }, (m: Msg) => isType("contourError")(m), "the step's contours");
+      assert.strictEqual((await panel.drive([])).contourInk, 0, "the cancel took the isolines of time 0");
+
+      // "Only" unticked shows the raster; ticked again, it hides the raster,
+      // and the isolines the controls ask for are asked for.
+      from = panel.sent.length;
+      await panel.drive([{ id: "contours-only", checked: false }]);
+      await panel.drive([{ id: "contours-only", checked: true }]);
+      await panel.waitSent(isType("contourReady"), from, "time 1's isolines asked for again");
+      const request = panel.received.filter(isType("contourRequest")).pop();
+      assert.strictEqual(request.slice?.sliceIndices?.[0], 1, "at time 1");
+      const state = await panel.drive([]);
+      assert.ok(state.contourInk > 0, "the isolines are on screen");
+      assert.match(state.contourKey ?? "", /^Contours every/, "with their key");
+      assert.ok(inked(await exportedPng(panel), CONTOUR_INK) > 0, "Export PNG draws them");
+      assert.match((await panel.drive([])).exportedContourKey ?? "", /^Contours every/, "and their key");
+      const view = await copiedView(panel);
+      assert.strictEqual(view.overlays?.contours?.on, true, "Copy View has the contours on");
+      assert.strictEqual(view.overlays?.contours?.only, true, "drawn alone");
     } finally {
       close();
     }

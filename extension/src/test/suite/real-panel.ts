@@ -363,6 +363,8 @@ export interface PageState {
   /** As `contourInk`, for the coastline's color, whether or not the layer
    *  is ticked: 0 when no coastline is on screen (#2131). */
   coastlineInk: number;
+  /** As `coastlineInk`, for the graticule's color (#2142). */
+  graticuleInk: number;
   /** The editor's list of the file's contents (#1055), `null` on a page
    *  without one. */
   inventory: InventoryState | null;
@@ -1319,7 +1321,8 @@ const DRIVER = `
         contourKeyOverflows: !!byId('contour-key')
           && Array.from(byId('contour-key').children).some((c) => c.scrollWidth > byId('contour-key').clientWidth + 1),
         contourInk: contourInk(),
-        coastlineInk: coastlineInk(),
+        coastlineInk: layerInk('color-coastline'),
+        graticuleInk: layerInk('color-graticule', 40),
         inventory: inventory(),
       };
     }
@@ -1398,17 +1401,19 @@ const DRIVER = `
       }
       return n;
     }
-    // How many of the overlay canvas's pixels are near the coastline's color
-    // (#2131), ticked or not: an unticked layer must not be on screen.
-    function coastlineInk() {
+    // How many of the overlay canvas's pixels are near a layer's color, the
+    // coastline's (#2131) or the graticule's (#2142), ticked or not: an
+    // unticked layer must not be on screen. The graticule is stroked at
+    // 0.35 alpha, so its pixels are read down to \`minAlpha\`.
+    function layerInk(colorId, minAlpha = 100) {
       const o = byId('overlay');
-      const picked = (byId('color-coastline') || {}).value;
+      const picked = (byId(colorId) || {}).value;
       if (!o || !picked || !o.width || !o.height) return 0;
       const want = [1, 3, 5].map((i) => parseInt(picked.slice(i, i + 2), 16));
       const px = o.getContext('2d').getImageData(0, 0, o.width, o.height).data;
       let n = 0;
       for (let i = 0; i < px.length; i += 4) {
-        if (px[i + 3] > 100 && want.every((v, k) => Math.abs(px[i + k] - v) < 60)) n++;
+        if (px[i + 3] > minAlpha && want.every((v, k) => Math.abs(px[i + k] - v) < 60)) n++;
       }
       return n;
     }

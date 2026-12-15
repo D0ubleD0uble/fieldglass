@@ -453,6 +453,21 @@ async function tryExport(panel: RealPanel): Promise<{ view: ViewSpec | null; sta
 }
 
 const LAST_RENDER_FAILED = "Export failed: the last render failed; see the status line.";
+const VIEW_NOT_COPIED = "View not copied: the last render was canceled, so the picture on screen is not the one the controls describe.";
+const VIEW_NOT_SAVED = "View not saved: the last render was canceled, so the picture on screen is not the one the controls describe.";
+
+/** Copy View and Save View refuse, saying why, and nothing is copied or
+ *  saved (#2142): the picture on screen is not the view the controls
+ *  describe. */
+async function viewRefused(panel: RealPanel, what: string): Promise<void> {
+  const from = panel.received.length;
+  const copied = await panel.drive([{ id: "copy-view", click: true }]);
+  assert.strictEqual(copied.exportStatus, VIEW_NOT_COPIED, `${what}: Copy View is refused`);
+  const saved = await panel.drive([{ id: "save-view", click: true }]);
+  assert.strictEqual(saved.exportStatus, VIEW_NOT_SAVED, `${what}: Save View is refused`);
+  const asked = panel.received.slice(from).filter((m: Msg) => m.type === "copyView" || m.type === "saveView");
+  assert.deepStrictEqual(asked, [], `${what}: no view is sent to be copied or saved`);
+}
 
 suite("A canceled change to the controls leaves a picture older than they are (#2143)", function () {
   this.timeout(180_000);
@@ -462,7 +477,9 @@ suite("A canceled change to the controls leaves a picture older than they are (#
   });
 
   /** On a fresh editor with message 0 drawn, `act` held and canceled:
-   *  Export PNG is refused, and the picture is marked as an older one. */
+   *  Export PNG, Copy View and Save View are refused, and the picture is
+   *  marked as an older one. A render that lands then makes all three
+   *  describe it again. */
   async function canceledChange(act: (panel: RealPanel) => Promise<void>, what: string): Promise<void> {
     const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
     try {
@@ -473,6 +490,15 @@ suite("A canceled change to the controls leaves a picture older than they are (#
       const out = await tryExport(panel);
       assert.strictEqual(out.view, null, `${what}: Export PNG writes no view the picture does not match`);
       assert.strictEqual(out.status, LAST_RENDER_FAILED);
+      await viewRefused(panel, what);
+
+      const drawn = await recolor(panel, "plasma");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      const colormap = "plasma";
+      assert.strictEqual((await panel.controls())["picker-colormap"], colormap);
+      assert.strictEqual((await panel.drive([])).keptNote, null, `${what}, then drawn: the picture is current`);
+      assert.strictEqual((await copiedView(panel)).colormap?.name, colormap, `${what}, then drawn: Copy View describes it`);
+      assert.strictEqual((await tryExport(panel)).view?.colormap?.name, colormap, `${what}, then drawn: so does Export PNG`);
     } finally {
       panel.dispose();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -512,6 +538,7 @@ suite("A canceled change to the controls leaves a picture older than they are (#
       const out = await tryExport(panel);
       assert.strictEqual(out.view, null, "Export PNG writes no view of time 1 over time 0");
       assert.strictEqual(out.status, LAST_RENDER_FAILED);
+      await viewRefused(panel, "the step to time 1");
     } finally {
       panel.dispose();
       editor.close();
