@@ -1684,6 +1684,47 @@ pub fn cases() -> Vec<Case> {
             ..Args::default()
         },
     });
+    // One decode per message of two built files (#2155), each refused with
+    // the class #1061 and #2155 set: damage is `decode`, a valid message
+    // this build does not read is `unsupported`. Built by
+    // `tools/build_conformance_error_class_fixtures.py`.
+    for (file, index, name) in [
+        // GRIB2 IEEE precision 0, which Code Table 5.7 reserves, in a message
+        // that follows tables version 35, and in one that follows 36, which
+        // may define it.
+        ("error_classes.grib2", 0, "reserved_under_tables_35"),
+        ("error_classes.grib2", 1, "reserved_under_tables_36"),
+        // Values Code Tables 5.5 and 5.6 reserve.
+        (
+            "error_classes.grib2",
+            2,
+            "reserved_missing_value_management",
+        ),
+        (
+            "error_classes.grib2",
+            3,
+            "reserved_spatial_differencing_order",
+        ),
+        // 33 bits per value, which GRIB allows and this build does not read.
+        ("error_classes.grib2", 4, "bits_per_value_33"),
+        // GRIB1 with no grid description: grid number 255 says the grid is in
+        // the description, and 7 names a predefined grid not known here.
+        ("error_classes.grib1", 0, "no_grid_255"),
+        ("error_classes.grib1", 1, "no_grid_7"),
+        ("error_classes.grib1", 2, "bits_per_value_33"),
+    ] {
+        let edition = file.rsplit('.').next().unwrap_or(file);
+        out.push(Case {
+            id: format!("error_class/{edition}/{name}"),
+            fixture: format!("fieldglass/tests/fixtures/{file}"),
+            op: Op::Decode,
+            args: Args {
+                index,
+                dtype: Some(Dtype::Auto),
+                ..Args::default()
+            },
+        });
+    }
     out.push(Case {
         // A truncated *transfer*, not a truncated file. The source serves one
         // byte fewer than asked for every read past the indicator section, so

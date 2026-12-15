@@ -47,10 +47,10 @@ impl Grib1Packing for SimplePacking {
         }
 
         if header.bits_per_value > 32 {
-            return Err(FieldglassError::Parse(format!(
-                "BDS bits_per_value {} exceeds 32",
-                header.bits_per_value
-            )));
+            return Err(FieldglassError::packed_width(
+                "BDS bits_per_value",
+                header.bits_per_value.into(),
+            ));
         }
 
         let n = header.bits_per_value;

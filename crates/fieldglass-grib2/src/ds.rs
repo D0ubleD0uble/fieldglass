@@ -195,10 +195,10 @@ fn decode_simple_packing(
     }
 
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "simple packing: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "simple packing: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
 
     let total_bits = ds_payload.len().saturating_mul(8);
@@ -367,14 +367,21 @@ fn decode_complex_spatial_diff(
     let order = t.spatial_diff_order;
     check_complex_code_tables(&t.complex, Some(order), tables)?;
     // Each extra descriptor is read whole via `BitReader::read_bits`, capped at
-    // 32 bits; the signed minimum also needs ≥1 magnitude bit. Real files use
-    // 1–4 octets, so anything outside that is malformed.
+    // 32 bits. Zero octets leave the signed minimum no magnitude bit, which is
+    // damage; more than 4 is a width this build does not read (#2155).
     let octets = t.extra_descriptor_octets;
-    if octets == 0 || octets > 4 {
-        return Err(FieldglassError::Parse(format!(
-            "complex packing: spatial-differencing extra-descriptor width {octets} octets \
-             is out of the supported 1..=4 range"
-        )));
+    if octets == 0 {
+        return Err(FieldglassError::Parse(
+            "complex packing: spatial-differencing extra descriptors of 0 octets leave \
+             the overall minimum no magnitude bit"
+                .into(),
+        ));
+    }
+    if octets > 4 {
+        return Err(FieldglassError::packed_width(
+            "complex packing: a spatial-differencing extra descriptor",
+            u64::from(octets) * 8,
+        ));
     }
     let descriptor_bits = octets * 8;
 
@@ -593,9 +600,10 @@ fn check_complex_groups(
         let width =
             u64::from(layout.width_reference) + u64::from(widths.read_bits(layout.width_bits)?);
         if width > 32 {
-            return Err(FieldglassError::Parse(format!(
-                "complex packing: group {g} width {width} exceeds 32 bits"
-            )));
+            return Err(FieldglassError::packed_width(
+                &format!("complex packing: group {g}"),
+                width,
+            ));
         }
         let stored = u64::from(lengths.read_bits(layout.length_bits)?);
         let length = if g + 1 == num_groups {
@@ -719,10 +727,10 @@ fn decode_png_packing(
         return Ok(materialize_constant(constant, bitmap, expected_count));
     }
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "PNG packing: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "PNG packing: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
     let bytes_per_value = t.bits_per_value.div_ceil(8) as usize;
 
@@ -874,9 +882,11 @@ fn decode_ccsds_packing(
             expected_count,
         ));
     }
+    // Not `packed_width`: CCSDS 121.0-B allows at most 32 bits a sample, so
+    // a wider 5.42 field is damage, not a width this build does not read.
     if t.bits_per_value > 32 {
         return Err(FieldglassError::Parse(format!(
-            "CCSDS packing: bits_per_value {} exceeds 32",
+            "CCSDS packing: bits_per_value {} exceeds the 32 bits a CCSDS sample holds",
             t.bits_per_value
         )));
     }
@@ -1319,11 +1329,20 @@ fn check_siz_kind(siz: &SizImage) -> Result<(), FieldglassError> {
         )));
     }
     if siz.signed {
-        return Err(FieldglassError::Parse(
-            "JPEG 2000 packing: signed component is unsupported".into(),
-        ));
+        return Err(signed_component());
     }
     Ok(())
+}
+
+/// The refusal of a signed JPEG 2000 component, which is damage (#1082): a
+/// 5.40 sample is `X`, an unsigned offset from `R`, and eccodes asserts the
+/// component unsigned (`grib_openjpeg_encoding.cc`) rather than read one.
+fn signed_component() -> FieldglassError {
+    FieldglassError::Parse(
+        "JPEG 2000 packing: the component is signed, but a grid_jpeg sample is an \
+         unsigned offset from the reference value"
+            .into(),
+    )
 }
 
 /// Decode JPEG 2000 packing (template 5.40). §7 carries a JPEG 2000 codestream
@@ -1371,10 +1390,10 @@ fn decode_jpeg2000_packing(
         ));
     }
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "JPEG 2000 packing: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "JPEG 2000 packing: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
 
     // A JP2 file would go around the SIZ check below (#1801). It is not the
@@ -1427,9 +1446,7 @@ fn decode_jpeg2000_packing(
     // make `rust_j2k` return negative samples, which the unsigned-offset
     // transform below would silently misread — so reject it rather than guess.
     if component.signed {
-        return Err(FieldglassError::Parse(
-            "JPEG 2000 packing: signed component is unsupported".into(),
-        ));
+        return Err(signed_component());
     }
 
     // The codestream must hold exactly one sample per present point; a mismatch
@@ -1639,10 +1656,10 @@ pub(crate) fn decode_jpeg2000_level(
         ));
     }
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "JPEG 2000 packing: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "JPEG 2000 packing: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
 
     // Not a codestream at any level, so a decode failure (#1801), as is HTJ2K,
@@ -1723,9 +1740,7 @@ pub(crate) fn decode_jpeg2000_level(
     }
     let component = image.component(0).expect("length checked to be 1");
     if component.signed {
-        return Err(FieldglassError::Parse(
-            "JPEG 2000 packing: signed component is unsupported".into(),
-        ));
+        return Err(signed_component());
     }
 
     // The pyramid level must be the shape the §3 grid says it is: this catches
@@ -1800,9 +1815,10 @@ fn decode_run_length_packing(
     // From here the stream carries at least one code, so the template must be
     // valid. These checks only run in that case, mirroring eccodes.
     if bits > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "run-length packing: bits_per_value {bits} exceeds 32"
-        )));
+        return Err(FieldglassError::packed_width(
+            "run-length packing: bits_per_value",
+            bits.into(),
+        ));
     }
     if t.max_level_value > t.number_of_level_values {
         return Err(FieldglassError::Parse(format!(
@@ -1965,17 +1981,18 @@ fn decode_second_order(
     }
 
     // Every bit-width field feeds `BitReader::read_bits`, whose contract tops
-    // out at 32 bits; a wider field is malformed. (widthOfSPD is validated at
-    // parse time.)
+    // out at 32 bits; a wider field is not read here (#2155). (widthOfSPD is
+    // validated at parse time.)
     for (label, bits) in [
         ("widthOfFirstOrderValues", t.width_of_first_order_values),
         ("widthOfWidths", t.width_of_widths),
         ("widthOfLengths", t.width_of_lengths),
     ] {
         if bits > 32 {
-            return Err(FieldglassError::Parse(format!(
-                "second-order packing: {label} field width {bits} exceeds 32 bits"
-            )));
+            return Err(FieldglassError::packed_width(
+                &format!("second-order packing: {label}"),
+                bits.into(),
+            ));
         }
     }
 
@@ -2121,9 +2138,10 @@ fn check_second_order_groups(
     let needs = output_limits::group_needs(num_groups, |g| {
         let width = widths.read_bits(t.width_of_widths)?;
         if width > 32 {
-            return Err(FieldglassError::Parse(format!(
-                "second-order packing: group {g} width {width} exceeds 32 bits"
-            )));
+            return Err(FieldglassError::packed_width(
+                &format!("second-order packing: group {g}"),
+                width.into(),
+            ));
         }
         Ok((
             u64::from(width),
@@ -3100,7 +3118,11 @@ mod tests {
         ]);
         let err = decode_values(&payload, DataRepresentationTemplate::Complex(t), None, 1)
             .expect_err("must reject oversized width");
-        assert!(err.to_string().contains("exceeds 32 bits"), "got: {err}");
+        assert!(matches!(err, FieldglassError::Parse(_)), "got: {err:?}");
+        assert!(
+            err.to_string().contains("group 0 of 4294967296 bits"),
+            "got: {err}"
+        );
     }
 
     // -----------------------------------------------------------------
@@ -3336,12 +3358,24 @@ mod tests {
             group_length_last: 1,
             ..complex_template_base()
         };
-        // 0 octets and >4 octets both exceed what `read_bits` can serve.
-        for octets in [0u8, 5] {
+        // 0 octets leave the minimum no magnitude bit: damage. 5 to 8 are 40
+        // to 64 bits, which `read_bits` does not serve; wider is damage
+        // (#2155).
+        for (octets, unsupported) in [(0u8, false), (5, true), (8, true), (9, false)] {
             let err = decode_values(&[0u8; 16], spd_template(t, 1, octets), None, 1)
                 .expect_err("must reject octet width");
+            assert_eq!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                unsupported,
+                "octets {octets}: {err:?}"
+            );
+            assert_eq!(
+                matches!(err, FieldglassError::Parse(_)),
+                !unsupported,
+                "octets {octets}: {err:?}"
+            );
             assert!(
-                err.to_string().contains("extra-descriptor width"),
+                err.to_string().contains("extra descriptor"),
                 "octets {octets}: {err}",
             );
         }
@@ -3629,7 +3663,7 @@ mod tests {
     fn png_packing_rejects_bits_above_32() {
         let err =
             decode_values(&[], png_template(0.0, 0, 0, 33), None, 4).expect_err("must reject");
-        assert!(err.to_string().contains("exceeds 32"), "got: {err}");
+        assert_unread(err, &["PNG packing: bits_per_value of 33 bits"]);
     }
 
     // -----------------------------------------------------------------
@@ -3886,9 +3920,17 @@ mod tests {
 
     #[test]
     fn ccsds_packing_rejects_bits_above_32() {
-        let err =
-            decode_values(&[], ccsds_template(0.0, 0, 0, 33), None, 4).expect_err("must reject");
-        assert!(err.to_string().contains("exceeds 32"), "got: {err}");
+        // Damage, not a width this build does not read: CCSDS 121.0-B allows
+        // at most 32 bits a sample (#2155).
+        for bits in [33, 64] {
+            let err = decode_values(&[], ccsds_template(0.0, 0, 0, bits), None, 4)
+                .expect_err("must reject");
+            assert!(matches!(err, FieldglassError::Parse(_)), "got: {err:?}");
+            assert!(
+                err.to_string().contains("exceeds the 32 bits"),
+                "got: {err}"
+            );
+        }
     }
 
     #[test]
@@ -3953,7 +3995,7 @@ mod tests {
     fn jpeg2000_packing_rejects_bits_above_32() {
         let err =
             decode_values(&[], jpeg2000_template(0.0, 0, 0, 33), None, 4).expect_err("must reject");
-        assert!(err.to_string().contains("exceeds 32"), "got: {err}");
+        assert_unread(err, &["JPEG 2000 packing: bits_per_value of 33 bits"]);
     }
 
     #[test]
