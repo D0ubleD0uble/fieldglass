@@ -576,6 +576,16 @@ jobs:
       - name: Verify native artifact exists
         run: test -f extension/bin/fieldglass.linux-x64-gnu.node
 
+      # The release addon this job just built, for the `range-hosts` job (#1193).
+      # Before the Electron tests, so the artifact exists when they fail.
+      - name: Upload the native addon
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napi-addon
+          path: extension/bin/fieldglass.linux-x64-gnu.node
+          if-no-files-found: error
+          retention-days: 1
+
       # `extension/src/native.ts` declares the native module's shapes by hand and
       # napi-rs generates the same shapes into `extension/bin/index.d.ts`. Two
       # statements of one interface, and nothing compared them: #659 added four
@@ -601,15 +611,6 @@ jobs:
       - name: Run extension tests (mocha + @vscode/test-electron, under xvfb)
         run: xvfb-run -a npm test
         working-directory: extension
-
-      # The release addon this job just built, for the `range-hosts` job (#1193).
-      - name: Upload the native addon
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: napi-addon
-          path: extension/bin/fieldglass.linux-x64-gnu.node
-          if-no-files-found: error
-          retention-days: 1
 
   # Do the two hosts report the same color range for the same field (#1193)?
   # `range_hosts.mjs` needs the Node addon and the browser module's Node build,
