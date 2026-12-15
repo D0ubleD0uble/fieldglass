@@ -36,7 +36,7 @@
 
 import type * as vscode from "vscode";
 
-import type { AxisValues, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
+import type { AxisValues, ComponentFrame, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
 import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome, ViewOutcome } from "./provider";
 import type { SliceSpec } from "./render-panel";
 
@@ -90,14 +90,18 @@ export interface OverlayRequest extends FromPage {
 }
 
 /** `vectorRequest` posted by the render panel when the arrows are on: which
- *  message is the v component, how far apart to draw them, and whether the
- *  file states its components along the grid's axes (#241). */
+ *  messages are the u and v components, or on a slice panel which variables,
+ *  and how far apart to draw them (#241). The pair is the user's, whatever
+ *  the map colors (#1048); `slice` is the slice the map draws, which a slice
+ *  panel holds the two variables at. A request with no u, as a page from
+ *  before #1048 sends, takes the field the map draws as u. The frame the
+ *  components are in is the pair's own, which the file states. */
 export interface VectorRequest extends FromPage {
   type: "vectorRequest";
   seq?: number;
+  messageIndexU?: unknown;
   messageIndexV?: unknown;
   spacing?: unknown;
-  gridRelative?: unknown;
   options?: Partial<RenderOptions>;
   slice?: SliceSpec;
 }
@@ -302,7 +306,12 @@ export interface ContourErrorReply extends MaybeHandleGone, MaybeCanceled {
 }
 
 /** `vectorResult`: the arrows of a u/v pair (#241), or why there are none.
- *  `messageIndex` is the u component's. */
+ *  `messageIndex` is the field the map draws, a message or a variable, which
+ *  the arrows are drawn over; `pair` is the arrows' own u and v (#1048), and
+ *  `units` u's, which the arrow key's speed is in (`null` when u states
+ *  none), with `unitsV` v's beside them so a pair in two units can say so.
+ *  `componentFrame` is the frame the arrows were drawn in, the pair's own,
+ *  which the row's note about rotating to true north follows. */
 export type VectorResultReply =
   | {
     type: "vectorResult";
@@ -313,7 +322,11 @@ export type VectorResultReply =
     referenceSpeed: number | null;
     referenceLength: number | null;
     pairing: VectorPairing;
+    pair: [number, number];
     pairNames: [string, string];
+    units: string | null;
+    unitsV: string | null;
+    componentFrame: ComponentFrame;
     mismatch: VectorMismatch | null;
   }
   | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone & MaybeCanceled);

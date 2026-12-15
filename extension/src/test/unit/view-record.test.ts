@@ -401,7 +401,7 @@ suite("A saved record as a ViewSpec (#1528)", () => {
         contours: { on: true, color: null, width: null, interval: 5, only: false },
         // V's identity names no message (it lacks the required fields), so
         // V is left out rather than written as a selection a reader refuses.
-        vectors: { on: false, v: null, spacing: 20, color: null, width: null },
+        vectors: { on: false, u: null, v: null, picked: false, spacing: 20, color: null, width: null },
       },
       // Field B's identity names none either; on this slice panel it is the
       // same variable at its held indices.
@@ -472,6 +472,68 @@ suite("A saved record as a ViewSpec (#1528)", () => {
     assert.deepStrictEqual(recordOfView(spec), rec);
     // Through JSON, as a file holds it.
     assert.deepStrictEqual(recordOfView(JSON.parse(JSON.stringify(spec))), rec);
+  });
+
+  test("the arrows' U and V are named as messages, with whether the user picked them (#1048)", () => {
+    const U = { ...G2, parameterCategory: 2, parameterNumber: 2 };
+    const V = { ...G2, parameterCategory: 2, parameterNumber: 3 };
+    const rec: ViewRecord = {
+      version: 1,
+      selection: { kind: "message", index: 0, key: G2 },
+      overlays: { vectors: { on: true, u: "1", uKey: U, picked: true, v: "2", vKey: V, colorUserSet: false } },
+    };
+    const spec = viewSpecOf(rec, "0.7.0");
+    assert.deepStrictEqual(spec.overlays?.vectors, {
+      on: true,
+      u: { kind: "message", index: 1, identity: U },
+      v: { kind: "message", index: 2, identity: V },
+      picked: true,
+      spacing: null,
+      color: null,
+      width: null,
+    });
+    assert.deepStrictEqual(recordOfView(JSON.parse(JSON.stringify(spec))), rec);
+    // A pair the page started on itself is not picked, and says so.
+    const started = viewSpecOf({ ...rec, overlays: { vectors: { ...rec.overlays!.vectors, picked: false } } }, null);
+    assert.strictEqual(started.overlays?.vectors?.picked, false);
+    assert.strictEqual(recordOfView(started).overlays?.vectors?.picked, undefined);
+    // A view from before U could be picked names only V: the record has no
+    // U, so the page draws the map's own message as u, as it did.
+    const older = recordOfView({ overlays: { vectors: { on: true, v: { kind: "message", index: 2, identity: V } } } });
+    assert.deepStrictEqual(older.overlays?.vectors, { on: true, v: "2", vKey: V, colorUserSet: false });
+  });
+
+  test("a slice panel's U and V are their variables at the map's slice, by name (#1048)", () => {
+    const U10: RecordVariable = { index: 5, name: "u10", dims: [{ name: "time" }, { name: "lat" }, { name: "lon" }] };
+    const V10: RecordVariable = { index: 6, name: "v10", dims: [{ name: "time" }, { name: "level" }, { name: "lat" }, { name: "lon" }] };
+    const rec: ViewRecord = {
+      version: 1,
+      selection: { kind: "variable", variable: "t", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } },
+      overlays: { vectors: { on: true, u: "5", uKey: { variable: "u10" }, v: "6", vKey: { variable: "v10" }, colorUserSet: false } },
+    };
+    const spec = viewSpecOf(rec, null, [T, U10, V10]);
+    // Held where the map is, whole, though u10 has no level: a reader
+    // refuses a component held anywhere else.
+    assert.deepStrictEqual(spec.overlays?.vectors?.u, { kind: "variable", variable: "u10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
+    assert.deepStrictEqual(spec.overlays?.vectors?.v, { kind: "variable", variable: "v10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
+    assert.deepStrictEqual(recordOfView(spec, [T, U10, V10]), rec);
+    // Opened against a file that numbers them otherwise, the names hold and
+    // the page finds them by name; against one without them, by name alone.
+    const moved = recordOfView(spec, [T, { ...U10, index: 1 }, { ...V10, index: 0 }]).overlays?.vectors;
+    assert.deepStrictEqual([moved?.u, moved?.uKey, moved?.v, moved?.vKey], ["1", { variable: "u10" }, "0", { variable: "v10" }]);
+    const gone = recordOfView(spec, [T]).overlays?.vectors;
+    assert.deepStrictEqual([gone?.u, gone?.uKey], ["", { variable: "u10" }]);
+  });
+
+  test("the arrows documents read into the page's record (#1048)", () => {
+    const grib = recordOfView(JSON.parse(fs.readFileSync(path.join(VIEWS, "arrows.fgview.json"), "utf8")));
+    assert.strictEqual(grib.overlays?.vectors?.u, "1");
+    assert.strictEqual(grib.overlays?.vectors?.uKey?.parameterNumber, 2);
+    assert.strictEqual(grib.overlays?.vectors?.picked, true);
+    const slice = recordOfView(JSON.parse(fs.readFileSync(path.join(VIEWS, "slice_arrows.fgview.json"), "utf8")));
+    assert.deepStrictEqual(slice.overlays?.vectors?.uKey, { variable: "u10" });
+    assert.deepStrictEqual(slice.overlays?.vectors?.vKey, { variable: "v10" });
+    assert.strictEqual(slice.overlays?.vectors?.picked, undefined);
   });
 
   test("the reader's own documents restore: the center lands on the field its target reads", () => {

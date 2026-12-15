@@ -150,7 +150,7 @@ suite("A render panel keeps its controls across a rebuild (#1027)", function () 
         // its message picker is filled only when its message is gone (#959).
         ["line-axis", "message-pick"],
       );
-      for (const id of ["overlay-vectors", "vector-field-v", "vector-spacing", "color-vectors", "width-vectors", "zonal-toggle"]) {
+      for (const id of ["overlay-vectors", "vector-field-u", "vector-field-v", "vector-spacing", "color-vectors", "width-vectors", "zonal-toggle"]) {
         assert.ok(moved.includes(id), `the test moved ${id}`);
       }
     } finally {

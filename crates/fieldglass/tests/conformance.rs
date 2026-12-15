@@ -453,6 +453,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "view/error/png/truncated",
     "view/error/png/two_views",
     "view/error/png/write_refused",
+    "view/error/read/arrows_elsewhere",
     "view/error/read/newer",
     "view/error/read/newer_writer",
     "view/error/read/not_json",
