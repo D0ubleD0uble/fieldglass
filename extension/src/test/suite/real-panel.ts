@@ -194,8 +194,20 @@ export interface PageState {
   /** The refused color range shown under the min/max fields (#1155), `null`
    *  while none is on screen. */
   rangeNote: string | null;
-  /** The Log₁₀ box: ticked, disabled, and its tooltip. */
-  logBox: { checked: boolean; disabled: boolean; title: string } | null;
+  /** The Log₁₀ box: ticked, disabled, its tooltip and its label's, and the
+   *  ids its `aria-describedby` names (`null` for none), and the text of its
+   *  reason node (`null` before it was ever disabled with one, #1058). */
+  logBox: {
+    checked: boolean;
+    disabled: boolean;
+    title: string;
+    labelTitle: string;
+    describedBy: string | null;
+    reasonNode: string | null;
+  } | null;
+  /** Every disabled input, button and select on the page (#1058), with what
+   *  says why. */
+  disabledControls: DisabledControl[];
   /** The keyboard focus's id, '' when it has none. */
   focusedId: string;
   /** The note over a picture a failed or refused render left on screen
@@ -352,6 +364,21 @@ export interface PageState {
   /** The editor's list of the file's contents (#1055), `null` on a page
    *  without one. */
   inventory: InventoryState | null;
+}
+
+/** A disabled control as a user and a screen reader meet it (#1058). */
+export interface DisabledControl {
+  /** Its id, or `<container id>[data-dim=<n>]` for a slice stepper. */
+  id: string;
+  /** Whether it is drawn: it and every ancestor shown. */
+  shown: boolean;
+  /** Its tooltip and its label's, `""` for none and `null` for no label. */
+  title: string;
+  labelTitle: string | null;
+  /** The text of the nodes its `aria-describedby` names, in order, joined
+   *  by a space: what a screen reader reads after its name. `null` when
+   *  it names none, and `"<missing id>"` for an id with no node. */
+  description: string | null;
 }
 
 /** The editor's list as the page shows it (#1055). */
@@ -1180,8 +1207,28 @@ const DRIVER = `
         rangeNote: byId('range-note') && byId('range-note').getClientRects().length > 0
           ? byId('range-note').textContent : null,
         logBox: byId('scale-log')
-          ? { checked: byId('scale-log').checked, disabled: byId('scale-log').disabled, title: byId('scale-log').title }
+          ? {
+            checked: byId('scale-log').checked,
+            disabled: byId('scale-log').disabled,
+            title: byId('scale-log').title,
+            labelTitle: byId('scale-log').closest('label').title,
+            describedBy: byId('scale-log').getAttribute('aria-describedby'),
+            reasonNode: byId('scale-log-reason') ? byId('scale-log-reason').textContent : null,
+          }
           : null,
+        disabledControls: Array.from(document.querySelectorAll('input:disabled, button:disabled, select:disabled')).map((el) => {
+          const label = el.closest('label');
+          const box = el.closest('[id]:not(input):not(button):not(select)');
+          const ids = (el.getAttribute('aria-describedby') || '').split(/\\s+/).filter((s) => s);
+          return {
+            id: el.id || ((box ? box.id : '') + '[data-dim=' + el.getAttribute('data-dim') + ']'),
+            shown: el.getClientRects().length > 0,
+            title: el.title,
+            labelTitle: label ? label.title : null,
+            description: ids.length === 0 ? null
+              : ids.map((id) => byId(id) ? byId(id).textContent : '<missing ' + id + '>').join(' '),
+          };
+        }),
         focusedId: document.activeElement ? document.activeElement.id || '' : '',
         variableNote: byId('slice-variable-note') ? byId('slice-variable-note').textContent : null,
         keptNote: byId('kept-note') && byId('kept-note').getClientRects().length > 0
