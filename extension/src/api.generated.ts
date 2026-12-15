@@ -871,6 +871,11 @@ export type ApiError =
    * messages *at all*, so answering "index 0 is outside the 0 available"
    * would tell a caller its index was wrong when its whole question was.
    * `Session::addressing` is what to ask first.
+   *
+   * The calls are data as well as prose (#2144), named as the API the
+   * caller called names them: a `Session` method in Rust, and in
+   * JavaScript the `Handle` method, the camelCase of the `Session` name
+   * (ADR-0006).
    */
   | {
     code: "wrong_addressing";
@@ -879,9 +884,21 @@ export type ApiError =
      */
     expected: string;
     /**
-     * Which call was made, and what to call instead.
+     * Which call was made, and what to call instead, in prose.
      */
     detail: string;
+    /**
+     * The call that was made, by its name in the API the caller called.
+     * Empty in an error read from a document written before 0.7.0.
+     */
+    called: string;
+    /**
+     * A different call to make instead, named as `called` is. `null`
+     * when there is none: this session has no call for the question, or
+     * the call was right and only what it was given addresses the other
+     * mode, which `detail` says.
+     */
+    instead: string | null;
   }
   /**
    * A source served fewer bytes than it was asked for.

@@ -223,7 +223,13 @@ try {
   check('decode() on a variable container throws', false, 'it returned');
 } catch (e) {
   check('decode() on a variable container throws wrong_addressing', e.code === 'wrong_addressing', `code was ${e.code}`);
-  check('and names the call to make', String(e.message ?? e).includes('decode_slice'), String(e.message ?? e));
+  // By this module's name for it, as a field and in the text (#2144).
+  check('and names the call to make', e.instead === 'decodeSlice' && e.called === 'decode', `${e.called} -> ${e.instead}`);
+  check(
+    'in the text too, by this module\'s names',
+    String(e.message).includes('`decodeSlice`') && typeof handle.decodeSlice === 'function',
+    String(e.message ?? e),
+  );
 }
 
 // A slice index list of the wrong length is refused rather than defaulted:

@@ -1484,10 +1484,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
         Error::decode(String::new()),
         Error::NoSuchMessage { index: 0, count: 0 },
         Error::unsupported(String::new()),
-        Error::WrongAddressing {
-            expected: String::new(),
-            detail: String::new(),
-        },
+        Error::wrong_addressing(fieldglass::Addressing::Messages, "", None),
         Error::short_read(0, 0, 0),
         Error::invalid_option(String::new()),
         Error::closed(String::new()),

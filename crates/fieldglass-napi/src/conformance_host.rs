@@ -85,10 +85,13 @@
 //! # Errors are compared with their code
 //!
 //! `Error::code()` is the stable half of the API contract. Every refusal this
-//! `Handle` throws carries it (#1073, #1203), as the browser module's do, so an
-//! error observation is `{ error: { code, hasMessage } }`, with the
-//! `candidates` of an `ambiguous_variable` (#1071), and is compared whole.
-//! A refusal that arrives without a code is a disagreement, not a bare failure.
+//! `Handle` throws carries it (#1073, #1203), as the browser module's do. An
+//! error observation is every property the thrown error carries, by the
+//! function `throw` sets them from, less its prose: `detail` dropped, and
+//! `hasMessage` and `hasHelp` for `message` and `help` (#2144). It is compared
+//! whole, so a field a host drops or renders differently, such as the calls a
+//! `wrong_addressing` refusal names, is a disagreement. A refusal that arrives
+//! without a code is a disagreement, not a bare failure.
 
 use super::*;
 use fieldglass::conformance::{self, Args, Case, Op, RecordedCase, Tolerance, sample_indices};
@@ -490,23 +493,14 @@ fn observe(case: &Case) -> Option<Value> {
 fn refusal(e: &RenderError) -> Value {
     match e.api() {
         Some(api) => {
-            let mut error = json!({ "code": api.code(), "hasMessage": !api.message().is_empty() });
-            // The suite records an `ambiguous_variable`'s candidates (#1071).
-            if let fieldglass::Error::AmbiguousVariable { candidates, .. } = api {
-                error["candidates"] = json!(candidates);
-            }
-            // The fields of a refused color range (#1193).
-            if let Some(refusal) = api.range_refusal() {
-                error["rangeRefusal"] = json!(refusal);
-            }
-            // And whether a newer Fieldglass wrote a refused view (#1528), as
-            // the thrown error's `newerVersion` and `newerWriter` carry it.
-            if let fieldglass::Error::InvalidView { .. } = api
-                && let Ok(wire) = serde_json::to_value(api)
-            {
-                error["newerVersion"] = wire["newerVersion"].clone();
-                error["newerWriter"] = wire["newerWriter"].clone();
-            }
+            // What the thrown error carries, by the function `throw` sets it
+            // from, with the prose reduced as the suite records it (#2144):
+            // `detail` dropped, and whether there is a `message` and a `help`.
+            let (message, mut error) = thrown(api);
+            error.remove("detail");
+            let help = error.remove("help").unwrap_or(Value::Null);
+            error.insert("hasMessage".to_string(), json!(!message.is_empty()));
+            error.insert("hasHelp".to_string(), json!(!help.is_null()));
             json!({ "error": error })
         }
         None => json!({ "error": { "code": null, "hasMessage": !e.reason().is_empty() } }),
@@ -626,6 +620,332 @@ fn projected(reference: &Value, observed: &Value) -> Value {
         }
         _ => reference.clone(),
     }
+}
+
+/// Every call a `wrong_addressing` refusal names is a method on this `Handle`
+/// (#2144): the call made, and the call to make instead.
+///
+/// The suite records the calls the browser module names, so the comparison
+/// above already holds this host to the same names; this holds both to names
+/// a caller of this `Handle` can call. Before #2144 the refusals that reached
+/// `Session` named its Rust methods, `find_messages` and `variable`.
+#[test]
+fn every_call_a_wrong_addressing_refusal_names_is_a_handle_method() {
+    let methods = handle_methods();
+    // The parse below found the methods, not an empty list.
+    for known in [
+        "close",
+        "decode",
+        "decodeSlice",
+        "findMessages",
+        "runOffThread",
+    ] {
+        assert!(methods.contains(known), "{known} not in {methods:?}");
+    }
+    let suite = conformance::suite().expect("the shipped suite parses");
+    let mut checked = Vec::new();
+    for RecordedCase { case, expect, .. } in &suite.cases {
+        if expect["error"]["code"] != "wrong_addressing" {
+            continue;
+        }
+        let Some(observed) = observe(case) else {
+            continue;
+        };
+        let error = &observed["error"];
+        assert_eq!(error["code"], "wrong_addressing", "{}: {observed}", case.id);
+        let called = error["called"].as_str().unwrap_or_default();
+        assert!(
+            methods.contains(called),
+            "{}: `{called}` is not a method of this Handle: {observed}",
+            case.id
+        );
+        if let Some(instead) = error["instead"].as_str() {
+            assert!(
+                methods.contains(instead),
+                "{}: `{instead}` is not a method of this Handle: {observed}",
+                case.id
+            );
+        }
+        checked.push(case.id.clone());
+    }
+    assert_eq!(
+        checked.len(),
+        8,
+        "the wrong_addressing cases reached: {checked:?}"
+    );
+}
+
+/// A refusal of a call both hosts have reads the same from this host as from
+/// `Session`, which the browser module throws as `Error::in_javascript` words
+/// it: the same calls and the same hint after them (#2144).
+///
+/// A message stream refuses `decodeLine` and `decodeLineCombined` here before
+/// `Session` is asked, so the two refusals are worded twice.
+#[test]
+fn a_wrong_addressing_refusal_reads_the_same_as_the_sessions() {
+    let bytes = read("fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
+    let handle = crate::Handle::from_vec(bytes.clone()).expect("opens");
+    let session = fieldglass::Session::open(bytes).expect("opens");
+    let options = fieldglass::DecodeOptions::default();
+    let line = fieldglass::LineRequest::new(0, 0, vec![0, 0]);
+    let pairs: Vec<(&str, RenderError, fieldglass::Error)> = vec![
+        (
+            "decodeLine",
+            handle
+                .decode_line(
+                    json!({ "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] }),
+                    None,
+                )
+                .unwrap_err(),
+            session.decode_line(0, 0, &[0, 0], &options).unwrap_err(),
+        ),
+        (
+            "decodeLineCombined",
+            handle
+                .decode_line_combined(
+                    json!({
+                        "a": { "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] },
+                        "b": { "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] },
+                        "op": "a_minus_b",
+                        "readB": "along",
+                    }),
+                    None,
+                )
+                .unwrap_err(),
+            session
+                .decode_line_combined(
+                    &line,
+                    &line,
+                    fieldglass::ReadB::Along,
+                    fieldglass::CombineOp::Difference,
+                    &options,
+                )
+                .unwrap_err(),
+        ),
+        (
+            "decodeSlice",
+            handle
+                .decode_slice(
+                    json!({ "variable": 0, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                    None,
+                )
+                .unwrap_err(),
+            session
+                .decode_slice(0, 0, 1, &[0, 0], &options)
+                .unwrap_err(),
+        ),
+    ];
+    for (what, ours, theirs) in pairs {
+        let ours = thrown(ours.api().expect("a coded refusal")).0;
+        let theirs = theirs.in_javascript();
+        assert_eq!(theirs.code(), "wrong_addressing", "{what}");
+        assert_eq!(ours, theirs.message(), "{what}");
+    }
+}
+
+/// The same through each refusal this `Handle` raises before `Session` could,
+/// and the two that reach `Session` past it, `variable` on a GRIB file and
+/// `findMessages` on a Zarr store (#2144). Each names the calls by this
+/// `Handle`'s names, as fields and in its message, through the function
+/// `throw` sets them from.
+#[test]
+fn every_refusal_this_handle_raises_names_its_methods() {
+    use crate::netcdf_slice_tests::opts;
+    let methods = handle_methods();
+    let fixture = |path: &str| crate::Handle::from_vec(read(path)).expect("opens");
+    let grib = fixture("fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
+    let mut netcdf = fixture("fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc");
+    let zarr = fixture("fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip");
+    let slice = json!({ "variable": 0, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0, 0, 0] });
+    let line = json!({ "variable": 0, "alongDim": 0, "sliceIndices": [0, 0, 0, 0] });
+    let axes = SliceAxes {
+        variable: 0,
+        y_dim: 0,
+        x_dim: 1,
+    };
+    let refusals: Vec<(&str, RenderError, &str, Option<&str>)> = vec![
+        (
+            "message",
+            netcdf.message(0).unwrap_err(),
+            "message",
+            Some("variables"),
+        ),
+        (
+            "messageListing",
+            netcdf.message_listing(0).unwrap_err(),
+            "messageListing",
+            Some("variables"),
+        ),
+        (
+            "decodeDisplay",
+            netcdf.decode_display(0, None).unwrap_err(),
+            "decodeDisplay",
+            Some("decodeSlice"),
+        ),
+        (
+            "decode",
+            netcdf.decode(0, None).unwrap_err(),
+            "decode",
+            Some("decodeSlice"),
+        ),
+        (
+            "findMessages (NetCDF)",
+            netcdf.find_messages(json!({})).unwrap_err(),
+            "findMessages",
+            Some("variable"),
+        ),
+        (
+            "findMessages (Zarr)",
+            zarr.find_messages(json!({})).unwrap_err(),
+            "findMessages",
+            Some("variable"),
+        ),
+        (
+            "variable (GRIB)",
+            grib.variable("t2m").unwrap_err(),
+            "variable",
+            Some("findMessages"),
+        ),
+        (
+            "decodeSlice",
+            grib.decode_slice(slice.clone(), None).unwrap_err(),
+            "decodeSlice",
+            Some("decode"),
+        ),
+        (
+            "decodeLine",
+            grib.decode_line(line, None).unwrap_err(),
+            "decodeLine",
+            Some("decode"),
+        ),
+        (
+            "sliceGrid",
+            grib.slice_grid(&axes).unwrap_err(),
+            "sliceGrid",
+            Some("message"),
+        ),
+        (
+            "axisValues",
+            grib.axis_values(0, 0).unwrap_err(),
+            "axisValues",
+            Some("message"),
+        ),
+        (
+            "renderGrid (a slice of a GRIB file)",
+            grib.render_grid(slice, opts("source")).unwrap_err(),
+            "renderGrid",
+            None,
+        ),
+        (
+            "renderGrid (a message of a NetCDF file)",
+            netcdf.render_grid(json!(0), opts("source")).unwrap_err(),
+            "renderGrid",
+            None,
+        ),
+        (
+            "attachGrid",
+            netcdf
+                .attach_grid(read("fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2"))
+                .unwrap_err(),
+            "attachGrid",
+            None,
+        ),
+    ];
+    for (what, e, called, instead) in refusals {
+        let api = e
+            .api()
+            .unwrap_or_else(|| panic!("{what}: not an API error: {e}"));
+        assert_eq!(api.code(), "wrong_addressing", "{what}: {e}");
+        let (message, fields) = thrown(api);
+        assert_eq!(fields["called"], called, "{what}: {message}");
+        assert_eq!(fields["instead"], json!(instead), "{what}: {message}");
+        // The hint a refusal carries beside its calls, kept through `throw`.
+        let hint = match what {
+            w if w.starts_with("renderGrid") => Some("{ variable, yDim, xDim, sliceIndices }"),
+            "sliceGrid" => Some("read its grid"),
+            "decodeLine" | "axisValues" => Some("a message has no axes to read along"),
+            "attachGrid" => Some("this session holds none"),
+            _ => None,
+        };
+        if let Some(hint) = hint {
+            assert!(message.contains(hint), "{what}: {message}");
+        }
+        let quoted: Vec<&str> = message.split('`').skip(1).step_by(2).collect();
+        assert!(!quoted.is_empty(), "{what}: {message}");
+        for name in quoted {
+            assert!(
+                methods.contains(name),
+                "{what}: `{name}` is no method: {message}"
+            );
+        }
+    }
+}
+
+/// The JavaScript names of this `Handle`'s methods, read from the `#[napi]`
+/// `impl Handle` blocks of the source: a `js_name`, or the camelCase of the
+/// method's name, as napi-rs names it.
+fn handle_methods() -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for source in [include_str!("handle.rs"), include_str!("off_thread.rs")] {
+        for block in source.split("#[napi]\nimpl Handle {").skip(1) {
+            let block = block.split("\n}\n").next().unwrap_or_default();
+            // `Some` after a method's own `#[napi…]` line, holding its
+            // `js_name` when it has one.
+            let mut pending: Option<Option<String>> = None;
+            // A method's `#[napi(…)]` written over several lines, so far.
+            let mut attribute: Option<String> = None;
+            for line in block.lines().map(str::trim) {
+                let whole = match attribute.take() {
+                    Some(mut open) => {
+                        open.push_str(line);
+                        if line.ends_with(']') {
+                            Some(open)
+                        } else {
+                            attribute = Some(open);
+                            continue;
+                        }
+                    }
+                    None if line.starts_with("#[napi") && line.ends_with(']') => {
+                        Some(line.to_string())
+                    }
+                    None if line == "#[napi(" => {
+                        attribute = Some(line.to_string());
+                        continue;
+                    }
+                    None => None,
+                };
+                if let Some(whole) = whole {
+                    pending = Some(
+                        whole
+                            .split("js_name = \"")
+                            .nth(1)
+                            .and_then(|rest| rest.split('"').next())
+                            .map(str::to_string),
+                    );
+                } else if let Some(rest) = line.strip_prefix("pub fn ")
+                    && let Some(js_name) = pending.take()
+                {
+                    let rust = rest.split(['(', '<']).next().unwrap_or_default();
+                    out.insert(js_name.unwrap_or_else(|| camel_case(rust)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `snake_case` as napi-rs spells a method that names no `js_name`.
+fn camel_case(snake: &str) -> String {
+    let mut parts = snake.split('_');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            out.extend(first.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+    }
+    out
 }
 
 /// Every comparable case, through this host's own binding.
