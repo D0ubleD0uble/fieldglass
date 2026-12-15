@@ -3186,6 +3186,20 @@ function clearDrawn() {
   // Replies in flight were asked about the picture that goes.
   channels.invalidate('cleared');
   lastContourKey = null;
+  // And what each layer was asked for and drawn at, which a cancel reads
+  // (#2131, #2142): nothing is on screen or on its way now.
+  contourAskedKey = null;
+  contourHeldKey = null;
+  contoursCanceledAway = false;
+  vectorsAskedFor = null;
+  vectorsAskedPair = null;
+  vectorsHeldPair = null;
+  graticuleAskedAt = null;
+  graticuleHeldAt = null;
+  lineAskedFor = null;
+  lineHeldFor = null;
+  zonalAskedFor = null;
+  zonalHeldFor = null;
   // The overlay on screen went with the picture, so the key it was
   // drawn under is spent: a pick that lands on the same variable
   // number and axes asks for the coastlines, graticule and arrows
@@ -3260,9 +3274,21 @@ function syncKeptPicture() {
 function handleOverlayError(msg: OverlayErrorReply) {
   if (!channels.overlay.accept(msg)) return; // stale: a newer request superseded it
   lastOverlayKey = null;
-  // Canceled (#1060): not a failure. The lines on screen stay, and the
-  // next render asks again.
-  if (msg.canceled) return;
+  // Canceled (#1060): not a failure, and the next render asks again.
+  // The lines on screen stay where the controls still ask for them. A
+  // new geometry clears them before it asks (handleGridReady), and an
+  // unticked layer is not drawn (drawOverlay), so what is left to tell
+  // is the graticule's spacing: lines at another one go (#2142).
+  if (msg.canceled) {
+    if (lastOverlay && graticuleHeldAt !== graticuleAskedAt) {
+      lastOverlay = Object.assign({}, lastOverlay, {
+        layers: (lastOverlay.layers || []).filter((l) => l.name !== 'graticule'),
+      });
+      graticuleHeldAt = null;
+      drawOverlay();
+    }
+    return;
+  }
   clearOverlay();
   setOverlayStatus('Overlay error: ' + (msg.error || 'projection failed'));
 }
@@ -3314,6 +3340,16 @@ let lastRenderFailed = false;
 // and nothing failed.
 let drawnNoCells = false;
 const NOTHING_TO_EXPORT = 'Nothing to export: this field has no cells; see the status line.';
+// Why the picture on screen is not the one the controls ask for, or null
+// when it is. Export PNG, Copy View and Save View all refuse on it (#2142),
+// so a PNG and a view never describe a picture that was not drawn: the
+// range in the fields was refused (#1174), or the last render failed
+// (#1187) or was canceled over an older picture (#2143).
+function pictureNotAskedFor(): string | null {
+  if (rangeRefused) return 'the color range in the fields was refused; see the range fields.';
+  if (lastRenderFailed) return 'the last render failed or was canceled; see the status line.';
+  return null;
+}
 // Whether that refusal is independent of the data, and the field it was
 // said of (#1186).
 let rangeRefusalFixed = false;
@@ -3355,6 +3391,12 @@ let contourHeldKey: string | null = null;
 // that changes only range/resampling leaves this unchanged, so we skip
 // a redundant reprojection round-trip.
 let lastOverlayKey: string | null = null;
+// The graticule spacing the latest overlay request asked for, and the one
+// the lines on screen were drawn at. Unlike lastOverlayKey, neither is
+// cleared by a cancel, which keeps the graticule only when it is the one
+// asked for (#2142).
+let graticuleAskedAt: number | null = null;
+let graticuleHeldAt: number | null = null;
 // The overlay layers, in draw order: the vector layers, then the
 // graticule on top. `flag` is the field the provider reads on an
 // overlayRequest; `name` is what it labels the projected runs with and
@@ -3570,13 +3612,19 @@ function requestOverlay() {
     clearOverlay();
     return;
   }
+  graticuleAskedAt = graticuleSpacing();
   vscode.postMessage(Object.assign({
     type: 'overlayRequest',
     seq: channels.overlay.ask(),
     options: currentOptions(),
-    graticuleSpacing: Math.min(90, Math.max(5,
-      Number((document.getElementById('graticule-spacing') || {}).value) || 30)),
+    graticuleSpacing: graticuleAskedAt,
   }, state, drawnSliceFields()));
+}
+
+// The graticule's spacing in degrees, as an overlay request sends it.
+function graticuleSpacing(): number {
+  return Math.min(90, Math.max(5,
+    Number((document.getElementById('graticule-spacing') || {}).value) || 30));
 }
 
 function handleOverlayReady(msg: OverlayReadyReply) {
@@ -3584,6 +3632,7 @@ function handleOverlayReady(msg: OverlayReadyReply) {
   // against the current raster.
   if (!channels.overlay.accept(msg)) return;
   lastOverlay = msg;
+  graticuleHeldAt = graticuleAskedAt;
   drawOverlay();
 }
 
@@ -3724,7 +3773,6 @@ function requestVectors() {
   // A new pair or spacing is a new question: the last answer's refusal
   // is not about it. A refusal is re-reported when the reply lands.
   setVectorStatus('');
-  const spacing = Number((document.getElementById('vector-spacing') || {}).value);
   // The pair is the user's, whatever the map colors (#1048). A slice
   // panel's two variables are held at the slice of the image on screen,
   // which the arrows are drawn over, as the contours are (#1145).
@@ -3735,7 +3783,7 @@ function requestVectors() {
     seq: channels.vector.ask(),
     messageIndexU: u,
     messageIndexV: v,
-    spacing: Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined,
+    spacing: arrowSpacing(),
     options: currentOptions(),
   }, drawnSliceFields()));
 }
@@ -3747,16 +3795,25 @@ function vectorSliceKey(): string {
   return JSON.stringify(drawnSpec() || null);
 }
 
-// The slice and the pair the latest arrows were asked for, and the ones the
-// arrows on screen are of. A canceled answer keeps the arrows on screen
-// only when they are of what was asked (#1060); arrows of another step or
-// another pair would sit over a map they are not of (#2131).
+// The slice, the pair and the spacing the latest arrows were asked for,
+// and the ones the arrows on screen are of. A canceled answer keeps the
+// arrows on screen only when they are of what was asked (#1060); arrows of
+// another step or another pair would sit over a map they are not of
+// (#2131), and arrows at another spacing are not the ones the controls,
+// Copy View and the saved view describe (#2142).
 let vectorsAskedPair: string | null = null;
 let vectorsHeldPair: string | null = null;
 function vectorPairKey(): string {
   const u = (document.getElementById('vector-field-u') || {} as { value?: string }).value;
   const v = (document.getElementById('vector-field-v') || {} as { value?: string }).value;
-  return JSON.stringify([drawnSpec() || null, u, v]);
+  return JSON.stringify([drawnSpec() || null, u, v, arrowSpacing() ?? null]);
+}
+
+// The arrow spacing in grid cells, as a vector request sends it: none
+// (blank) fits about 24 across.
+function arrowSpacing(): number | undefined {
+  const spacing = Number((document.getElementById('vector-spacing') || {}).value);
+  return Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined;
 }
 
 // The units the arrows' speeds are in: their u's (#1048), which on a
@@ -5356,15 +5413,12 @@ function exportPng() {
     return;
   }
   // The picture on screen was drawn on a range the fields no longer
-  // hold, so a PNG of it would not match them: say so instead (#1174).
-  if (rangeRefused) {
-    setExportStatus('Export failed: the color range in the fields was refused; see the range fields.');
-    return;
-  }
-  // The last render failed for another reason, so lastPayload is an
-  // older picture than the panel's selection (#1187).
-  if (lastRenderFailed) {
-    setExportStatus('Export failed: the last render failed; see the status line.');
+  // hold (#1174), or the last render failed or was canceled, so
+  // lastPayload is an older picture than the panel's selection (#1187):
+  // a PNG of it would not match them, so say so instead.
+  const notAsked = pictureNotAskedFor();
+  if (notAsked) {
+    setExportStatus('Export failed: ' + notAsked);
     return;
   }
   if (drawnNoCells) {
@@ -5574,6 +5628,13 @@ function currentViewSpec(): ViewSpec {
 function sendView(type: 'copyView' | 'saveView') {
   if (awaitingPick) {
     setExportStatus(pickBeforeExport('a view'));
+    return;
+  }
+  // Nor a view of a picture the controls do not ask for, as Export PNG
+  // refuses one (#2142).
+  const notAsked = pictureNotAskedFor();
+  if (notAsked) {
+    setExportStatus((type === 'copyView' ? 'View not copied: ' : 'View not saved: ') + notAsked);
     return;
   }
   vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
@@ -6724,7 +6785,15 @@ function attachControls() {
   const contourWidth = document.getElementById('width-contours');
   if (contourWidth) contourWidth.addEventListener('input', drawOverlay);
   const contoursOnly = document.getElementById('contours-only');
-  if (contoursOnly) contoursOnly.addEventListener('change', applyContoursOnly);
+  if (contoursOnly) {
+    contoursOnly.addEventListener('change', () => {
+      applyContoursOnly();
+      // Isolines a cancel left unasked (handleContourError) are asked for
+      // again: ticked, "only" would otherwise hide the raster over no
+      // lines at all (#2142).
+      if (contourKey() !== lastContourKey) requestContours();
+    });
+  }
   // The overlay layers, the contours and the arrows redraw the lines
   // without a new render, which is what clears the export line. Any
   // edit to them changes what Export PNG would write, so the line no
@@ -6856,7 +6925,7 @@ function attachControls() {
       // Said as Export PNG says it.
       if (!lastPayload) {
         setExportStatus(lastRenderFailed
-          ? 'Export failed: the last render failed; see the status line.'
+          ? 'Export failed: the last render failed or was canceled; see the status line.'
           : drawnNoCells ? NOTHING_TO_EXPORT : 'Render the field before exporting a CSV.');
         return;
       }
