@@ -491,8 +491,11 @@ small, and it is *not* a substitute for the per-feature sections below it.
 - [ ] On a file with two grids (`B: samples/0.6.0/two_grids.grib2`: a
       Lambert message, then a lat/lon one), render message 0 and set Compare
       to A − B with Field B on message 1. The status line says "Error: …", and **Export PNG** says "Export
-      failed: the last render failed; see the status line." and saves nothing.
-      Set Field B to message 0, the same grid: the export works again (#1187).
+      failed: the last render failed or was canceled; see the status line."
+      and saves nothing. **Copy View as JSON** refuses the same way ("View not
+      copied: the last render failed or was canceled; see the status line.")
+      and copies nothing (#2142). Set Field B to message 0, the same grid: the
+      export and Copy View work again (#1187).
 - [ ] On the `gfs.grib2` render panel, Export CSV… sits beside Export PNG…
       (#1039). In 0.5.0 a GRIB field's CSV could be exported only from the
       metadata table. The save dialog opens in the file's folder on the PNG's
