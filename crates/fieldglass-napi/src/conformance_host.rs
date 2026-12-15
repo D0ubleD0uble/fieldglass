@@ -675,6 +675,74 @@ fn every_call_a_wrong_addressing_refusal_names_is_a_handle_method() {
     );
 }
 
+/// A refusal of a call both hosts have reads the same from this host as from
+/// `Session`, which the browser module throws as `Error::in_javascript` words
+/// it: the same calls and the same hint after them (#2144).
+///
+/// A message stream refuses `decodeLine` and `decodeLineCombined` here before
+/// `Session` is asked, so the two refusals are worded twice.
+#[test]
+fn a_wrong_addressing_refusal_reads_the_same_as_the_sessions() {
+    let bytes = read("fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
+    let handle = crate::Handle::from_vec(bytes.clone()).expect("opens");
+    let session = fieldglass::Session::open(bytes).expect("opens");
+    let options = fieldglass::DecodeOptions::default();
+    let line = fieldglass::LineRequest::new(0, 0, vec![0, 0]);
+    let pairs: Vec<(&str, RenderError, fieldglass::Error)> = vec![
+        (
+            "decodeLine",
+            handle
+                .decode_line(
+                    json!({ "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] }),
+                    None,
+                )
+                .unwrap_err(),
+            session.decode_line(0, 0, &[0, 0], &options).unwrap_err(),
+        ),
+        (
+            "decodeLineCombined",
+            handle
+                .decode_line_combined(
+                    json!({
+                        "a": { "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] },
+                        "b": { "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] },
+                        "op": "a_minus_b",
+                        "readB": "along",
+                    }),
+                    None,
+                )
+                .unwrap_err(),
+            session
+                .decode_line_combined(
+                    &line,
+                    &line,
+                    fieldglass::ReadB::Along,
+                    fieldglass::CombineOp::Difference,
+                    &options,
+                )
+                .unwrap_err(),
+        ),
+        (
+            "decodeSlice",
+            handle
+                .decode_slice(
+                    json!({ "variable": 0, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                    None,
+                )
+                .unwrap_err(),
+            session
+                .decode_slice(0, 0, 1, &[0, 0], &options)
+                .unwrap_err(),
+        ),
+    ];
+    for (what, ours, theirs) in pairs {
+        let ours = thrown(ours.api().expect("a coded refusal")).0;
+        let theirs = theirs.in_javascript();
+        assert_eq!(theirs.code(), "wrong_addressing", "{what}");
+        assert_eq!(ours, theirs.message(), "{what}");
+    }
+}
+
 /// The same through each refusal this `Handle` raises before `Session` could,
 /// and the two that reach `Session` past it, `variable` on a GRIB file and
 /// `findMessages` on a Zarr store (#2144). Each names the calls by this

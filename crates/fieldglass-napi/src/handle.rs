@@ -596,12 +596,11 @@ impl Handle {
         if matches!(&*shared.read(), Inner::Grib1(_) | Inner::Grib2(_)) {
             Ok(shared)
         } else {
-            Err(wrong_addressing(
+            Err(RenderError::from(wrong_addressing(
                 Addressing::Variables,
                 called,
                 Some(instead),
-                None,
-            ))
+            )))
         }
     }
 }
@@ -611,16 +610,13 @@ impl Handle {
 /// The calls are named as `Session` names them, snake_case, as every refusal
 /// `Session` raises itself does: `throw` names them as JavaScript does, for
 /// both, so there is one rule (#2144).
-fn wrong_addressing(
-    mode: Addressing,
-    called: &str,
-    instead: Option<&str>,
-    hint: Option<&str>,
-) -> RenderError {
-    Error::wrong_addressing(mode, called, instead, hint).into()
+fn wrong_addressing(mode: Addressing, called: &str, instead: Option<&str>) -> Error {
+    Error::wrong_addressing(mode, called, instead)
 }
 
-/// What a message stream says for a call that reads along a variable's axes.
+/// What a message stream says for a call that reads along a variable's axes,
+/// worded as `Session`'s refusal of `decode_line` is, which the browser
+/// module throws.
 const NO_AXES: &str = "a message has no axes to read along";
 
 /// The refusal `called` gets for a target of the wrong kind: a slice asked of
@@ -638,7 +634,7 @@ fn wrong_target(inner: &Inner, called: &str) -> RenderError {
             "pass a slice { variable, yDim, xDim, sliceIndices }, not a message index",
         ),
     };
-    wrong_addressing(mode, called, None, Some(hint))
+    RenderError::from(wrong_addressing(mode, called, None).with_hint(hint))
 }
 
 /// An argument that did not read is the caller's to fix: `invalid_option`.
@@ -1656,11 +1652,9 @@ impl Handle {
             Inner::Grib2(h) => &mut h.stream,
             // As `Session::attach_grid` refuses a container of variables.
             Inner::Netcdf(_) | Inner::Zarr(_) => {
-                return Err(wrong_addressing(
-                    Addressing::Variables,
-                    "attach_grid",
-                    None,
-                    Some("this session holds none"),
+                return Err(RenderError::from(
+                    wrong_addressing(Addressing::Variables, "attach_grid", None)
+                        .with_hint("this session holds none"),
                 ));
             }
         };
@@ -1766,12 +1760,11 @@ impl Handle {
             Inner::Grib1(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Grib2(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Zarr(h) => Ok(h.session.find_messages(&filter)?),
-            Inner::Netcdf(_) => Err(wrong_addressing(
+            Inner::Netcdf(_) => Err(RenderError::from(wrong_addressing(
                 Addressing::Variables,
                 "find_messages",
                 Some("variable"),
-                None,
-            )),
+            ))),
         }
     }
 
@@ -1812,7 +1805,11 @@ impl Handle {
     ) -> Result<DecodedGrid, RenderError> {
         let options = decode_options(options)?;
         on_messages!(&*self.inner()?.read(), |h| h.decode(index, &options)).ok_or_else(|| {
-            wrong_addressing(Addressing::Variables, "decode", Some("decode_slice"), None)
+            RenderError::from(wrong_addressing(
+                Addressing::Variables,
+                "decode",
+                Some("decode_slice"),
+            ))
         })?
     }
 
@@ -1827,12 +1824,11 @@ impl Handle {
         match &*self.inner()?.read() {
             Inner::Netcdf(h) => h.store()?.decode_slice(&slice, &options),
             Inner::Zarr(h) => h.decode_slice(&slice, &options),
-            Inner::Grib1(_) | Inner::Grib2(_) => Err(wrong_addressing(
+            Inner::Grib1(_) | Inner::Grib2(_) => Err(RenderError::from(wrong_addressing(
                 Addressing::Messages,
                 "decode_slice",
                 Some("decode"),
-                None,
-            )),
+            ))),
         }
     }
 
@@ -1851,11 +1847,9 @@ impl Handle {
             &options
         ))
         .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "decode_line",
-                Some("decode"),
-                Some(NO_AXES),
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "decode_line", Some("decode"))
+                    .with_hint(NO_AXES),
             )
         })?
     }
@@ -1879,11 +1873,9 @@ impl Handle {
         on_slices!(&*self.inner()?.read(), |h| h
             .line_combined(&a, &b, read_b, &op, &options))
         .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "decode_line_combined",
-                Some("decode"),
-                Some(NO_AXES),
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "decode_line_combined", Some("decode"))
+                    .with_hint(NO_AXES),
             )
         })?
     }
@@ -2089,11 +2081,9 @@ impl Handle {
         on_slices!(&*self.inner()?.read(), |h| h
             .slice_grid(variable, axes.y_dim, axes.x_dim))
         .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "slice_grid",
-                Some("message"),
-                Some("read its grid"),
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "slice_grid", Some("message"))
+                    .with_hint("read its grid"),
             )
         })?
     }
@@ -2105,11 +2095,9 @@ impl Handle {
         dim: u32,
     ) -> Result<serde_json::Value, RenderError> {
         on_slices!(&*self.inner()?.read(), |h| h.axis_values(variable, dim)).ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "axis_values",
-                Some("message"),
-                Some(NO_AXES),
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "axis_values", Some("message"))
+                    .with_hint(NO_AXES),
             )
         })?
     }

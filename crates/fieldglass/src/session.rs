@@ -1251,8 +1251,13 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
 /// The calls are `Session` method names; a JavaScript host renames them by
 /// [`Error::in_javascript`] (#2144).
 fn wrong_addressing(mode: Addressing, called: &str, instead: &str) -> Error {
-    Error::wrong_addressing(mode, called, Some(instead), None)
+    Error::wrong_addressing(mode, called, Some(instead))
 }
+
+/// The hint a message stream gives a call that reads along a variable's axes.
+/// The Node addon words its own refusals of those calls the same.
+#[cfg(any(feature = "grib1", feature = "grib2"))]
+const NO_AXES: &str = "a message has no axes to read along";
 
 /// The element type's name on the wire.
 ///
@@ -4605,17 +4610,19 @@ impl Session {
         let _ = (variable, along_dim, indices, options);
         match &self.reader {
             #[cfg(feature = "grib1")]
-            Reader::Grib1(_) => Err(wrong_addressing(
-                Addressing::Messages,
-                "decode_line",
-                "decode",
-            )),
+            Reader::Grib1(_) => {
+                Err(
+                    wrong_addressing(Addressing::Messages, "decode_line", "decode")
+                        .with_hint(NO_AXES),
+                )
+            }
             #[cfg(feature = "grib2")]
-            Reader::Grib2(_) => Err(wrong_addressing(
-                Addressing::Messages,
-                "decode_line",
-                "decode",
-            )),
+            Reader::Grib2(_) => {
+                Err(
+                    wrong_addressing(Addressing::Messages, "decode_line", "decode")
+                        .with_hint(NO_AXES),
+                )
+            }
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
@@ -4665,17 +4672,19 @@ impl Session {
         }
         match &self.reader {
             #[cfg(feature = "grib1")]
-            Reader::Grib1(_) => Err(wrong_addressing(
-                Addressing::Messages,
-                "decode_line_combined",
-                "decode",
-            )),
+            Reader::Grib1(_) => {
+                Err(
+                    wrong_addressing(Addressing::Messages, "decode_line_combined", "decode")
+                        .with_hint(NO_AXES),
+                )
+            }
             #[cfg(feature = "grib2")]
-            Reader::Grib2(_) => Err(wrong_addressing(
-                Addressing::Messages,
-                "decode_line_combined",
-                "decode",
-            )),
+            Reader::Grib2(_) => {
+                Err(
+                    wrong_addressing(Addressing::Messages, "decode_line_combined", "decode")
+                        .with_hint(NO_AXES),
+                )
+            }
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(arrays) => {
                 let source = arrays.source.as_ref();

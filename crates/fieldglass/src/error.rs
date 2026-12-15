@@ -475,27 +475,32 @@ impl Error {
     /// `detail` is worded from them, so the prose and the fields cannot
     /// disagree. `instead` is `None` when there is no other call to make:
     /// this session has no call for the question, or the call is right and
-    /// what it was given addresses the other mode. `hint`, when given, is
-    /// prose added to the `detail` after the calls, such as what to pass;
-    /// it names no call, since it is not renamed.
+    /// what it was given addresses the other mode. Add prose after the calls,
+    /// such as what to pass, with [`with_hint`](Self::with_hint).
     #[must_use]
-    pub fn wrong_addressing(
-        mode: crate::Addressing,
-        called: &str,
-        instead: Option<&str>,
-        hint: Option<&str>,
-    ) -> Self {
-        let mut detail = addressing_detail(&mode, called, instead);
-        if let Some(hint) = hint {
-            detail.push_str("; ");
-            detail.push_str(hint);
-        }
+    pub fn wrong_addressing(mode: crate::Addressing, called: &str, instead: Option<&str>) -> Self {
         Self::WrongAddressing {
             expected: addressing_name(&mode).to_string(),
-            detail,
+            detail: addressing_detail(&mode, called, instead),
             called: called.to_string(),
             instead: instead.map(str::to_string),
         }
+    }
+
+    /// This error with `hint` added to a `wrong_addressing` error's `detail`,
+    /// after the calls it names: prose such as what to pass, or why the other
+    /// mode has no answer. Every other error is returned as it is.
+    ///
+    /// A hint names no call: it is kept as written when
+    /// [`in_javascript`](Self::in_javascript) renames the calls, so a call it
+    /// quoted would keep its Rust name.
+    #[must_use]
+    pub fn with_hint(mut self, hint: &str) -> Self {
+        if let Self::WrongAddressing { detail, .. } = &mut self {
+            detail.push_str("; ");
+            detail.push_str(hint);
+        }
+        self
     }
 
     /// This error as both JavaScript hosts throw it (#2144).
@@ -503,7 +508,7 @@ impl Error {
     /// A `wrong_addressing` error names its calls by their JavaScript names,
     /// in its fields and its text: the camelCase of the `Session` name, which
     /// is the `Handle` method's (ADR-0006's 2026-10-19 amendment). Its hint,
-    /// if [`Error::wrong_addressing`] was given one, is kept. Every other
+    /// added by [`with_hint`](Self::with_hint), is kept. Every other
     /// error, and a `wrong_addressing` error that names no call or a mode this
     /// build does not know, is returned as it is.
     #[must_use]
@@ -978,12 +983,7 @@ mod tests {
             Error::NoSuchMessage { index: 3, count: 1 },
             Error::unsupported("x"),
             Error::short_read(4, 7, 8),
-            Error::wrong_addressing(
-                crate::Addressing::Variables,
-                "decode",
-                Some("decode_slice"),
-                None,
-            ),
+            Error::wrong_addressing(crate::Addressing::Variables, "decode", Some("decode_slice")),
             Error::invalid_option("x"),
             Error::closed("handle"),
             Error::not_fetched(vec!["t/0.0".into()]),
@@ -1203,7 +1203,6 @@ mod tests {
             Addressing::Variables,
             "decode_display",
             Some("decode_slice"),
-            None,
         );
         assert_eq!(
             e.to_string(),
@@ -1228,13 +1227,9 @@ mod tests {
         );
 
         // A hint is kept, after the renamed calls, and names no call.
-        let js = Error::wrong_addressing(
-            Addressing::Messages,
-            "decode_line",
-            Some("decode"),
-            Some("a message has no axes to read along"),
-        )
-        .in_javascript();
+        let js = Error::wrong_addressing(Addressing::Messages, "decode_line", Some("decode"))
+            .with_hint("a message has no axes to read along")
+            .in_javascript();
         assert_eq!(
             js.to_string(),
             "this session is addressed by messages: `decodeLine` addresses variables; call \
@@ -1242,13 +1237,9 @@ mod tests {
         );
 
         // The right call given the other mode's target: no other call.
-        let js = Error::wrong_addressing(
-            Addressing::Messages,
-            "render_grid",
-            None,
-            Some("pass a message index"),
-        )
-        .in_javascript();
+        let js = Error::wrong_addressing(Addressing::Messages, "render_grid", None)
+            .with_hint("pass a message index")
+            .in_javascript();
         assert_eq!(
             js.to_string(),
             "this session is addressed by messages: `renderGrid` was asked about variables; pass \
@@ -1260,12 +1251,16 @@ mod tests {
         );
 
         // No call for the question.
-        let js = Error::wrong_addressing(Addressing::Variables, "attach_grid", None, None)
-            .in_javascript();
+        let js =
+            Error::wrong_addressing(Addressing::Variables, "attach_grid", None).in_javascript();
         assert_eq!(
             js.to_string(),
             "this session is addressed by variables: `attachGrid` was asked about messages"
         );
+
+        // A hint on any other error is no hint at all.
+        let other = Error::invalid_option("x");
+        assert_eq!(other.clone().with_hint("y"), other);
 
         // A mode this build does not know is left as it was, not worded as
         // another (#2144).

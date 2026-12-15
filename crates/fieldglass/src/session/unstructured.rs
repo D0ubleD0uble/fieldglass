@@ -689,12 +689,10 @@ impl Session {
         // message for coordinates to place, whatever the bytes hold.
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
-            return Err(Error::wrong_addressing(
-                crate::Addressing::Variables,
-                "attach_grid",
-                None,
-                Some("this session holds none"),
-            ));
+            return Err(
+                Error::wrong_addressing(crate::Addressing::Variables, "attach_grid", None)
+                    .with_hint("this session holds none"),
+            );
         }
         let source: Bytes = Box::new(source);
         let staged = match detect_source(&source)? {
