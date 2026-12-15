@@ -1,8 +1,8 @@
 // Where the napi addon is, apart from `native.ts` (#1060).
 //
-// The worker thread that runs the long native calls loads the addon too, and
-// a worker cannot load `vscode`, which `native.ts` reaches through
-// `problems.ts`. So the path is worked out here, with nothing but `path`.
+// The path is worked out with nothing but `path`, so a caller that cannot
+// load `vscode`, which `native.ts` reaches through `problems.ts`, can find the
+// addon too. The worker thread of #1060 was one; #1527 removed it.
 
 import * as path from "path";
 

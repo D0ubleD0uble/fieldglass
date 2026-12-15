@@ -42,6 +42,13 @@ pub trait Sink {
     /// before it. A run can span many blocks, up to the end of a reference
     /// sample interval.
     fn repeat(&mut self, value: u32, count: usize);
+
+    /// Whether the caller wants the decode to stop (#1527). Asked once at the
+    /// start of each reference sample interval; `true` ends the decode with
+    /// [`AecError::Stopped`](crate::AecError::Stopped). By default never.
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 /// Writes samples in libaec's output layout: `width` bytes each (1, 2, 3 or

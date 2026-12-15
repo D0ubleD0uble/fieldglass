@@ -442,6 +442,10 @@ pub trait PreparedTarget: ForwardMap + Copy {
 /// that into the source, and sample. Returns a row-major Vec of the warped
 /// values plus a presence mask (`1` present, `0` off-grid / masked / outside
 /// the target's projection domain).
+///
+/// Under a [`cancel`](crate::cancel) flag that is set, it stops at the next
+/// row and the rows after it are left unset; check the flag before using the
+/// raster (#1527).
 pub fn warp<T: TargetProjection>(
     source: &SourceGrid<'_>,
     target: &T,
@@ -471,6 +475,11 @@ pub fn warp<T: TargetProjection>(
     // only does the genuinely per-pixel arithmetic.
     let prepared = target.prepare();
     for py in 0..h {
+        // Once a row. What a canceled warp returns is part-filled; the
+        // caller refuses it with `cancel::check` (#1527).
+        if crate::cancel::is_canceled() {
+            break;
+        }
         for px in 0..w {
             let out = py as usize * width + px as usize;
             let Some((lat, lon)) = prepared.pixel_to_lonlat(px, py) else {
@@ -567,6 +576,10 @@ impl Lattice {
 impl WarpPlan {
     /// Resolve every output pixel of `target` against `source`'s inverse map.
     /// `source.sample` is not read: the values come to [`sample`](Self::sample).
+    ///
+    /// Under a [`cancel`](crate::cancel) flag that is set, it stops at the
+    /// next row and the plan covers only the rows before it; check the flag
+    /// before keeping or using it (#1527).
     pub fn new<T: TargetProjection>(
         source: &SourceGrid<'_>,
         target: &T,
@@ -586,6 +599,11 @@ impl WarpPlan {
         let taps = if keeps_cells(source, method) {
             let mut cells = Vec::with_capacity(pixels);
             for py in 0..height {
+                // Once a row, as in `warp`. A canceled plan is short, and the
+                // caller neither keeps nor returns what it samples (#1527).
+                if crate::cancel::is_canceled() {
+                    break;
+                }
                 for px in 0..width {
                     cells.push(index_at(px, py).map_or(NO_CELL, |idx| {
                         let (i, j) = nearest_cell(lattice, idx);
@@ -598,6 +616,9 @@ impl WarpPlan {
         } else {
             let mut points = Vec::with_capacity(pixels);
             for py in 0..height {
+                if crate::cancel::is_canceled() {
+                    break;
+                }
                 for px in 0..width {
                     points.push(index_at(px, py));
                 }

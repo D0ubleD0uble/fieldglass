@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import * as path from "path";
-import { Worker } from "worker_threads";
 
 import {
   IMPORT_COLOR_TABLE_COMMAND,
@@ -74,7 +73,7 @@ import {
   type RenderOptions,
 } from "./native";
 import type { ViewSpec } from "./api.generated";
-import { CanceledError, isCanceled, isSuperseded, WorkerOffThread, type OffThread } from "./off-thread";
+import { AsyncOffThread, CanceledError, isCanceled, isSuperseded, type OffThread } from "./off-thread";
 import { paletteDefaultOf, paletteNoteFor, withPaletteDefault } from "./palette-default";
 import {
   buildGraticule,
@@ -731,13 +730,10 @@ export class FieldglassEditorProvider
    *  collects the JS object. */
   private readonly leases = new HandleLeases<Handle>((closed) => this.offThread.forget(closed));
 
-  /** Where the long native calls run: a worker thread with its own handle on
-   *  each file (#1060), so a render that takes seconds holds up no extension.
-   *  Each handle the panels draw from is registered with it where it opens.
-   *  Public for tests. */
-  public readonly offThread: OffThread<Handle> = new WorkerOffThread<Handle>(
-    () => new Worker(path.join(__dirname, "native-worker.js")),
-  );
+  /** Where the long native calls run: napi AsyncTasks on a libuv pool
+   *  thread, on the handle itself (#1060, #1527), so a render that takes
+   *  seconds holds up no extension. Public for tests. */
+  public readonly offThread: OffThread<Handle> = new AsyncOffThread<Handle>();
 
   // All panels currently rendering each document, keyed by uri.toString().
   private readonly _panelsByDoc = new Map<string, Set<vscode.WebviewPanel>>();

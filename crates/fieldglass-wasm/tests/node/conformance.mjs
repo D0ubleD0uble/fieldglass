@@ -342,6 +342,32 @@ const CODES_ONLY_THROUGH_UNBOUND_OPS = new Map([
   ['invalid_view', ['readView', 'viewInPng', 'pngWithView']],
 ]);
 
+/** Error codes only a call run under a cancel flag can give.
+ *
+ *  `canceled` (#1527): the Node addon runs its long calls off its thread under
+ *  a cancel flag that an `AbortSignal` sets. The browser module binds no flag
+ *  and runs every call to its end on the caller's thread, so nothing through
+ *  it can cancel, and no suite case can ask for one: a case is one call, run
+ *  to its end. The umbrella's own runner excuses it under the same name
+ *  (`CODES_NEEDING_A_CANCEL` in `crates/fieldglass/tests/conformance.rs`), and
+ *  `crates/fieldglass/tests/cancel.rs` and the addon's `off_thread.rs` tests
+ *  prove it reachable.
+ *
+ *  Held to three checks after the run, each of which means the entry should
+ *  go: a suite case expects the code, a case reached it through this binding,
+ *  or the module or its handle has an export or method named for cancel,
+ *  abort or signal (see `cancelPaths`). */
+const CODES_NEEDING_A_CANCEL = new Set(['canceled']);
+
+/** The module's exports and `handle`'s methods whose names say they cancel. */
+function cancelPaths(handle) {
+  const names = [
+    ...Object.keys(wasm),
+    ...Object.getOwnPropertyNames(Object.getPrototypeOf(handle)).map((m) => `handle.${m}`),
+  ];
+  return names.filter((n) => /cancel|abort|signal/i.test(n));
+}
+
 /** Suite ops this binding has no call for, each with the reason.
  *
  *  `findings` (ADR-0022, #2003): neither host binds `Session::findings` yet.
@@ -664,12 +690,14 @@ function compare(expected, observed, tol, path = '$', out = []) {
 
 // A listed op the module now binds is a stale skip, not a pass (#1575). Asked
 // of a real handle over a variable-addressed fixture, where `axisValues` would
-// live, before any case runs.
+// live, before any case runs. The same handle is asked for a cancel path.
+let boundCancelPaths = [];
 {
   const handle = wasm.open(
     new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc'))),
   );
   try {
+    boundCancelPaths = cancelPaths(handle);
     const stale = listedButBound(handle);
     if (stale.length) {
       console.error(
@@ -741,7 +769,8 @@ const missingCodes = suite.errorCodes.filter(
     !codesSeen.has(c) &&
     !CODES_NEEDING_A_TRANSPORT.has(c) &&
     !CODES_NEEDING_A_STORE.has(c) &&
-    !CODES_ONLY_THROUGH_UNBOUND_OPS.has(c),
+    !CODES_ONLY_THROUGH_UNBOUND_OPS.has(c) &&
+    !CODES_NEEDING_A_CANCEL.has(c),
 );
 if (missingCodes.length) {
   failures += 1;
@@ -768,6 +797,25 @@ for (const [code, ops] of CODES_ONLY_THROUGH_UNBOUND_OPS) {
   if (!suite.cases.some((c) => c.expect && c.expect.error && c.expect.error.code === code)) {
     failures += 1;
     console.error(`FAIL ${code} is excused, but no suite case expects it: remove the entry`);
+  }
+}
+
+// A code excused as needing a cancel has to be unreachable through this binding.
+for (const code of CODES_NEEDING_A_CANCEL) {
+  const expecting = suite.cases
+    .filter((c) => c.expect && c.expect.error && c.expect.error.code === code)
+    .map((c) => c.id);
+  if (expecting.length || codesSeen.has(code) || boundCancelPaths.length) {
+    failures += 1;
+    console.error(
+      `FAIL ${code} is excused as needing a cancel this binding cannot ask for, but ` +
+        (expecting.length
+          ? `these cases expect it: ${expecting.join(', ')}`
+          : codesSeen.has(code)
+            ? 'a case reached it through this binding'
+            : `the module now has ${boundCancelPaths.join(', ')}`) +
+        `: remove it from CODES_NEEDING_A_CANCEL`,
+    );
   }
 }
 

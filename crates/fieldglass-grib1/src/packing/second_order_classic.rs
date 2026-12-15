@@ -284,6 +284,8 @@ pub(crate) fn decode_row_by_row(
     let mut so = BitReader::new(&bds[x_start..]);
     let mut x: Vec<i64> = Vec::with_capacity(expected_count);
     for ((&w, &ref_raw), len) in group_widths.iter().zip(&first_order).zip(row_lengths) {
+        // One group a row here (#1527).
+        fieldglass_core::cancel::check()?;
         // A zero-width group is a run of its first-order reference; otherwise
         // each point is the reference plus a residual at the group's width.
         expand_group_into(&mut so, w, len, ref_raw, &mut x)?;
@@ -476,6 +478,7 @@ pub(crate) fn decode_general(
     let mut so = BitReader::new(&bds[x_start..]);
     let mut x: Vec<i64> = Vec::with_capacity(p2);
     for (g, &start) in starts.iter().enumerate() {
+        fieldglass_core::cancel::check_every(g)?;
         let end = starts.get(g + 1).copied().unwrap_or(p2);
         let len = end - start;
         expand_group_into(&mut so, group_widths[g], len, first_order[g], &mut x)?;
