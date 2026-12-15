@@ -9,7 +9,6 @@ import * as assert from "assert";
 
 import {
   applyReprojectable,
-  colorbarLabels,
   composeRangeText,
   composeSubtitle,
   displayAspect,
@@ -176,11 +175,6 @@ suite("Render panel page logic, without Electron (#1809)", () => {
     assert.strictEqual(displayAspect(2, 366), "1 / 8");
     assert.strictEqual(displayAspect(366, 2), "8 / 1");
     assert.strictEqual(displayAspect(9, 1), "8 / 1");
-  });
-
-  test("a constant field's color bar has one label, a range three", () => {
-    assert.deepStrictEqual(colorbarLabels(4, 4, false), ["4.000"]);
-    assert.deepStrictEqual(colorbarLabels(0, 5, false), ["5.000", "2.500", "0.000"]);
   });
 
   test("the range line and the subtitle", () => {

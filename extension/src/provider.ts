@@ -4124,6 +4124,12 @@ export interface GridReadyMessage {
   /** The whole range result (#1155): which ends were given and how many
    *  cells fell outside the range. */
   range: ColorRange;
+  /** {@link RenderedGrid.maskedPixels}: how many pixels of the map show no
+   *  data, which the color bar's no-data swatch keys on (#1064). */
+  maskedPixels: number;
+  /** {@link RenderedGrid.nonPositivePixels}: of those, how many are at or
+   *  below zero under log10, which the swatch's label names (#1064). */
+  nonPositivePixels: number;
   /** Equirectangular extent actually rendered, echoed so the panel can
    *  pre-fill the manual-bounds inputs. `null` for source projection. */
   usedLatMin: number | null;
@@ -4835,6 +4841,8 @@ export function buildGridReadyMessage(
     usedMin: rendered.usedMin,
     usedMax: rendered.usedMax,
     range: rendered.range,
+    maskedPixels: rendered.maskedPixels,
+    nonPositivePixels: rendered.nonPositivePixels,
     usedLatMin: rendered.usedLatMin,
     usedLatMax: rendered.usedLatMax,
     usedLonMin: rendered.usedLonMin,

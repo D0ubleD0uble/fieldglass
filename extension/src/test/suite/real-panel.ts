@@ -280,6 +280,8 @@ export interface PageState {
   colorbarShown: boolean;
   /** The color bar's two labels, low end first. */
   colorbarLabels: [string, string];
+  /** The color bar as the page drew it (#1064), `null` while it is hidden. */
+  colorbar: ColorbarState | null;
   canvasVisibility: string;
   /** The image's border box on the page, and the page's own height
    *  (`innerHeight`), which a tall image is held inside (#1226). */
@@ -335,6 +337,9 @@ export interface PageState {
   /** The `[top, bottom]` rows of those labels in the PNG (#1842), `null`
    *  when nothing was exported. */
   exportedLabelBoxes: Array<[number, number]> | null;
+  /** The color bar the last Export PNG drew (#1064): what it says, and where
+   *  it is in the PNG; `null` when it drew none or nothing was exported. */
+  exportedColorbar: ExportedColorbar | null;
   /** The contour key the last Export PNG wrote in the color bar's place
    *  under Contours "only" (#1463), `""` when it wrote none. */
   exportedContourKey: string;
@@ -693,6 +698,50 @@ export interface RailsState {
   colorbarMax: Box | null;
   colorbarMin: Box | null;
   note: Box | null;
+}
+
+/** What a color bar says (#1064), `ColorbarRecord` as the page writes it. */
+export interface ColorbarRecordState {
+  ticks: Array<{ value: number; text: string; at: number; center?: true }>;
+  above: boolean;
+  below: boolean;
+  noData: boolean;
+  noDataLabel: string;
+  units: string;
+  name: string;
+}
+
+/** The color bar on screen (#1064). */
+export interface ColorbarState {
+  /** What the bar says, as the page drew it. */
+  record: ColorbarRecordState;
+  /** The bar's box on the page. */
+  box: Box;
+  /** The canvas's pixels as a PNG data URL, at its backing size, and that
+   *  size over its size on the page. */
+  pixels: string;
+  ratio: number;
+  /** The bar's own ramp and frame, from its layout, in page pixels from the
+   *  bar's top left. */
+  ramp: { top: number; bottom: number };
+  barWidth: number;
+  /** How many times the page has painted the bar (#1064). */
+  paints: number;
+  /** The words laid over the bar, in page order, each shown or not and its
+   *  box: what a screen reader reads (`hidden` words are not read). */
+  words: Array<{ id: string; text: string; read: boolean; seen: boolean; box: Box }>;
+  /** The bar's role and label. */
+  role: string | null;
+  label: string | null;
+}
+
+/** The color bar the last Export PNG drew (#1064). */
+export interface ExportedColorbar {
+  record: ColorbarRecordState;
+  /** Its column `[x, y, width, height]` in the PNG. */
+  box: [number, number, number, number];
+  bar: { x: number; y: number; w: number; h: number };
+  ramp: { top: number; bottom: number };
 }
 
 /** The page-side reader of every `<button>` (#1118), as script text: the
@@ -1133,6 +1182,31 @@ const DRIVER = `
         })(),
         colorbarShown: !!byId('colorbar') && byId('colorbar').getClientRects().length > 0,
         colorbarLabels: [byId('cb-min').textContent, byId('cb-max').textContent],
+        colorbar: (function () {
+          const bar = byId('colorbar');
+          const canvas = byId('cb-canvas');
+          if (!bar || !canvas || bar.getClientRects().length === 0 || !bar.dataset.drawn) return null;
+          const drawn = JSON.parse(bar.dataset.drawn);
+          const cssW = canvas.getBoundingClientRect().width;
+          return {
+            record: drawn,
+            box: boxOf(bar),
+            pixels: canvas.width > 0 ? canvas.toDataURL('image/png') : '',
+            ratio: cssW > 0 ? canvas.width / cssW : 1,
+            ramp: JSON.parse(bar.dataset.ramp || '{"top":0,"bottom":0}'),
+            barWidth: Number(bar.dataset.barWidth || 0),
+            paints: Number(bar.dataset.paints || 0),
+            words: Array.from(bar.querySelectorAll('span')).filter((w) => w.id !== 'cb-ticks').map((w) => ({
+              id: w.id || w.className,
+              text: w.textContent,
+              read: !w.closest('[hidden]') && getComputedStyle(w).display !== 'none',
+              seen: w.getClientRects().length > 0 && getComputedStyle(w).visibility !== 'hidden',
+              box: boxOf(w),
+            })),
+            role: bar.getAttribute('role'),
+            label: bar.getAttribute('aria-label'),
+          };
+        })(),
         overlayHidden: !!(overlays && overlays.hasAttribute('hidden')),
         vectorNote: vectors ? byId('vector-note').textContent : null,
         vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
@@ -1299,6 +1373,7 @@ const DRIVER = `
         exportedKey: document.body.dataset.exportedKey ? JSON.parse(document.body.dataset.exportedKey) : null,
         exportedColorbarLabels: document.body.dataset.exportedLabels ? JSON.parse(document.body.dataset.exportedLabels) : null,
         exportedLabelBoxes: document.body.dataset.exportedLabelBoxes ? JSON.parse(document.body.dataset.exportedLabelBoxes) : null,
+        exportedColorbar: document.body.dataset.exportedColorbar ? JSON.parse(document.body.dataset.exportedColorbar) : null,
         // What the PNG wrote in the color bar's place under Contours "only".
         exportedContourKey: document.body.dataset.exportedContourKey || '',
         exportedFooter: document.body.dataset.exportedFooter || '',
@@ -1640,6 +1715,13 @@ const DRIVER = `
         setTimeout(() => api.postMessage({ type: 'test:timer', tag: m.tag }), m.ms);
         return;
       }
+      // A window resize event with nothing resized, as a window that is
+      // moved or that the browser tells of twice sends one (#1064).
+      if (m && m.type === 'test:refit') {
+        window.dispatchEvent(new Event('resize'));
+        api.postMessage({ type: 'test:refit', tag: m.tag });
+        return;
+      }
       // A message posted to the provider as it is, as some page of this
       // panel's would post it: one already replaced, say (#1202).
       if (m && m.type === 'test:send') {
@@ -1927,6 +2009,8 @@ export interface RealPanel {
    *  shorter wait the page started before it, such as a wheel settling,
    *  however much a hidden page's timers are held back. */
   pageTimer(ms: number): Promise<void>;
+  /** Fire the page's window resize handler with nothing resized. */
+  refit(): Promise<void>;
   /** What the page draws in the current theme (#1056): see \`themeProbe\`. */
   theme(spec: ThemeSpec): Promise<ThemeState>;
   /** Move every enabled control off its value, as a user would. `values`
@@ -2249,6 +2333,11 @@ export async function openReal(
         `the page's timer ${mine}`,
         60_000,
       );
+    },
+    refit: async () => {
+      const mine = ++tag;
+      await ask({ type: "test:refit", tag: mine });
+      await waitUntil(() => received.find((m) => m.type === "test:refit" && m.tag === mine), `the page's refit ${mine}`);
     },
     perturb: async (skip, values) => {
       const mine = ++tag;
