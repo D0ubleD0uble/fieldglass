@@ -337,7 +337,7 @@ pub use session::ReadB;
 pub use render::Source;
 #[cfg(feature = "render")]
 pub use render::{
-    ColormapChoice, DomainMask, Orientation, PixelProbe, Projected, Projection, ProjectionPreset,
+    ColormapChoice, Orientation, PixelProbe, Projected, Projection, ProjectionPreset,
     RenderOptions, ResolvedOptions, TargetKind, VectorOptions, WarpMemo, WarpTarget,
 };
 pub use session::PlacedSlice;

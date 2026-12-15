@@ -927,80 +927,100 @@ fn an_overlay_of_a_source_not_on_the_given_geometry_keeps_nothing() {
     assert_eq!(memo.targets_built(), 0, "nothing kept for the wrong grid");
 }
 
+/// The pixels `mask` leaves out on the domain `everywhere`, the mask of the
+/// same warp of a field with a value in every cell.
+fn off_mask_on_domain(everywhere: &[u8], mask: &[u8]) -> usize {
+    everywhere
+        .iter()
+        .zip(mask)
+        .filter(|&(&d, &m)| d != 0 && m == 0)
+        .count()
+}
+
 #[test]
-fn the_domain_is_read_off_the_kept_plan_once() {
-    // The pixels a field with a value in every cell paints (#1064): what a
-    // host compares a draw's mask with to count the pixels with no data, the
-    // pixels off the grid or off a projection's disc left out.
+fn no_data_pixels_are_counted_against_a_kept_domain() {
+    // The pixels a draw shows no data on because the field has none there
+    // (#1064): left out of its mask, but on the grid's domain, which is what
+    // a field with a value in every cell paints. The pixels off the grid or
+    // off a projection's disc are not counted.
     let fields = rtofs_fields();
     let field = &fields[0];
     let geometry = Arc::new(field.georef.geometry.clone());
-    let memo = WarpMemo::new();
     let o = options("mollweide");
     let source = on(field, &geometry);
-    // Before any draw it is a projection of its own, kept, and no plan.
-    let early = memo
-        .domain(&geometry, &source, &o)
-        .expect("parses")
-        .expect("a warp has a domain");
-    assert_eq!(memo.plans_made(), 0);
-    let drawn = assert_projects_as_fresh(&memo, &geometry, field, &o);
-    let domain = memo
-        .domain(&geometry, &source, &o)
-        .expect("parses")
-        .expect("the kept plan serves");
     let full = vec![Some(0.0); field.mask.len()];
-    let everywhere = project(&field.source(), &full, &o).expect("a fresh warp");
-    assert_eq!(domain.len(), everywhere.mask.len());
-    let differ = (0..domain.len())
-        .filter(|&i| domain.contains(i) != (everywhere.mask[i] != 0))
-        .count();
-    assert_eq!(differ, 0, "the domain is the all-present field's mask");
-    assert_eq!(early, domain, "the same before the plan as off it");
-    assert!(!domain.contains(domain.len()), "past the end");
-    // A field with its first rows masked shows no data on the domain, where
-    // the whole field painted.
-    assert!(drawn.mask.contains(&1));
+    let everywhere = project(&field.source(), &full, &o)
+        .expect("a fresh warp")
+        .mask;
     let mut holed = cells(field);
     let ni = field.source().ni as usize;
     holed.iter_mut().take(ni * 20).for_each(|v| *v = None);
-    let with_hole = memo
-        .project(&geometry, &source, &holed, &o)
-        .expect("the memo projects");
-    let missing = with_hole
-        .mask
-        .iter()
-        .enumerate()
-        .filter(|&(i, &m)| m == 0 && domain.contains(i))
-        .count();
-    assert!(missing > 0, "the masked rows show no data");
-    // A repaint and another call make no plan and give the same domain.
-    assert_projects_as_fresh(&memo, &geometry, field, &color_changes("mollweide")[0]);
-    let again = memo
-        .domain(&geometry, &source, &o)
-        .expect("parses")
-        .expect("served");
-    assert_eq!(again, domain);
-    assert_eq!(memo.plans_made(), 1);
-    // The source view has none: every pixel is a cell.
+    let with_hole = project(&field.source(), &holed, &o)
+        .expect("a fresh warp")
+        .mask;
+    // Three masks to count against: nothing painted, the whole field, and the
+    // field with its first rows masked.
+    let none = vec![0u8; everywhere.len()];
+    let expected = [
+        off_mask_on_domain(&everywhere, &none),
+        0,
+        off_mask_on_domain(&everywhere, &with_hole),
+    ];
     assert!(
-        memo.domain(&geometry, &source, &options("source"))
-            .expect("parses")
-            .is_none()
+        expected[0] > 0 && expected[0] < everywhere.len(),
+        "the disc's edge is off the domain"
+    );
+    assert!(expected[2] > 0, "the masked rows show no data");
+    let counts = |memo: &WarpMemo| {
+        [&none, &everywhere, &with_hole].map(|mask| {
+            memo.no_data_pixels(&geometry, &source, &o, mask)
+                .expect("parses")
+                .expect("a warp counts")
+        })
+    };
+
+    let memo = WarpMemo::new();
+    // Before any draw it is counted against a projection of its own, and
+    // makes no plan.
+    assert_eq!(counts(&memo), expected, "before a plan");
+    assert_eq!(memo.plans_made(), 0);
+    assert_projects_as_fresh(&memo, &geometry, field, &o);
+    assert_eq!(counts(&memo), expected, "off the kept plan");
+    // A repaint makes no plan and counts the same.
+    assert_projects_as_fresh(&memo, &geometry, field, &color_changes("mollweide")[0]);
+    assert_eq!(counts(&memo), expected, "after a repaint");
+    assert_eq!(memo.plans_made(), 1);
+    // A pixel past the raster's end is not counted.
+    let longer = [none.as_slice(), &[0, 0, 0]].concat();
+    assert_eq!(
+        memo.no_data_pixels(&geometry, &source, &o, &longer)
+            .expect("parses"),
+        Some(expected[0])
+    );
+    // The source view and a source on another grid have none.
+    assert_eq!(
+        memo.no_data_pixels(&geometry, &source, &options("source"), &none)
+            .expect("parses"),
+        None
+    );
+    let other = Arc::new(fields[0].georef.geometry.clone());
+    let elsewhere = field.source();
+    let unplaced = fieldglass_core::GridGeometry::Unsupported {
+        label: "test".to_string(),
+        declared: None,
+    };
+    let mut off = elsewhere.clone();
+    off.geometry = Ok(&unplaced);
+    assert_eq!(
+        memo.no_data_pixels(&other, &off, &o, &none)
+            .expect("parses"),
+        None
     );
 
-    // A warp over the plan budget keeps no plan, but keeps its domain: the
-    // second call is the first one's, with no projection between.
+    // Over the plan budget no plan is kept, but the domain is, which
+    // `render_memo_counts` in the crate's unit tests holds to one projection.
     let tight = WarpMemo::with_max_plan_bytes(0);
-    let first = tight
-        .domain(&geometry, &source, &o)
-        .expect("parses")
-        .expect("a warp has a domain");
-    assert_eq!(first, domain);
-    let second = tight
-        .domain(&geometry, &source, &o)
-        .expect("parses")
-        .expect("kept");
-    assert_eq!(second, first);
+    assert_eq!(counts(&tight), expected, "over the budget");
+    assert_eq!(counts(&tight), expected, "over the budget, again");
     assert_eq!(tight.plans_made(), 0, "no plan over the budget");
 }

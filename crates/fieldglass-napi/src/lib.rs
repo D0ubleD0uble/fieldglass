@@ -4011,15 +4011,11 @@ fn render_over(
             masked_pixels += mask.iter().filter(|&&m| m == 0).count();
         } else {
             let kept = match warps {
-                Some((memo, geometry)) => memo.domain(geometry, source, &engine)?,
+                Some((memo, geometry)) => memo.no_data_pixels(geometry, source, &engine, &mask)?,
                 None => None,
             };
             masked_pixels += match kept {
-                Some(domain) => mask
-                    .iter()
-                    .enumerate()
-                    .filter(|&(i, &m)| m == 0 && domain.contains(i))
-                    .count(),
+                Some(count) => count,
                 None => {
                     let full = vec![Some(0.0); raw.len()];
                     fieldglass::render::project(source, &full, &engine)?
@@ -5938,6 +5934,65 @@ mod netcdf_slice_tests {
             r.masked_pixels, 0.0,
             "every cell present: the disc's edge counts none"
         );
+    }
+
+    /// Under log10 a cell whose value is not a number shows no data, and is
+    /// not one of the values at or below zero the swatch names apart: only
+    /// the zero is (#1064).
+    #[test]
+    fn under_log10_a_nan_is_no_data_and_not_at_or_below_zero() {
+        let geometry = std::sync::Arc::new(test_geometry(serde_json::json!({
+            "kind": "latlon",
+            "ni": 4,
+            "nj": 2,
+            "lat_first": 45.0,
+            "lon_first": 0.0,
+            "lat_last": -45.0,
+            "lon_last": 270.0,
+        })));
+        let source = fieldglass::Source {
+            geometry: Ok(geometry.as_ref()),
+            ni: 4,
+            nj: 2,
+            scan: Scan::north_down(),
+            family: "latlon",
+            points_per_row: None,
+        };
+        let raw = [
+            Some(f64::NAN),
+            Some(0.0),
+            Some(5.0),
+            Some(10.0),
+            Some(2.0),
+            Some(3.0),
+            Some(4.0),
+            Some(6.0),
+        ];
+        let memo = fieldglass::WarpMemo::new();
+        for projection in ["source", "equirectangular"] {
+            let options = RenderOptions {
+                scale_mode: Some("log10".to_string()),
+                range_min: Some(1.0),
+                ..opts(projection)
+            };
+            for warps in [None, Some((&memo, &geometry))] {
+                let r = render_over(warps, &source, &raw, &options, Some((0.0, 10.0)))
+                    .expect("renders");
+                let what = format!("{projection}, memo {}", warps.is_some());
+                let share = |n: f64| n / f64::from(r.width * r.height);
+                // A cell's share of the raster: one of eight.
+                assert!(
+                    (share(r.non_positive_pixels) - 0.125).abs() < 0.02,
+                    "{what}: the zero alone is at or below zero, {}",
+                    r.non_positive_pixels
+                );
+                assert!(
+                    (share(r.masked_pixels) - 0.25).abs() < 0.02,
+                    "{what}: the NaN and the zero show no data, {}",
+                    r.masked_pixels
+                );
+            }
+        }
     }
 
     /// A slice refusal names the variable in double quotes, as the shared
