@@ -3030,7 +3030,9 @@ export class FieldglassEditorProvider
         return { ...none, result: lineNotDated(result) };
       } catch (err) {
         unlessSuperseded(err);
-        return none;
+        // A cancel is not a cell with no line: the page says nothing of it
+        // (#1060, #2131).
+        return { ...none, ...canceledMark(err) };
       }
     };
 

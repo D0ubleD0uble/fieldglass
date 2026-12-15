@@ -2972,6 +2972,12 @@ let lastContour: ContourReadyReply|null = null;
 // drawn again; the contour key says so rather than describe lines
 // that are not there (#1484).
 let contourFailed = false;
+// A cancel cleared the isolines on screen (#2131): none are drawn and
+// none are on their way, so the contour key under Contours "only" says
+// nothing, in a box kept at its width so the map does not move (#1255).
+// Cleared when isolines are asked for again: only the answer to the latest
+// request sets it, so none lands before another is asked for.
+let contoursCanceledAway = false;
 // The projected arrows of a u/v pair (#241), and the request that is in
 // flight, so a stale answer cannot overwrite a newer one.
 let lastVectors: VectorArrows | null = null;
@@ -3026,6 +3032,12 @@ let keptSaved = false;
 // + interval + field). A palette-only repaint leaves it unchanged, so we
 // skip re-running marching squares + projection (#336). null = no runs.
 let lastContourKey: string | null = null;
+// The contour key the latest isolines were asked under, and the one the
+// isolines on screen were drawn under. Unlike lastContourKey, neither is
+// cleared by a cancel, which keeps the isolines on screen only when they
+// are the ones asked for (#2131).
+let contourAskedKey: string | null = null;
+let contourHeldKey: string | null = null;
 // The geometry-affecting options behind the current overlay. A render
 // that changes only range/resampling leaves this unchanged, so we skip
 // a redundant reprojection round-trip.
@@ -3402,6 +3414,7 @@ function requestVectors() {
   // panel's two variables are held at the slice of the image on screen,
   // which the arrows are drawn over, as the contours are (#1145).
   vectorsAskedFor = vectorSliceKey();
+  vectorsAskedPair = vectorPairKey();
   vscode.postMessage(Object.assign({
     type: 'vectorRequest',
     seq: channels.vector.ask(),
@@ -3417,6 +3430,18 @@ function requestVectors() {
 let vectorsAskedFor: string | null = null;
 function vectorSliceKey(): string {
   return JSON.stringify(drawnSpec() || null);
+}
+
+// The slice and the pair the latest arrows were asked for, and the ones the
+// arrows on screen are of. A canceled answer keeps the arrows on screen
+// only when they are of what was asked (#1060); arrows of another step or
+// another pair would sit over a map they are not of (#2131).
+let vectorsAskedPair: string | null = null;
+let vectorsHeldPair: string | null = null;
+function vectorPairKey(): string {
+  const u = (document.getElementById('vector-field-u') || {} as { value?: string }).value;
+  const v = (document.getElementById('vector-field-v') || {} as { value?: string }).value;
+  return JSON.stringify([drawnSpec() || null, u, v]);
 }
 
 // The units the arrows' speeds are in: their u's (#1048), which on a
@@ -3449,29 +3474,40 @@ function setVectorSearchNote(capped: boolean) {
 function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?: true }) {
   // An answer to a request that has since been superseded is dropped.
   if (!channels.vector.accept(msg)) return;
-  // Canceled (#1060): not a refusal; the arrows on screen stay, and
-  // the next render asks again (the arrows are asked with the
-  // overlay, when its key moves).
-  if (msg.canceled) {
+  // Canceled (#1060): not a refusal, and the next render asks again
+  // (the arrows are asked with the overlay, when its key moves). The
+  // arrows on screen stay when they are of the slice and pair asked
+  // for. Arrows of another step or pair go, with what the row says of
+  // them, as a refused pair's do but without a refusal (#2131).
+  const canceled = msg.canceled === true;
+  if (canceled) {
     lastOverlayKey = null;
-    return;
+    if (lastVectors && vectorsHeldPair === vectorsAskedPair) return;
   }
-  lastVectors = msg.error ? null : msg as VectorArrows;
+  lastVectors = msg.error || canceled ? null : msg as VectorArrows;
+  vectorsHeldPair = lastVectors ? vectorsAskedPair : null;
   // The frame the arrows were drawn in is the pair's own (#1048).
   if (lastVectors && typeof lastVectors.componentFrame === 'string') {
     UV_GRID_RELATIVE = lastVectors.componentFrame === 'grid_relative';
     setVectorFrameNote();
-  } else if (msg.error) {
+  } else if (msg.error && !canceled) {
     // A refused pair has no arrows to have rotated, so the note for the
     // pair before it goes with them.
     UV_GRID_RELATIVE = false;
     setVectorFrameNote();
+  } else if (canceled) {
+    // A cancel says nothing of the pair's frame, which the page may have
+    // just read for a new message (takePickedMessage), so the frame is
+    // kept. But no arrows are drawn now to have been rotated (#2131).
+    const note = document.getElementById('vector-note');
+    if (note) note.textContent = '';
   }
   // An answer for the arrows on screen starts the room. A refusal
   // leaves it as it was: the row still has the wording it had.
-  if (!msg.error && vectorsEnabled()) vectorRowArmed = true;
+  if (lastVectors && vectorsEnabled()) vectorRowArmed = true;
   // Its own line: a success clears a refusal, and contours can't touch it.
-  setVectorStatus(msg.error ? 'Vectors: ' + msg.error : '');
+  // A cancel is not a refusal.
+  setVectorStatus(msg.error && !canceled ? 'Vectors: ' + msg.error : '');
   // What a full-length arrow stands for, in the field's own units: the
   // reference a reader needs to take a speed off the picture. The key
   // on the map draws it (drawVectorKey); the row says it in words.
@@ -3515,6 +3551,11 @@ function requestContours() {
   // contours off (below) and issuing a fresh request — a failure gets
   // re-reported by handleContourError when the response comes back.
   setContourStatus('');
+  // Isolines asked for again: the key a cancel emptied says them again.
+  if (contoursCanceledAway) {
+    contoursCanceledAway = false;
+    syncColorKey();
+  }
   if (!lastPayload || !contoursEnabled() || rangeRefused) {
     // As for the overlay: a reply in flight is for the field replaced.
     channels.contour.cancel();
@@ -3528,6 +3569,7 @@ function requestContours() {
   // Record the state these runs correspond to, so handleGridReady can
   // skip the re-fetch when a later render doesn't move any of it (#336).
   lastContourKey = contourKey();
+  contourAskedKey = lastContourKey;
   const iv = Number((document.getElementById('contour-interval') || {}).value);
   vscode.postMessage(Object.assign({
     type: 'contourRequest',
@@ -3544,6 +3586,7 @@ function requestContours() {
 function handleContourReady(msg: ContourReadyReply) {
   if (!channels.contour.accept(msg)) return; // stale: a newer request superseded it
   lastContour = msg;
+  contourHeldKey = contourAskedKey;
   contourFailed = false;
   drawOverlay();
   syncColorKey();
@@ -3555,10 +3598,18 @@ function handleContourReady(msg: ContourReadyReply) {
 function handleContourError(msg: ContourErrorReply) {
   if (!channels.contour.accept(msg)) return;
   // Canceled (#1060): not a failure, so the key does not say none
-  // were drawn; the isolines on screen stay, and the next render asks
-  // again, whatever it moved.
+  // were drawn, and the next render asks again, whatever it moved. The
+  // isolines on screen stay when they are the ones asked for. Those of
+  // another step, field, range or interval go: the map and the contour
+  // key now say another (#2131).
   if (msg.canceled) {
     lastContourKey = null;
+    if (lastContour && contourHeldKey !== contourAskedKey) {
+      lastContour = null;
+      contoursCanceledAway = true;
+      drawOverlay();
+      syncColorKey();
+    }
     return;
   }
   lastContour = null;
@@ -3598,6 +3649,10 @@ function typedContourInterval() {
 function contourKeyText() {
   if (!lastPayload || lastPayload.usedMin == null || lastPayload.usedMax == null) return '';
   if (rangeRefused || contourFailed) return 'No contours drawn';
+  // None on screen, and none on their way: a cancel cleared them (#2131).
+  // The key describes no lines that are not drawn. Lines still to come
+  // keep the key they will be drawn at, so it does not come and go.
+  if (contoursCanceledAway) return '';
   return composeContourKey(typedContourInterval(), lastPayload.usedMin, lastPayload.usedMax, UNITS, WHOLE);
 }
 
@@ -3618,7 +3673,11 @@ function syncColorKey() {
   const hasRange = !!lastPayload && lastPayload.usedMin != null && lastPayload.usedMax != null;
   const key = document.getElementById('contour-key');
   const text = contoursOnlyOn() ? contourKeyText() : '';
-  if (key) {
+  // Emptied by a cancel, the key keeps its box and its words, unseen: the
+  // map beside it keeps its width (#1255, #2131).
+  const held = !!key && !key.hidden && contoursOnlyOn() && contoursCanceledAway;
+  if (key) key.style.visibility = held ? 'hidden' : '';
+  if (key && !held) {
     key.hidden = !text;
     // One block per part, so the key breaks between them first
     // (#1510). In the range part a value is bound to its neighbor with
@@ -3644,7 +3703,9 @@ function syncColorKey() {
     });
   }
   const colorbar = document.getElementById('colorbar');
-  if (colorbar) colorbar.hidden = !hasRange || !!text;
+  // Under "only" the raster is hidden, so its bar is too, with or without
+  // a key (none while no contours are drawn; #2131).
+  if (colorbar) colorbar.hidden = !hasRange || contoursOnlyOn();
   fitColorbar();
 }
 
@@ -4207,12 +4268,20 @@ function lineReplacesZonal() {
   putLineAway();
 }
 
+// The cell, axis and field the latest line was asked for, and the ones the
+// line on screen is of. A canceled answer keeps the line only when they are
+// the same; a line through another cell, or along another axis, would sit
+// under a readout it is not of (#2131).
+let lineAskedFor: string | null = null;
+let lineHeldFor: string | null = null;
+
 function requestLine() {
   const sel = document.getElementById('line-axis');
   if (!lineCell || !sel || sel.value === '') return;
   // On a Compare map, the line through the map drawn (#1208).
   const rider = drawnCompareRequest();
   lineOf = compareOpLabel(rider);
+  lineAskedFor = JSON.stringify([drawnSpec(), lineCell.gridI, lineCell.gridJ, sel.value, rider]);
   vscode.postMessage(Object.assign({
     type: 'lineRequest',
     seq: channels.line.ask(),
@@ -4266,6 +4335,17 @@ function setAxisPickerHidden(hidden: boolean) {
 function handleLineResult(msg: LineResultReply) {
   if (!channels.line.accept(msg)) return;
   if (!lineCell) return;
+  // Canceled (#1060): not a cell with no line. The line on screen stays
+  // when it is the one asked for; one through another cell or along
+  // another axis goes, and the readout's cell stays for the next ask.
+  if (msg.canceled) {
+    if (lastLine && lineHeldFor !== lineAskedFor) {
+      lastLine = null;
+      const panel = document.getElementById('line-panel');
+      if (panel) panel.hidden = true;
+    }
+    return;
+  }
   const alongDim = Number(document.getElementById('line-axis')!.value);
   const spec = drawnSpec();
   // Where the cell sits along the axis plotted: the index held on a
@@ -4277,7 +4357,10 @@ function handleLineResult(msg: LineResultReply) {
     else if (alongDim === spec.xDim) here = lineCell.gridI;
     else here = spec.sliceIndices[alongDim];
   }
+  // The plot is a cell's line now, not a zonal average of any field.
+  zonalHeldFor = null;
   drawLine(msg.result, here, 'No line through this cell.', lineOf);
+  lineHeldFor = lineAskedFor;
 }
 
 // --- Zonal average (#240) --------------------------------------------
@@ -4292,12 +4375,23 @@ function zonalOn() {
   return fieldSupports.zonalMean === true && !!(toggle && toggle.checked);
 }
 
+// The field the latest zonal average was asked of, and the one the plot
+// on screen is of. A canceled answer keeps the plot only when they are
+// the same field; another step's average would sit beside a map it is
+// not of (#2131).
+let zonalAskedFor: string | null = null;
+let zonalHeldFor: string | null = null;
+function zonalKey(): string {
+  return JSON.stringify([drawnSliceFields(), SLICE || !lastPayload ? null : lastPayload.messageIndex, drawnCompareRequest()]);
+}
+
 function requestZonal() {
   if (awaitingPick) return;
   // Of the field on screen (#1145), a Compare map's combined field
   // included (#1208).
   const rider = drawnCompareRequest();
   lineOf = compareOpLabel(rider);
+  zonalAskedFor = zonalKey();
   vscode.postMessage(Object.assign({ type: 'zonalRequest', seq: channels.line.ask() }, drawnSliceFields(), rider));
 }
 
@@ -4334,13 +4428,18 @@ function zonalReplacesLine() {
 function handleZonalResult(msg: ZonalResultReply) {
   if (!channels.line.accept(msg)) return;
   if (!zonalOn()) return;
-  // Canceled (#1060): the plot on screen stays.
-  if (msg.canceled) return;
+  // Canceled (#1060): the plot on screen stays, when it is of the field
+  // asked for. One of another field goes (#2131).
+  if (msg.canceled) {
+    if (lastLine && zonalHeldFor !== zonalAskedFor) putLineAway();
+    return;
+  }
   setAxisPickerHidden(true);
   // A refusal says why — a rotated or projected grid has no latitude
   // circles to average along — rather than leaving an empty plot.
   const reason = msg.error ? 'No zonal average: ' + msg.error : 'No zonal average for this field.';
   drawLine(msg.result, null, reason, lineOf);
+  zonalHeldFor = zonalAskedFor;
 }
 
 // Draw one line into the panel: a cell's profile or a field's zonal mean.
@@ -4671,7 +4770,14 @@ function drawOverlay(_event?: unknown, into?: { ctx: CanvasRenderingContext2D; w
   }
   if (lastOverlay && lastOverlay.layers && overlaysOffered()) {
     const styles = overlayStrokeStyles();
+    // Only the layers ticked now. A layer unticked while the others are
+    // asked for again stays in lastOverlay until they land, and for good
+    // when that request is canceled (#2131); it is not drawn meanwhile,
+    // as the arrows and contours are not once unticked.
+    const on = overlayState();
     for (const layer of lastOverlay.layers) {
+      const known = OVERLAY_LAYERS.find((l) => l.id === layer.name);
+      if (known && !on[known.flag]) continue;
       // The provider labels each run with the layer id the styles key
       // on; an unknown label falls back to the coastline's style rather
       // than going unstroked.
@@ -4973,7 +5079,7 @@ function exportPng() {
   const keyLines = keyText ? keyText.split(' · ') : [];
   let keyW = 0;
   try {
-    if (hasRange && !keyText) cbLabels = colorbarLabels(lastPayload.usedMin!, lastPayload.usedMax!, isLog10Active(), WHOLE);
+    if (hasRange && !contoursOnlyOn()) cbLabels = colorbarLabels(lastPayload.usedMin!, lastPayload.usedMax!, isLog10Active(), WHOLE);
     if (measure) {
       measure.font = '11px sans-serif';
       cbLabels.forEach((t) => { labelW = Math.max(labelW, Math.ceil(measure.measureText(t).width) + 7); });
@@ -6222,7 +6328,14 @@ function attachControls() {
   initLayerColors();
   for (const layer of OVERLAY_LAYERS) {
     const toggle = document.getElementById('overlay-' + layer.flag);
-    if (toggle) toggle.addEventListener('change', requestOverlay);
+    if (toggle) {
+      toggle.addEventListener('change', () => {
+        // A layer unticked leaves the screen at once, whatever the reply
+        // for the others (drawOverlay draws only those ticked; #2131).
+        drawOverlay();
+        requestOverlay();
+      });
+    }
     // Restyling is a *repaint*, not a reprojection: the pixel geometry
     // is unchanged, so redraw the cached runs instead of asking Rust to
     // project them again.
