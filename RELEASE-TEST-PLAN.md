@@ -1944,6 +1944,10 @@ for an upgrade to be checked by hand.
   runners compare them, both runners check that each name is a method on
   their `Handle`, and `one-handle.test.ts` checks it through the built addon.
 
+- **#1077, library examples and docs.rs badges.** Library only: nothing in the
+  extension changes. `crates/fieldglass/tests/examples.rs` runs each example
+  over its committed fixture, and a nightly `cargo doc` with `--cfg docsrs`
+  shows the "Available on crate feature" badges.
 - **#1071, `findMessages` and `variable`.** They are API only: the extension
   calls neither, and nothing in its UI changes. `tests/find_by_name.rs` checks
   them on committed fixtures against what `grib_ls -w` keeps, and the

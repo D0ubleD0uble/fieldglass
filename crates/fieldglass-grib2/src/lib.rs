@@ -44,7 +44,7 @@
 //! `fieldglass-core`, so this crate can be the only Fieldglass dependency in
 //! your manifest. So are the synthesis grid [`GlobalGrid`] and the shared WMO
 //! sub-center lookups ([`lookup_centre`], [`lookup_sub_centre`]).
-
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
 mod bms;
 mod code_table;

@@ -154,6 +154,7 @@
 //!   on disk. Turn it off for a target with no file system, such as a browser.
 //!   There `std::fs` compiles but every call fails, and without the gate format
 //!   detection would quietly fall back to guessing from the file extension.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // The shape model of a chunked array: which chunk holds a value, and what the
 // object holding it is called (ADR-0010 decision 1). Ungated and dependency

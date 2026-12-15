@@ -187,6 +187,7 @@
 //! mapping is the crate's own (#1976), recorded here because nothing in TIFF
 //! fixes it. The error's text says what is wrong and leaves where to the
 //! location, which its `Display` appends.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod arrays;
 mod codec;
