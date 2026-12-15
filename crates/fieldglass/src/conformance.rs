@@ -1750,8 +1750,10 @@ pub fn cases() -> Vec<Case> {
             fixture: latlon.clone(),
             op,
             args: Args {
-                colormap: Some("viridis".to_string()),
-                reversed: Some(false),
+                // `contours` takes the range half of the options only, and
+                // refuses a `colormap` or `reversed` as an unknown key.
+                colormap: (op != Op::Contours).then(|| "viridis".to_string()),
+                reversed: (op != Op::Contours).then_some(false),
                 scale: Some(crate::ScaleMode::Linear),
                 range_min: Some(400.0),
                 range_max: Some(200.0),

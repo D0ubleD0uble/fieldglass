@@ -1751,6 +1751,11 @@ select's list, the check marks, the slider, and the icons.
   or in the extension changes. A `const _` check beside each constant, and in
   the `option_vocabulary!` macro, bounds `T::ALL` to the exact type
   `&'static [E]`, so it fails to compile if one goes back to an array.
+- **#1193, `rangeRefusal` in the conformance suite's errors.** The suite and
+  its runners only: nothing in the extension changes. The three
+  `error/invalid_option_range/*` cases replay an inverted color range through
+  the Rust runner, the napi addon (`render`) and the browser package, and the
+  new `range-hosts` CI job runs `range_hosts.mjs` on the built addon and bundle.
 - **#2059, `fieldglass-netcdf` groups, storage and fetch plans.** Rust API
   only: no host calls them, and nothing on the wire or in the extension
   changes. `crates/fieldglass-netcdf/tests/groups_storage_plans.rs` checks
