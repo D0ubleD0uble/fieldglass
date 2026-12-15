@@ -172,6 +172,13 @@ pub(crate) fn decode_spectral(
     let spherical = header.spherical_extended.ok_or_else(|| {
         FieldglassError::Parse("spectral BDS is missing its follow-on header".to_string())
     })?;
+    // Before the sizes, which a wide field would fail first (#2155).
+    if header.bits_per_value > 32 {
+        return Err(FieldglassError::packed_width(
+            "spectral BDS bits_per_value",
+            header.bits_per_value.into(),
+        ));
+    }
 
     let coefficients = match spherical {
         SphericalExtendedHeader::Simple { real_part } => {

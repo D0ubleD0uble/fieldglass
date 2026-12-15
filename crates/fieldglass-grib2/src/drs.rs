@@ -1421,11 +1421,22 @@ fn parse_template_5_50001(
             )));
         }
         width_of_spd = payload[fixed_len];
-        if width_of_spd == 0 || width_of_spd > 32 {
+        // Zero leaves the spatial-differencing values no bits, which is
+        // damage; wider than 32 is a width this build does not read (#2155).
+        if width_of_spd == 0 {
             return Err(FieldglassError::Parse(format!(
-                "DRS template 5.{} widthOfSPD={width_of_spd} out of the supported 1..=32 range",
+                "DRS template 5.{} declares orderOfSPD={order_of_spd} with widthOfSPD=0",
                 if has_flags { 50002 } else { 50001 },
             )));
+        }
+        if width_of_spd > 32 {
+            return Err(FieldglassError::packed_width(
+                &format!(
+                    "DRS template 5.{} widthOfSPD",
+                    if has_flags { 50002 } else { 50001 }
+                ),
+                width_of_spd.into(),
+            ));
         }
         let spd_count = order_of_spd as usize + 1;
         let spd_bytes = bits_to_bytes(spd_count, width_of_spd as usize).ok_or_else(|| {

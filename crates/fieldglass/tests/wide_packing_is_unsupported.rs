@@ -1,0 +1,255 @@
+//! A GRIB message packed 33 to 64 bits wide is valid and not read here, so
+//! its decode is `unsupported`; wider than 64 bits it is `decode` (#2155).
+//!
+//! Neither GRIB edition limits a packed width to 32 bits, and eccodes refuses
+//! one only above 64, the size of its `long`. Each case patches one width of a
+//! committed fixture in memory and decodes it through `Session`, once for each
+//! packing that reads the width. CCSDS (template 5.42) is the exception: CCSDS
+//! 121.0-B allows at most 32 bits a sample, so a wider one is damage.
+//!
+//! Paths are relative for the `wasm32-wasip1` run's sandbox, which preopens the
+//! package directory and its parent.
+
+#![cfg(all(feature = "grib1", feature = "grib2"))]
+
+use std::error::Error as _;
+
+use fieldglass::{DecodeOptions, Error, FieldglassError, Session};
+
+const GRIB1: &str = "../fieldglass-grib1/tests/fixtures";
+const GRIB2: &str = "../fieldglass-grib2/tests/fixtures";
+
+/// The byte offset of each section of the first GRIB2 message, by number.
+fn grib2_section(bytes: &[u8], number: u8) -> usize {
+    let mut at = 16;
+    while bytes[at..at + 4] != *b"7777" {
+        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        if bytes[at + 4] == number {
+            return at;
+        }
+        at += len;
+    }
+    panic!("no section {number}");
+}
+
+/// The byte offset of a GRIB1 message's binary data section.
+fn grib1_bds(bytes: &[u8]) -> usize {
+    let len = |at: usize| u32::from_be_bytes([0, bytes[at], bytes[at + 1], bytes[at + 2]]) as usize;
+    let pds = 8;
+    let mut at = pds + len(pds);
+    // PDS octet 8, bit 1: a GDS follows; bit 2: a bitmap section.
+    let flags = bytes[pds + 7];
+    if flags & 0x80 != 0 {
+        at += len(at);
+    }
+    if flags & 0x40 != 0 {
+        at += len(at);
+    }
+    at
+}
+
+/// The error a decode of message 0 of `bytes` gives.
+fn decode_error(bytes: Vec<u8>) -> Error {
+    Session::open(bytes)
+        .expect("opens")
+        .decode(0, &DecodeOptions::default())
+        .expect_err("the patched width is refused")
+}
+
+/// `err` has `code`, and the reader's error behind it is the kind that code
+/// stands for.
+fn assert_code(err: &Error, code: &str, what: &str) {
+    assert_eq!(err.code(), code, "{what}: {err:?}");
+    let source = err
+        .source()
+        .and_then(|s| s.downcast_ref::<FieldglassError>())
+        .map(FieldglassError::kind);
+    let kind_matches = match code {
+        "decode" => matches!(source, Some(FieldglassError::Parse(_))),
+        "unsupported" => matches!(source, Some(FieldglassError::UnsupportedSection(_))),
+        _ => false,
+    };
+    assert!(kind_matches, "{what}: {source:?}");
+}
+
+/// The widths every case tries, with the code each one gives.
+const WIDTHS: [(u8, &str); 3] = [(33, "unsupported"), (64, "unsupported"), (65, "decode")];
+
+/// `fixture` with the octet at `at(bytes)` set to each of [`WIDTHS`]: the
+/// decode refuses it with that width's code.
+fn assert_widths(fixture: &str, at: impl Fn(&[u8]) -> usize, what: &str) {
+    let bytes = std::fs::read(fixture).unwrap_or_else(|e| panic!("{fixture}: {e}"));
+    let at = at(&bytes);
+    Session::open(bytes.clone())
+        .expect("opens")
+        .decode(0, &DecodeOptions::default())
+        .unwrap_or_else(|e| panic!("{what}: the unpatched fixture decodes: {e}"));
+    for (bits, code) in WIDTHS {
+        let mut patched = bytes.clone();
+        patched[at] = bits;
+        assert_code(
+            &decode_error(patched),
+            code,
+            &format!("{what}, {bits} bits"),
+        );
+    }
+}
+
+/// GRIB2 §5 octet 20, bits per value, in every template that has one there
+/// and decodes to a grid or to spectral coefficients.
+#[test]
+fn a_grib2_bits_per_value_from_33_to_64_is_unsupported() {
+    for (file, what) in [
+        ("regular_latlon_surface.grib2", "5.0 simple"),
+        ("complex_regular_latlon.grib2", "5.2 complex"),
+        (
+            "complex_spd2_regular_latlon.grib2",
+            "5.3 complex with differencing",
+        ),
+        ("jpeg2000_regular_latlon.grib2", "5.40 JPEG 2000"),
+        ("png_eta_lambert.grib2", "5.41 PNG"),
+        ("spectral_simple_t63.grib2", "5.50 spectral simple"),
+        ("spectral_complex_t63.grib2", "5.51 spectral complex"),
+        ("log_regular_latlon.grib2", "5.61 logarithmic"),
+    ] {
+        assert_widths(
+            &format!("{GRIB2}/{file}"),
+            |b| grib2_section(b, 5) + 19,
+            what,
+        );
+    }
+}
+
+/// CCSDS 121.0-B allows at most 32 bits a sample, so a 5.42 message wider
+/// than that is damage at every width.
+#[test]
+fn a_ccsds_bits_per_value_over_32_is_decode() {
+    let bytes = std::fs::read(format!("{GRIB2}/ccsds_regular_latlon.grib2")).unwrap();
+    let at = grib2_section(&bytes, 5) + 19;
+    for bits in [33, 64, 65] {
+        let mut patched = bytes.clone();
+        patched[at] = bits;
+        assert_code(&decode_error(patched), "decode", &format!("{bits} bits"));
+    }
+}
+
+/// Run-length packing (5.200) states its width in §5 octet 12.
+#[test]
+fn a_run_length_width_from_33_to_64_is_unsupported() {
+    assert_widths(
+        &format!("{GRIB2}/runlength_regular_latlon.grib2"),
+        |b| grib2_section(b, 5) + 11,
+        "5.200 run-length",
+    );
+}
+
+/// Second-order packing (5.50002) reads its first-order values at
+/// `widthOfFirstOrderValues`, §5 octet 21, and states `widthOfWidths` and
+/// `widthOfLengths` at octets 30 and 31.
+#[test]
+fn a_second_order_field_width_from_33_to_64_is_unsupported() {
+    let fixture = format!("{GRIB2}/second_order_regular_latlon.grib2");
+    for (octet, what) in [
+        (21, "widthOfFirstOrderValues"),
+        (30, "widthOfWidths"),
+        (31, "widthOfLengths"),
+    ] {
+        assert_widths(&fixture, |b| grib2_section(b, 5) + octet - 1, what);
+    }
+}
+
+/// 5.50002's `widthOfSPD`, §5 octet 34 after the flags and the order of
+/// differencing, is read with the template, when the file is opened, so the
+/// open is what refuses it.
+#[test]
+fn a_second_order_differencing_width_from_33_to_64_is_unsupported() {
+    let bytes = std::fs::read(format!("{GRIB2}/second_order_regular_latlon.grib2")).unwrap();
+    let at = grib2_section(&bytes, 5) + 33;
+    assert_eq!(bytes[at], 15, "the fixture's widthOfSPD");
+    for (bits, code) in [(0, "decode")].into_iter().chain(WIDTHS) {
+        let mut patched = bytes.clone();
+        patched[at] = bits;
+        let err = Session::open(patched).expect_err("the template is refused");
+        assert_code(&err, code, &format!("widthOfSPD {bits}"));
+    }
+}
+
+/// Complex packing (5.2) packs its stored group widths at §5 octet 37's
+/// width, and adds octet 36, the reference for group widths, to each, so a
+/// reference over 32 makes every group at least that wide. The first group
+/// of this fixture is the one refused, at the reference plus its stored
+/// width.
+#[test]
+fn a_complex_group_width_from_33_to_64_is_unsupported() {
+    let fixture = format!("{GRIB2}/complex_regular_latlon.grib2");
+    assert_widths(
+        &fixture,
+        |b| grib2_section(b, 5) + 36,
+        "bits of the group widths",
+    );
+    let bytes = std::fs::read(&fixture).unwrap();
+    let at = grib2_section(&bytes, 5) + 35;
+    for (reference, code) in [(33, "unsupported"), (65, "decode")] {
+        let mut patched = bytes.clone();
+        patched[at] = reference;
+        let err = decode_error(patched);
+        assert_code(&err, code, &format!("group width reference {reference}"));
+        assert!(err.message().contains("group 0 of"), "{}", err.message());
+    }
+}
+
+/// Template 5.3 reads each spatial-differencing extra descriptor in §5 octet
+/// 49's count of octets: 5 to 8 octets are 40 to 64 bits, which this build
+/// does not read, more is damage, and 0 leaves the minimum no magnitude bit,
+/// which is damage too.
+#[test]
+fn a_spatial_differencing_descriptor_over_four_octets_is_unsupported() {
+    let bytes = std::fs::read(format!("{GRIB2}/complex_spd2_regular_latlon.grib2")).unwrap();
+    let at = grib2_section(&bytes, 5) + 48;
+    assert!((1..=4).contains(&bytes[at]), "the fixture's descriptors");
+    for (octets, code) in [
+        (0, "decode"),
+        (5, "unsupported"),
+        (8, "unsupported"),
+        (9, "decode"),
+    ] {
+        let mut patched = bytes.clone();
+        patched[at] = octets;
+        assert_code(&decode_error(patched), code, &format!("{octets} octets"));
+    }
+}
+
+/// GRIB1 second-order packing with spatial differencing states the widths of
+/// its group widths, group lengths and differencing values in BDS octets 22,
+/// 23 and 26.
+#[test]
+fn a_grib1_second_order_field_width_from_33_to_64_is_unsupported() {
+    let fixture = format!("{GRIB1}/hand_second_order_SPD1.grib1");
+    for (octet, what) in [
+        (22, "widthOfWidths"),
+        (23, "widthOfLengths"),
+        (26, "widthOfSPD"),
+    ] {
+        assert_widths(&fixture, |b| grib1_bds(b) + octet - 1, what);
+    }
+}
+
+/// GRIB1 BDS octet 11, bits per value, in every packing that reads it as the
+/// width of its values: simple, spectral simple and complex, and the
+/// first-order values of second-order packing, extended and classic.
+#[test]
+fn a_grib1_bits_per_value_from_33_to_64_is_unsupported() {
+    for (file, what) in [
+        ("j_consecutive_latlon.grib1", "simple"),
+        ("matrix_simple_cmc_wind.grib1", "matrix, one value a point"),
+        ("spectral_simple_t63.grib1", "spectral simple"),
+        ("spectral_complex_t63.grib1", "spectral complex"),
+        ("hand_second_order_SPD1.grib1", "second order"),
+        (
+            "hand_second_order_general_grib1.grib1",
+            "classic second order",
+        ),
+    ] {
+        assert_widths(&format!("{GRIB1}/{file}"), |b| grib1_bds(b) + 10, what);
+    }
+}

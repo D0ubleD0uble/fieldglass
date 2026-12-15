@@ -207,10 +207,10 @@ pub(crate) fn decode_spectral_simple(
         )));
     }
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "spectral_simple: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "spectral_simple: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
 
     // Compute the coefficient count (checked + capped) BEFORE any allocation:
@@ -331,10 +331,10 @@ pub(crate) fn decode_spectral_complex(
         )));
     }
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "spectral_complex: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "spectral_complex: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
     // The unpacked sub-truncation block is read as 4-byte IEEE floats
     // (`unpackedSubsetPrecision == 1`), the only width eccodes reads. Code
@@ -672,10 +672,10 @@ pub(crate) fn decode_bifourier(
         }
     };
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "bifourier_complex: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "bifourier_complex: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
     // Bound the attacker-controlled full truncation before allocating any
     // geometry array or the coefficient buffer.
