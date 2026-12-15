@@ -292,10 +292,13 @@ impl ViewSelection {
 /// Read from a view, it keeps only the fields `MessageFingerprint` has for
 /// its edition, and in a field that is an object, such as a surface or a
 /// statistical step, only the keys that object has: a view read and written
-/// again holds only keys this build knows, and a key left out, at any depth,
-/// stays left out. [`ViewSpec::check`] holds each field it states to the
-/// type the fingerprint gives that field. Build one from a fingerprint with
-/// `From`.
+/// again holds only keys this build knows, and a key left out stays left
+/// out. A surface states all three of its keys, and a statistical step its
+/// process, unit and length, `null` where the message has none: only the
+/// step's increment keys, which 0.6.2 added, may be left out within a field
+/// ([`ViewSpec::check`] refuses the rest). `check` also holds each field it
+/// states to the type the fingerprint gives that field. Build one from a
+/// fingerprint with `From`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
@@ -324,10 +327,11 @@ impl MessageIdentity {
     /// `fingerprint`: it states every field [`IDENTITY_KEYS`] names for its
     /// edition, as [`ViewSpec::check`] requires, and it agrees with
     /// `fingerprint` on every key both have, at every depth. A key only one
-    /// side has is not compared, in a field or in an object within one, so
-    /// an identity saved before the fingerprint, or a surface or statistical
-    /// step within it, gained a key still matches. Lists agree when they are
-    /// as long and agree item by item.
+    /// side has is not compared, so an identity saved before the fingerprint
+    /// gained a field, or a statistical step saved before it gained its
+    /// increment keys, still matches. Within a surface or a step every other
+    /// key is stated, or the identity does not say which message it is. Lists
+    /// agree when they are as long and agree item by item.
     ///
     /// `false` for an identity `check` refuses: one that does not say which
     /// message it is, and one holding a value of another type than its
@@ -379,8 +383,9 @@ fn object_of(fingerprint: &MessageFingerprint) -> Map<String, Value> {
 /// be replaced: [`read_as_field`] swaps in one field of an identity and
 /// reads the result as a `MessageFingerprint`, so each field is held to the
 /// type the fingerprint itself declares for it. Every object within it is
-/// stated too, a statistical step among them, so a key an identity's object
-/// leaves out can be filled from it.
+/// stated too, a statistical step among them, so [`misfit`] can put one
+/// key or item of an identity's object in place of the template's and read
+/// the rest from it.
 fn fingerprint_templates() -> [Map<String, Value>; 2] {
     let surface = SurfaceCodes {
         surface_type: 255,
@@ -483,26 +488,25 @@ fn canonical(template: &Map<String, Value>, key: &str, value: &Value) -> Option<
     Some(cut_to(read, value))
 }
 
-/// `value`, filled from `template`'s field `key` where it leaves a key out,
-/// read as that field of a `MessageFingerprint` and written back; or why it
-/// can't be read as one.
+/// `value` read as `template`'s field `key` of a `MessageFingerprint` and
+/// written back; or why it can't be read as one, a required key left out
+/// among the reasons.
 fn read_as_field(
     template: &Map<String, Value>,
     key: &str,
     value: &Value,
 ) -> Result<Value, serde_json::Error> {
     let mut whole = template.clone();
-    let filled = template
-        .get(key)
-        .map_or_else(|| value.clone(), |t| filled(value, t));
-    whole.insert(key.to_string(), filled);
+    whole.insert(key.to_string(), value.clone());
     let fingerprint = serde_json::from_value::<MessageFingerprint>(Value::Object(whole))?;
     Ok(object_of(&fingerprint).remove(key).unwrap_or(Value::Null))
 }
 
 /// `value` with each key `template` has and an object within `value` leaves
 /// out filled from `template`, at every depth, each item of a list from the
-/// template's first.
+/// template's first. Only for [`misfit`], to find which key of a value is of
+/// the wrong type: a key left out is refused by [`says_which_message`] and
+/// by the read itself, never filled.
 fn filled(value: &Value, template: &Value) -> Value {
     match (value, template) {
         (Value::Object(v), Value::Object(t)) => {
@@ -1235,7 +1239,55 @@ fn says_which_message<'a>(key: &str, identity: &'a Map<String, Value>) -> Result
             ),
         ));
     }
+    let partial = nested_left_out(identity);
+    if !partial.is_empty() {
+        return Err(refused(
+            key,
+            format_args!(
+                "names a message whose identity leaves out {}: a shared view has to say \
+                 which parameter, level and time it is",
+                partial.join(", ")
+            ),
+        ));
+    }
     Ok(edition)
+}
+
+/// The keys of a surface (`SurfaceCodes`), which a surface an identity
+/// states must state, `null` where the message has none.
+const SURFACE_KEYS: &[&str] = &["surfaceType", "scaleFactor", "scaledValue"];
+
+/// The keys of a statistical step (`StatisticalStep`) a step an identity
+/// states must state: all but the increment keys, which 0.6.2 added, so a
+/// step saved before then leaves them out.
+const STEP_KEYS: &[&str] = &["process", "lengthUnit", "length"];
+
+/// The keys an object within `identity` leaves out and must state, by
+/// their paths: [`SURFACE_KEYS`] of each surface stated as an object, and
+/// [`STEP_KEYS`] of each statistical step. A value that is not an object is
+/// left to the type check.
+fn nested_left_out(identity: &Map<String, Value>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut need = |path: &str, object: &Value, keys: &[&str]| {
+        if let Value::Object(o) = object {
+            out.extend(
+                keys.iter()
+                    .filter(|k| !o.contains_key(**k))
+                    .map(|k| format!("{path}.{k}")),
+            );
+        }
+    };
+    for field in ["firstSurface", "secondSurface"] {
+        if let Some(surface) = identity.get(field) {
+            need(field, surface, SURFACE_KEYS);
+        }
+    }
+    if let Some(Value::Array(steps)) = identity.get("statistics") {
+        for (i, step) in steps.iter().enumerate() {
+            need(&format!("statistics[{i}]"), step, STEP_KEYS);
+        }
+    }
+    out
 }
 
 /// Whether `null`, the required keys an identity states as `null`, are those
@@ -1625,5 +1677,60 @@ mod tests {
         // The standard check value of CRC-32/ISO-HDLC.
         assert_eq!(crc32(&[b"123456789"]), 0xCBF4_3926);
         assert_eq!(crc32(&[b"1234", b"56789"]), 0xCBF4_3926);
+    }
+
+    /// A field is read as it is stated, nothing filled in: one that leaves
+    /// out a key its type requires is not read, and only a step's increment
+    /// keys may be left out (#2153).
+    #[test]
+    fn a_field_is_read_with_nothing_filled_in() {
+        let template = fingerprint_template("grib2").unwrap();
+        let surface = serde_json::json!({"surfaceType": 100, "scaleFactor": 0, "scaledValue": 200});
+        assert_eq!(
+            canonical(&template, "firstSurface", &surface),
+            Some(surface)
+        );
+        assert_eq!(
+            canonical(
+                &template,
+                "firstSurface",
+                &serde_json::json!({"scaleFactor": 0, "scaledValue": 200})
+            ),
+            None
+        );
+        let before = serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}]);
+        assert_eq!(canonical(&template, "statistics", &before), Some(before));
+        assert_eq!(
+            canonical(
+                &template,
+                "statistics",
+                &serde_json::json!([{"lengthUnit": 1, "length": 6}])
+            ),
+            None
+        );
+    }
+
+    /// A surface's keys are all required, and a step's are all but the
+    /// increment keys: a key `SurfaceCodes` or `StatisticalStep` gains must
+    /// be placed in one list or the other's exception on purpose (#2153).
+    #[test]
+    fn the_nested_keys_required_are_the_fingerprints() {
+        let template = fingerprint_template("grib2").unwrap();
+        let keys = |v: &Value| -> Vec<String> {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort_unstable();
+            k
+        };
+        let mut surface: Vec<String> = SURFACE_KEYS.iter().map(|k| (*k).to_string()).collect();
+        surface.sort_unstable();
+        assert_eq!(keys(&template["firstSurface"]), surface);
+        assert_eq!(keys(&template["secondSurface"]), surface);
+        let mut step: Vec<String> = STEP_KEYS
+            .iter()
+            .chain(&["incrementType", "incrementUnit", "increment"])
+            .map(|k| (*k).to_string())
+            .collect();
+        step.sort_unstable();
+        assert_eq!(keys(&template["statistics"][0]), step);
     }
 }

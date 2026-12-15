@@ -179,7 +179,18 @@ suite("Saved view record (#1065)", () => {
     // A step saved before 0.6.2 gave it its increment keys.
     const before = { ...g2, statistics: [{ process: 1, lengthUnit: 1, length: 6 }] };
     assert.ok(sameFingerprint(before, g2), "a step without the increment keys");
-    assert.ok(sameFingerprint({ ...g2, firstSurface: { surfaceType: 100, scaledValue: 200 } }, g2), "a surface with a key left out");
+    // Any other key of a surface or a step is stated: `{}`, or a surface of
+    // its type alone, would match any level, so it names no message.
+    for (const [what, saved] of [
+      ["an empty surface", { ...g2, firstSurface: {} }],
+      ["a surface of its type alone", { ...g2, firstSurface: { surfaceType: 100 } }],
+      ["a surface without its scale factor", { ...g2, secondSurface: { surfaceType: 255, scaledValue: 0 } }],
+      ["an empty step", { ...g2, statistics: [{}] }],
+      ["a step without its length", { ...g2, statistics: [{ process: 1, lengthUnit: 1 }] }],
+    ] as const) {
+      assert.ok(!sameFingerprint(saved, g2), what);
+    }
+    assert.ok(sameFingerprint({ ...g2, secondSurface: { surfaceType: 1, scaleFactor: null, scaledValue: null } }, { ...g2, secondSurface: { surfaceType: 1, scaleFactor: null, scaledValue: null } }), "null is stated");
     assert.ok(sameFingerprint({ ...g2, firstSurface: { ...g2.firstSurface, futureKey: 1 } }, g2), "a surface with a key this build lacks");
     assert.ok(!sameFingerprint({ ...g2, firstSurface: { ...g2.firstSurface, scaledValue: 850 } }, g2), "a surface at another level");
     assert.ok(!sameFingerprint({ ...g2, statistics: [{ ...g2.statistics[0], increment: 1 }] }, g2), "a step of another increment");

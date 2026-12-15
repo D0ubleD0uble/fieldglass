@@ -36,6 +36,10 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
     inverted_lon_window.fgview.json  variable.fgview.json with its manual
                            window's west edge east of its east edge, which
                            the renderer does not draw across the antimeridian
+    empty_surface.fgview.json  message.fgview.json with a first surface of {},
+                           which would match any level (#2153)
+    partial_surface.fgview.json  message.fgview.json with a first surface of
+                           its type alone, which would match any pressure level
     no_view.png            a 2 x 2 RGB picture with no view chunk
     with_view.png          no_view.png with message.fgview.json in an iTXt
                            chunk, written here rather than by the code under
@@ -339,6 +343,10 @@ EQUAL_WINDOW["camera"]["latMax"] = 20.0
 INVERTED_LON_WINDOW = copy.deepcopy(VARIABLE)
 INVERTED_LON_WINDOW["camera"]["lonMin"] = 250.0
 INVERTED_LON_WINDOW["camera"]["lonMax"] = 170.0
+EMPTY_SURFACE = copy.deepcopy(MESSAGE)
+EMPTY_SURFACE["selection"]["identity"]["firstSurface"] = {}
+PARTIAL_SURFACE = copy.deepcopy(MESSAGE)
+PARTIAL_SURFACE["selection"]["identity"]["firstSurface"] = {"surfaceType": 100}
 
 
 def chunk(kind: bytes, data: bytes) -> bytes:
@@ -409,6 +417,8 @@ def main() -> None:
         "equal_range.fgview.json": EQUAL_RANGE,
         "equal_window.fgview.json": EQUAL_WINDOW,
         "inverted_lon_window.fgview.json": INVERTED_LON_WINDOW,
+        "empty_surface.fgview.json": EMPTY_SURFACE,
+        "partial_surface.fgview.json": PARTIAL_SURFACE,
     }
     compact = json.dumps(MESSAGE, separators=(",", ":"), ensure_ascii=False)
     files = {name: pretty(doc).encode("utf-8") for name, doc in docs.items()}

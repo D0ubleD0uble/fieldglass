@@ -2558,10 +2558,13 @@ export type MessageFingerprint =
  * Read from a view, it keeps only the fields `MessageFingerprint` has for
  * its edition, and in a field that is an object, such as a surface or a
  * statistical step, only the keys that object has: a view read and written
- * again holds only keys this build knows, and a key left out, at any depth,
- * stays left out. `ViewSpec::check` holds each field it states to the
- * type the fingerprint gives that field. Build one from a fingerprint with
- * `From`.
+ * again holds only keys this build knows, and a key left out stays left
+ * out. A surface states all three of its keys, and a statistical step its
+ * process, unit and length, `null` where the message has none: only the
+ * step's increment keys, which 0.6.2 added, may be left out within a field
+ * (`ViewSpec::check` refuses the rest). `check` also holds each field it
+ * states to the type the fingerprint gives that field. Build one from a
+ * fingerprint with `From`.
  */
 export type MessageIdentity = { [key: string]: unknown };
 

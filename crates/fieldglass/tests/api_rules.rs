@@ -1909,13 +1909,19 @@ fn check(decl: &Decl, class: Class) -> Violations {
                 "{name}: does not derive schemars::JsonSchema under the `schema` feature"
             ));
         }
-        // A transparent type is its one field on the wire, and has no keys
-        // of its own to case.
-        if !decl
-            .attrs
-            .iter()
-            .any(|a| a.contains("rename_all") || a.contains("transparent"))
-        {
+        // A serde-transparent type is its one field on the wire, and has no
+        // keys of its own to case. Anchored as `attr` is: the attribute is
+        // `serde(...)` and names `transparent` as a whole word, so a
+        // `#[repr(transparent)]`, a `cfg_attr` or a doc that says the word
+        // is not one.
+        let serde_transparent = decl.attrs.iter().any(|a| {
+            a.trim_start_matches("#[")
+                .trim_start()
+                .starts_with("serde(")
+                && a.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|word| word == "transparent")
+        });
+        if !(decl.attrs.iter().any(|a| a.contains("rename_all")) || serde_transparent) {
             out.push(format!(
                 "{name}: states no serde rename_all, so its wire casing is accidental"
             ));
@@ -2200,6 +2206,39 @@ fn the_planner_scan_rejects_a_type_without_its_derives() {
         found.iter().any(|v| v.contains("schemars::JsonSchema")),
         "{found:?}"
     );
+}
+
+/// Only `#[serde(transparent)]` stands in for `rename_all`: a type that is
+/// `#[repr(transparent)]`, or says the word in a doc or a `cfg_attr`, still
+/// has to state its casing (#2153).
+#[test]
+fn only_serde_transparent_stands_in_for_rename_all() {
+    let wire = |attr: &str| {
+        let text = format!(
+            "#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]\n\
+             #[cfg_attr(feature = \"schema\", derive(schemars::JsonSchema))]\n\
+             {attr}\n\
+             #[non_exhaustive]\n\
+             pub struct Wrapped {{\n    pub fields: String,\n}}\n"
+        );
+        let decl = declarations(&text).pop().expect("one declaration");
+        check(&decl, Class::Wire)
+            .iter()
+            .any(|v| v.contains("rename_all"))
+    };
+    assert!(!wire("#[serde(transparent)]"), "serde(transparent)");
+    assert!(!wire("#[serde(rename_all = \"camelCase\")]"), "rename_all");
+    for not_serde in [
+        "#[repr(transparent)]",
+        "/// This type is transparent.",
+        "#[cfg_attr(feature = \"x\", serde(transparent))]",
+        "#[serde(deny_unknown_fields)] // not transparent_ish",
+    ] {
+        assert!(
+            wire(not_serde),
+            "{not_serde} does not stand in for rename_all"
+        );
+    }
 }
 
 /// Every exemption states why.

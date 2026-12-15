@@ -697,7 +697,7 @@ fn an_identity_value_of_the_wrong_type_is_refused() {
         (
             "grib2",
             "firstSurface",
-            serde_json::json!({"surfaceType": "x"}),
+            serde_json::json!({"surfaceType": "x", "scaleFactor": 0, "scaledValue": 0}),
         ),
         ("grib2", "statistics", serde_json::json!([1])),
         ("grib2", "productOctets", serde_json::json!(12)),
@@ -733,7 +733,7 @@ fn an_identity_value_of_the_wrong_type_is_refused() {
         (
             "grib2",
             "firstSurface",
-            serde_json::json!({"surfaceType": 100, "scaledValue": "x"}),
+            serde_json::json!({"surfaceType": 100, "scaleFactor": 0, "scaledValue": "x"}),
             "selection.identity.firstSurface.scaledValue holds the text \"x\", where a \
              grib2 message has a whole number",
         ),
@@ -786,22 +786,48 @@ fn an_identity_value_of_the_wrong_type_is_refused() {
     ensemble["ensembleMember"] = 3.into();
     ensemble["statistics"] = serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}]);
     assert!(read_view(&naming(&ensemble)).is_ok());
-    // A key an object leaves out is not one of the wrong type, even one its
-    // type requires (#2153).
-    let mut partial = stated("grib2");
-    partial["firstSurface"] = serde_json::json!({"scaledValue": 200});
-    partial["statistics"] = serde_json::json!([{"lengthUnit": 1}]);
-    let mut with_extra = partial.clone();
-    with_extra["statistics"][0]["mysteryKey"] = 1.into();
-    let read = read_view(&naming(&with_extra)).unwrap();
-    let written: serde_json::Value = serde_json::from_str(&write_view(&read).unwrap()).unwrap();
-    assert_eq!(
-        written["selection"]["identity"]["statistics"],
-        partial["statistics"]
+    // A surface states its three keys and a step its process, unit and
+    // length (#2153): one of `{}`, or of its type alone, would match any
+    // level, so leaving one out is refused, naming each key left out.
+    for (field, value, left_out) in [
+        (
+            "firstSurface",
+            serde_json::json!({}),
+            "firstSurface.surfaceType, firstSurface.scaleFactor, firstSurface.scaledValue",
+        ),
+        (
+            "secondSurface",
+            serde_json::json!({"surfaceType": 100}),
+            "secondSurface.scaleFactor, secondSurface.scaledValue",
+        ),
+        (
+            "statistics",
+            serde_json::json!([{}]),
+            "statistics[0].process, statistics[0].lengthUnit, statistics[0].length",
+        ),
+        (
+            "statistics",
+            serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}, {"lengthUnit": 1}]),
+            "statistics[1].process, statistics[1].length",
+        ),
+    ] {
+        let mut partial = stated("grib2");
+        partial[field] = value;
+        refused_with(&naming(&partial), &format!("leaves out {left_out}:"));
+    }
+    // `null` is stated, for a surface without a scaled value.
+    let mut unscaled = stated("grib2");
+    unscaled["secondSurface"] =
+        serde_json::json!({"surfaceType": 1, "scaleFactor": null, "scaledValue": null});
+    assert!(read_view(&naming(&unscaled)).is_ok());
+    // The committed cases the conformance suite replays.
+    refused_with(
+        &text("empty_surface.fgview.json"),
+        "leaves out firstSurface.surfaceType",
     );
-    assert_eq!(
-        written["selection"]["identity"]["firstSurface"],
-        partial["firstSurface"]
+    refused_with(
+        &text("partial_surface.fgview.json"),
+        "leaves out firstSurface.scaleFactor",
     );
 }
 
@@ -844,14 +870,14 @@ fn an_identity_keeps_only_the_fingerprint_keys_it_states() {
     assert!(!identity.contains_key("dataPoints"), "not written as null");
 
     // Within a field the same: a key a surface or a step does not have is
-    // dropped, and one it leaves out stays left out (#2153).
+    // dropped, and a step's increment keys left out stay left out (#2153).
     assert!(
         written["selection"]["identity"]["firstSurface"]
             .get("mysteryKey")
             .is_none()
     );
     let mut nested = stated("grib2");
-    nested["firstSurface"] = serde_json::json!({"surfaceType": 100, "mysteryKey": [1]});
+    nested["firstSurface"] = serde_json::json!({"surfaceType": 100, "scaleFactor": 0, "scaledValue": 200, "mysteryKey": [1]});
     nested["statistics"] =
         serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6, "extra": "x"}]);
     let again: serde_json::Value =
@@ -859,7 +885,7 @@ fn an_identity_keeps_only_the_fingerprint_keys_it_states() {
     let identity = &again["selection"]["identity"];
     assert_eq!(
         identity["firstSurface"],
-        serde_json::json!({"surfaceType": 100})
+        serde_json::json!({"surfaceType": 100, "scaleFactor": 0, "scaledValue": 200})
     );
     assert_eq!(
         identity["statistics"],
@@ -905,8 +931,7 @@ fn an_identity_matches_its_message_on_the_keys_both_have() {
 
     // Within a field, the keys both have are compared too (#2153): a step
     // saved by 0.6.1, before it gained its increment keys, still finds its
-    // message, as does a surface with a key left out, while a nested value
-    // that differs is another message.
+    // message, while a nested value that differs is another message.
     let mut file = stated("grib2");
     file["statistics"] = serde_json::json!([{
         "process": 1, "lengthUnit": 1, "length": 6,
@@ -925,31 +950,44 @@ fn an_identity_matches_its_message_on_the_keys_both_have() {
         .matches(&with_step),
         "a step without the increment keys"
     );
-    assert!(
-        saved(&|v| {
-            v["firstSurface"]
-                .as_object_mut()
-                .unwrap()
-                .remove("scaledValue");
-        })
-        .matches(&with_step),
-        "a surface with a key left out"
-    );
-    // Even one the type requires: left out is not compared, at any depth.
-    assert!(
-        saved(&|v| {
-            v["statistics"][0]
-                .as_object_mut()
-                .unwrap()
-                .remove("process");
-            v["firstSurface"]
-                .as_object_mut()
-                .unwrap()
-                .remove("surfaceType");
-        })
-        .matches(&with_step),
-        "a step and a surface each with a required key left out"
-    );
+    // Any other key of a surface or a step is required: one left out names
+    // no message, though everything it states agrees (#2153).
+    for (what, f) in [
+        (
+            "an empty surface",
+            &(|v: &mut serde_json::Value| v["firstSurface"] = serde_json::json!({}))
+                as &dyn Fn(&mut serde_json::Value),
+        ),
+        (
+            "a surface of its type alone",
+            &|v: &mut serde_json::Value| {
+                v["firstSurface"] = serde_json::json!({"surfaceType": 100})
+            },
+        ),
+        (
+            "a surface without its scaled value",
+            &|v: &mut serde_json::Value| {
+                v["secondSurface"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("scaledValue");
+            },
+        ),
+        ("an empty step", &|v: &mut serde_json::Value| {
+            v["statistics"] = serde_json::json!([{}])
+        }),
+        (
+            "a step without its process",
+            &|v: &mut serde_json::Value| {
+                v["statistics"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("process");
+            },
+        ),
+    ] {
+        assert!(!saved(f).matches(&with_step), "{what}");
+    }
     assert!(
         !saved(&|v| v["firstSurface"]["scaledValue"] = 850.into()).matches(&with_step),
         "a surface at another level"
@@ -1389,6 +1427,10 @@ fn the_committed_views_never_change() {
             "c884caf8cc807d2753779f6e32acdecf4fc000e0f31b55e3ee09dc7722a77b8b",
         ),
         (
+            "empty_surface.fgview.json",
+            "cd6b55c48c150cf81eca9e5b2b4df7eb2de53361ff86b1369a5c184510a75bdf",
+        ),
+        (
             "equal_range.fgview.json",
             "5fa2bd2c232f7784c6138aab7470ad3bddbc1094d06ee1323eb36b552583db8c",
         ),
@@ -1435,6 +1477,10 @@ fn the_committed_views_never_change() {
         (
             "no_view.png",
             "3d27b4ed2fdfdb12b533f2ddf6e113f5f6ad516b1acd9ebb3ed1de5476ec51c6",
+        ),
+        (
+            "partial_surface.fgview.json",
+            "49c91c617c0f9c4489e8761e04dfc2c9ea19d7f66249efe27011d23b1d92aa1c",
         ),
         (
             "record_v1.fgview.json",

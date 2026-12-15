@@ -300,6 +300,7 @@ function has(o: Obj, k: string): boolean {
 function statesIdentity(identity: SavedFingerprint, edition: "grib1" | "grib2"): boolean {
   const keys: readonly string[] = IDENTITY_KEYS[edition];
   if (!keys.every((k) => has(identity, k))) return false;
+  if (!statesNested(identity)) return false;
   const nulls = keys.filter((k) => identity[k] === null);
   if (nulls.length === 0) return true;
   const octets = identity.productOctets;
@@ -309,6 +310,23 @@ function statesIdentity(identity: SavedFingerprint, edition: "grib1" | "grib2"):
     typeof octets === "string" &&
     octets !== ""
   );
+}
+
+/** The keys a surface states, `null` where the message has none. */
+const SURFACE_KEYS = ["surfaceType", "scaleFactor", "scaledValue"] as const;
+/** The keys a statistical step states: all but the increment keys, which
+ *  0.6.2 added, so a step saved before then leaves them out. */
+const STEP_KEYS = ["process", "lengthUnit", "length"] as const;
+
+/** Whether each surface and statistical step `identity` states as an object
+ *  states its keys ({@link SURFACE_KEYS}, {@link STEP_KEYS}), as Rust's
+ *  `ViewSpec::check` requires (#2153): a surface of `{}` or of its type
+ *  alone would match any level. */
+function statesNested(identity: SavedFingerprint): boolean {
+  const states = (v: unknown, keys: readonly string[]) => !isObj(v) || keys.every((k) => has(v, k));
+  if (!["firstSurface", "secondSurface"].every((f) => !has(identity, f) || states(identity[f], SURFACE_KEYS))) return false;
+  const steps = identity.statistics;
+  return !Array.isArray(steps) || steps.every((s) => states(s, STEP_KEYS));
 }
 
 /** Whether `saved` is the identity of the message whose fingerprint is

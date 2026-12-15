@@ -2280,6 +2280,8 @@ fn view_cases() -> Vec<Case> {
             "error/read/inverted_lon_window",
             "inverted_lon_window.fgview.json",
         ),
+        read("error/read/empty_surface", "empty_surface.fgview.json"),
+        read("error/read/partial_surface", "partial_surface.fgview.json"),
         case(
             "error/read/not_json",
             "message.fgview.json",

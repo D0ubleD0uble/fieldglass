@@ -81,12 +81,18 @@ name their source, and a migration for the version 1 records.
    compares on the keys both sides have, as the extension's
    `sameFingerprint` does. Both apply that at every depth (#2153): a field
    that is an object is compared on the keys both have, and a list item by
-   item when the two are as long. So a statistical step saved before 0.6.2
-   gave it `incrementType`, `incrementUnit` and `increment` still finds its
-   message, as will a view saved before a surface or step gains a key. A
-   nested value is read through the fingerprint's own types and written
-   back cut to the keys the view stated, so a key that object does not have
-   is dropped and none is added. No view type puts a `serde_json` type in the
+   item when the two are as long. That leniency is only for keys added
+   after a view could be saved: a statistical step saved before 0.6.2 gave
+   it `incrementType`, `incrementUnit` and `increment` still finds its
+   message. Every other key of a surface (`surfaceType`, `scaleFactor`,
+   `scaledValue`) and of a step (`process`, `lengthUnit`, `length`) must be
+   stated, `null` where the message has none, or the identity does not say
+   which message it is: a surface of `{}`, or of its type alone, would
+   match any level. A key a surface or step gains later joins the lenient
+   list, and a test holds the two lists to the fingerprint's. A nested
+   value is read through the fingerprint's own types, with nothing filled
+   in, and written back cut to the keys the view stated, so a key that
+   object does not have is dropped and none is added. No view type puts a `serde_json` type in the
    `fieldglass` API. A variable is named by its name,
    its map axes by dimension name, and its held steps by dimension name. A
    slice panel's Field B is a variable selection of the same kind, not a
@@ -231,7 +237,8 @@ name their source, and a migration for the version 1 records.
     into a PNG, and since #2149 an identity value of the wrong type, an
     empty map axis, a blank source URI, and an inverted manual window and
     range, and since #2153 a manual range with equal ends, a manual window
-    with equal latitudes, and one whose `lonMin` is above its `lonMax`.
+    with equal latitudes, one whose `lonMin` is above its `lonMax`, and an
+    identity whose surface is `{}` or states only its type.
     The committed documents and PNGs are the append-only
     collection of saved views the design notes asked for: a new version adds
     files and never edits one. A test pins each by SHA-256 and requires every
@@ -240,7 +247,8 @@ name their source, and a migration for the version 1 records.
     starts at 0.7.0, the first release that writes a view: #2149 renamed two
     keys of version 2 before it shipped, and rebuilt the files and their
     pins once, which no released build could notice; #2153, also before
-    0.7.0, added a key a surface does not have to `extra_keys`.
+    0.7.0, added a key a surface does not have to `extra_keys`. That was the
+    last edit to a committed file before 0.7.0.
 
 15. **What the ViewSpec does not hold yet.** A content hash of the field as
     its identity was considered and left out: it would need the values
