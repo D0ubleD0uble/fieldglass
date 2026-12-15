@@ -270,7 +270,7 @@ fn each_error_class_fixture_is_refused_for_its_change() {
             "tests/fixtures/error_classes.grib2",
             &[
                 (0, "decode", "precision 0 is reserved"),
-                (1, "unsupported", "version 36"),
+                (1, "unsupported", "version 38"),
                 (2, "decode", "missing-value management 3"),
                 (3, "decode", "spatial-differencing order 3"),
                 (4, "unsupported", "bits_per_value of 33 bits"),
