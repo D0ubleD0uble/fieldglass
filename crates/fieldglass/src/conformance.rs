@@ -2274,6 +2274,12 @@ fn view_cases() -> Vec<Case> {
         read("error/read/blank_uri", "blank_uri.fgview.json"),
         read("error/read/inverted_window", "inverted_window.fgview.json"),
         read("error/read/inverted_range", "inverted_range.fgview.json"),
+        read("error/read/equal_range", "equal_range.fgview.json"),
+        read("error/read/equal_window", "equal_window.fgview.json"),
+        read(
+            "error/read/inverted_lon_window",
+            "inverted_lon_window.fgview.json",
+        ),
         case(
             "error/read/not_json",
             "message.fgview.json",

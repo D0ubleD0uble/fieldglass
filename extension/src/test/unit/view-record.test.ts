@@ -163,6 +163,46 @@ suite("Saved view record (#1065)", () => {
     assert.ok(!sameFingerprint({ ...g2, forecastTime: 6 }, g2), "another time");
   });
 
+  test("an identity is matched within its fields on the keys both have, as Rust matches it (#2153)", () => {
+    const g2 = {
+      edition: "grib2",
+      discipline: 0,
+      parameterCategory: 1,
+      parameterNumber: 1,
+      firstSurface: { surfaceType: 100, scaleFactor: 0, scaledValue: 200 },
+      secondSurface: { surfaceType: 255, scaleFactor: 0, scaledValue: 0 },
+      referenceTime: "2026-09-04T00:00:00Z",
+      forecastTimeUnit: 1,
+      forecastTime: 0,
+      statistics: [{ process: 1, lengthUnit: 1, length: 6, incrementType: 2, incrementUnit: 1, increment: 0 }],
+    };
+    // A step saved before 0.6.2 gave it its increment keys.
+    const before = { ...g2, statistics: [{ process: 1, lengthUnit: 1, length: 6 }] };
+    assert.ok(sameFingerprint(before, g2), "a step without the increment keys");
+    assert.ok(sameFingerprint({ ...g2, firstSurface: { surfaceType: 100, scaledValue: 200 } }, g2), "a surface with a key left out");
+    assert.ok(sameFingerprint({ ...g2, firstSurface: { ...g2.firstSurface, futureKey: 1 } }, g2), "a surface with a key this build lacks");
+    assert.ok(!sameFingerprint({ ...g2, firstSurface: { ...g2.firstSurface, scaledValue: 850 } }, g2), "a surface at another level");
+    assert.ok(!sameFingerprint({ ...g2, statistics: [{ ...g2.statistics[0], increment: 1 }] }, g2), "a step of another increment");
+    assert.ok(!sameFingerprint({ ...g2, statistics: [] }, g2), "a list of another length");
+    assert.ok(!sameFingerprint({ ...g2, firstSurface: [100] }, g2), "a list where an object is");
+    assert.ok(!sameFingerprint({ ...g2, firstSurface: null }, g2), "null where an object is");
+  });
+
+  test("a manual window the renderer does not draw is shared as auto (#2153)", () => {
+    const bounds = (latMin: string, latMax: string, lonMin: string, lonMax: string) =>
+      viewSpecOf({ version: 1, camera: { mode: "manual", latMin, latMax, lonMin, lonMax } }, null).camera?.mode;
+    assert.strictEqual(bounds("-10", "60", "170", "190"), "manual", "a box it draws");
+    assert.strictEqual(bounds("60", "-10", "170", "190"), "auto", "south above north");
+    assert.strictEqual(bounds("20", "20", "170", "190"), "auto", "no height");
+    assert.strictEqual(bounds("-10", "60", "190", "170"), "auto", "west past east");
+    assert.strictEqual(bounds("-10", "60", "170", "170"), "auto", "no width");
+    assert.strictEqual(bounds("-10", "", "170", "190"), "auto", "an edge left empty");
+    assert.strictEqual(bounds("-10", "abc", "170", "190"), "auto", "an edge that is no number");
+    // The edges typed are kept, for the page to show again.
+    const spec = viewSpecOf({ version: 1, camera: { mode: "manual", latMin: "60", latMax: "-10", lonMin: "170", lonMax: "190" } }, null);
+    assert.deepStrictEqual(spec.camera, { mode: "auto", latMin: 60, latMax: -10, lonMin: 170, lonMax: 190 });
+  });
+
   test("a required field stated as null names no message, but for a template the reader does not parse (#1528)", () => {
     const g2: Record<string, unknown> = {
       edition: "grib2",

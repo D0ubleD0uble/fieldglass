@@ -46,7 +46,9 @@ name their source, and a migration for the version 1 records.
    and written again holds only the reader's keys, since one it kept but
    could not check would be written as if it had been. That holds inside a
    message identity too: a key `MessageFingerprint` does not have for the
-   identity's edition is dropped when the view is read (#2149). A reader
+   identity's edition is dropped when the view is read (#2149), and so is
+   a key an object within a field does not have, such as a surface's or a
+   statistical step's (#2153). A reader
    refuses a
    newer version with `invalid_view` and `newerVersion` set, so a host says
    "update Fieldglass" rather than "damaged". A name the reader does not
@@ -77,7 +79,14 @@ name their source, and a migration for the version 1 records.
    that leaves them out, though `IDENTITY_KEYS` does not require them. A
    `MessageIdentity` keeps a left-out key left out, and its `matches`
    compares on the keys both sides have, as the extension's
-   `sameFingerprint` does. No view type puts a `serde_json` type in the
+   `sameFingerprint` does. Both apply that at every depth (#2153): a field
+   that is an object is compared on the keys both have, and a list item by
+   item when the two are as long. So a statistical step saved before 0.6.2
+   gave it `incrementType`, `incrementUnit` and `increment` still finds its
+   message, as will a view saved before a surface or step gains a key. A
+   nested value is read through the fingerprint's own types and written
+   back cut to the keys the view stated, so a key that object does not have
+   is dropped and none is added. No view type puts a `serde_json` type in the
    `fieldglass` API. A variable is named by its name,
    its map axes by dimension name, and its held steps by dimension name. A
    slice panel's Field B is a variable selection of the same kind, not a
@@ -141,13 +150,21 @@ name their source, and a migration for the version 1 records.
    non-finite numbers, latitudes outside ±90, widths, spacings, intervals and
    speeds that are not above zero, colors that are not `#rrggbb`, a source
    URI that is empty or only white space, a variable's `y` or `x` that is
-   empty, a manual window whose `latMin` is above its `latMax`, a manual
-   range whose `min` is above its `max`, and a compare op that is not a
-   `CombineOp` (#2149 added the blank URI, the empty axis and the two
-   inverted ends). Each key a message identity states must hold the type
+   empty, a manual window whose `latMin` is not below its `latMax` or
+   whose `lonMin` is not below its `lonMax`, a manual range whose `min` is
+   not below its `max`, and a compare op that is not a `CombineOp` (#2149
+   added the blank URI, the empty axis and the inverted ends; #2153 the
+   equal ends and the longitudes). The ends are held as the renderer holds
+   them, which draws no window or range of no extent and no window that
+   crosses the antimeridian with `lonMin` above `lonMax`. Version 2 may
+   loosen that rule if the renderer comes to draw such a window, since a
+   reader that takes more refuses no view it took before; it can't tighten
+   it. Each key a message identity states must hold the type
    `MessageFingerprint` gives that field for the edition, checked by
    reading it into one, or the view is refused as `invalid_view` naming the
-   key (`selection.identity.parameterCategory`). `write_view` runs the same
+   key, or the key or item within it, that is wrong, in plain words:
+   `selection.identity.parameterCategory holds the text "1", where a grib2
+   message has a whole number from 0 to 255`. `write_view` runs the same
    check, so a file Fieldglass writes always opens.
 
 10. **A source URI is untrusted.** A view names its source by URI, or by a
@@ -213,14 +230,17 @@ name their source, and a migration for the version 1 records.
     damaged, doubled, compressed or not UTF-8, and a view refused on its way
     into a PNG, and since #2149 an identity value of the wrong type, an
     empty map axis, a blank source URI, and an inverted manual window and
-    range. The committed documents and PNGs are the append-only
+    range, and since #2153 a manual range with equal ends, a manual window
+    with equal latitudes, and one whose `lonMin` is above its `lonMax`.
+    The committed documents and PNGs are the append-only
     collection of saved views the design notes asked for: a new version adds
     files and never edits one. A test pins each by SHA-256 and requires every
     file in the folder to be pinned, and the builder writes only files that
     are missing and refuses to change one that is there. The collection
     starts at 0.7.0, the first release that writes a view: #2149 renamed two
     keys of version 2 before it shipped, and rebuilt the files and their
-    pins once, which no released build could notice.
+    pins once, which no released build could notice; #2153, also before
+    0.7.0, added a key a surface does not have to `extra_keys`.
 
 15. **What the ViewSpec does not hold yet.** A content hash of the field as
     its identity was considered and left out: it would need the values

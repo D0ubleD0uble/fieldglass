@@ -241,6 +241,41 @@ suite("A view as a document (#1528)", function () {
     }
   });
 
+  test("a mistyped Bounds box, which draws the grid's own window, is shared as auto (#2153)", async () => {
+    const p = await provider();
+    const file = path.join(dir, "bounds.grib2");
+    fs.writeFileSync(file, field(0, 250));
+    const editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "the first render");
+      await settle(panel);
+      // South above north, and no width: a box the renderer does not draw.
+      await panel.drive([
+        { selector: 'input[name="bounds-mode"][value="manual"]', checked: true },
+        { id: "bounds-lat-min", value: 60 },
+        { id: "bounds-lat-max", value: -10 },
+        { id: "bounds-lon-min", value: 20 },
+        { id: "bounds-lon-max", value: 20 },
+      ]);
+      await settle(panel);
+      const { view } = await copied(panel);
+      assert.strictEqual(view.camera?.mode, "auto", "the window the page draws");
+      assert.strictEqual(view.camera?.latMin, 60, "with the edges typed");
+      const target = vscode.Uri.file(path.join(dir, "bounds.png"));
+      const done = await savingTo(target, () => press(panel, "export-png", "exportPngDone"));
+      assert.deepStrictEqual(done.outcome, { status: "saved", path: target.fsPath });
+      assert.deepStrictEqual(
+        loadNative()!.viewInPng(fs.readFileSync(target.fsPath)),
+        { ...view, source: { kind: "file", uri: "./bounds.grib2" } },
+        "the PNG carries its view",
+      );
+    } finally {
+      panel.dispose();
+      editor.close();
+    }
+  });
+
   test("an exported PNG carries the view and a footer naming where it came from", async () => {
     const p = await provider();
     const file = path.join(dir, "one.grib2");

@@ -332,9 +332,29 @@ export function sameFingerprint(saved: SavedFingerprint, current: unknown): bool
   }
   for (const [k, v] of Object.entries(saved)) {
     if (!has(now, k)) continue;
-    if (JSON.stringify(v) !== JSON.stringify(now[k])) return false;
+    if (!agrees(v, now[k])) return false;
   }
   return true;
+}
+
+/** Whether `saved` agrees with `now` on every key both have, at every
+ *  depth (#2153): objects on their shared keys, so a statistical step saved
+ *  before it gained its increment keys still matches; lists item by item
+ *  when they are as long; anything else when equal. Rust's
+ *  `MessageIdentity::matches` compares by the same rule. */
+function agrees(saved: unknown, now: unknown): boolean {
+  if (Array.isArray(saved) || Array.isArray(now)) {
+    return (
+      Array.isArray(saved) &&
+      Array.isArray(now) &&
+      saved.length === now.length &&
+      saved.every((v, i) => agrees(v, now[i]))
+    );
+  }
+  if (isObj(saved) && isObj(now)) {
+    return Object.entries(saved).every(([k, v]) => !has(now, k) || agrees(v, now[k]));
+  }
+  return JSON.stringify(saved) === JSON.stringify(now);
 }
 
 /** The source in `v`, or nothing when it is not one this build knows. */
@@ -567,6 +587,15 @@ function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variab
   return v ? dimensionKeys(v) : Object.keys(selection.indices);
 }
 
+/** Whether the Bounds fields of `camera` form a window the renderer draws:
+ *  all four edges, each south and west edge below its north and east edge,
+ *  as `typedMapWindow` in main.ts and Rust's `manual_render_window` ask. A
+ *  manual box that is not one draws the grid's own window. */
+function drawnWindow(camera: NonNullable<ViewRecord["camera"]>): boolean {
+  const [latMin, latMax, lonMin, lonMax] = [camera.latMin, camera.latMax, camera.lonMin, camera.lonMax].map(numberOf);
+  return latMin !== null && latMax !== null && lonMin !== null && lonMax !== null && latMax > latMin && lonMax > lonMin;
+}
+
 /** `record` as the ViewSpec a view is shared as (#1528): the same groups,
  *  values typed, page bookkeeping left out, and each field named by
  *  identity or by name rather than by position. This is how a record saved
@@ -582,6 +611,9 @@ function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variab
  *    follows the theme.
  *  - The page's `coastline` layer is `coastlines` and its `vectors` are
  *    `arrows`, as the theme colors name them (#2149).
+ *  - A manual window whose Bounds fields form no box the renderer draws
+ *    ({@link drawnWindow}) is `auto`, which is what the page draws, so the
+ *    view is one a reader takes (#2153).
  *  - Field B and the arrows' U and V are named by index and identity; on
  *    a slice panel, Field B is the same variable at its held indices, and
  *    U and V are their variables at the map's, by dimension name.
@@ -619,7 +651,7 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
   }
   if (camera) {
     spec.camera = {
-      mode: camera.mode === "manual" ? "manual" : "auto",
+      mode: camera.mode === "manual" && drawnWindow(camera) ? "manual" : "auto",
       latMin: numberOf(camera.latMin),
       latMax: numberOf(camera.latMax),
       lonMin: numberOf(camera.lonMin),

@@ -7,7 +7,8 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
     variable.fgview.json   a NetCDF variable, held by dimension names
     minimal.fgview.json    a version, a source and a field, nothing else
     extra_keys.fgview.json message.fgview.json with keys no reader knows,
-                           in its groups and in its message identities
+                           in its groups, in its message identities and
+                           in a surface within one
     newer.fgview.json      version 3
     record_v1.fgview.json  a version 1 record, the VS Code extension's own
     unknown_target.fgview.json  a map target no list holds
@@ -28,6 +29,13 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
                            window's south edge above its north edge
     inverted_range.fgview.json  message.fgview.json with its manual range's
                            low end above its high end
+    equal_range.fgview.json  message.fgview.json with its manual range's two
+                           ends equal
+    equal_window.fgview.json  variable.fgview.json with its manual window's
+                           south and north edges equal
+    inverted_lon_window.fgview.json  variable.fgview.json with its manual
+                           window's west edge east of its east edge, which
+                           the renderer does not draw across the antimeridian
     no_view.png            a 2 x 2 RGB picture with no view chunk
     with_view.png          no_view.png with message.fgview.json in an iTXt
                            chunk, written here rather than by the code under
@@ -210,7 +218,14 @@ EXTRA_KEYS = copy.deepcopy(MESSAGE)
 EXTRA_KEYS["rotation"] = {"degrees": 90}
 EXTRA_KEYS["colormap"] = {"name": "viridis", "reverse": True, "gamma": 2.2}
 # A key no fingerprint has, in each identity: a reader drops it (#2149).
-EXTRA_KEYS["selection"]["identity"] = ordered(dict(GRIB2_IDENTITY, mysteryKey={"nested": [1, 2]}))
+EXTRA_KEYS["selection"]["identity"] = ordered(
+    dict(
+        GRIB2_IDENTITY,
+        mysteryKey={"nested": [1, 2]},
+        # And one a surface does not have, within a field it does.
+        firstSurface=dict(GRIB2_IDENTITY["firstSurface"], mysteryKey=7),
+    )
+)
 EXTRA_KEYS["compare"]["fieldB"]["identity"] = ordered(dict(GRIB1_IDENTITY, productOctets="0a0b"))
 
 NEWER = {"version": 3, "selection": {"kind": "time_series"}}
@@ -315,6 +330,15 @@ INVERTED_WINDOW["camera"]["latMax"] = -10.0
 INVERTED_RANGE = copy.deepcopy(MESSAGE)
 INVERTED_RANGE["range"]["min"] = 100.0
 INVERTED_RANGE["range"]["max"] = 0.5
+EQUAL_RANGE = copy.deepcopy(MESSAGE)
+EQUAL_RANGE["range"]["min"] = 5.0
+EQUAL_RANGE["range"]["max"] = 5.0
+EQUAL_WINDOW = copy.deepcopy(VARIABLE)
+EQUAL_WINDOW["camera"]["latMin"] = 20.0
+EQUAL_WINDOW["camera"]["latMax"] = 20.0
+INVERTED_LON_WINDOW = copy.deepcopy(VARIABLE)
+INVERTED_LON_WINDOW["camera"]["lonMin"] = 250.0
+INVERTED_LON_WINDOW["camera"]["lonMax"] = 170.0
 
 
 def chunk(kind: bytes, data: bytes) -> bytes:
@@ -382,6 +406,9 @@ def main() -> None:
         "blank_uri.fgview.json": BLANK_URI,
         "inverted_window.fgview.json": INVERTED_WINDOW,
         "inverted_range.fgview.json": INVERTED_RANGE,
+        "equal_range.fgview.json": EQUAL_RANGE,
+        "equal_window.fgview.json": EQUAL_WINDOW,
+        "inverted_lon_window.fgview.json": INVERTED_LON_WINDOW,
     }
     compact = json.dumps(MESSAGE, separators=(",", ":"), ensure_ascii=False)
     files = {name: pretty(doc).encode("utf-8") for name, doc in docs.items()}

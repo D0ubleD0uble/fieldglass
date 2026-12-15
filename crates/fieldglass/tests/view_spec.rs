@@ -709,12 +709,61 @@ fn an_identity_value_of_the_wrong_type_is_refused() {
         ("grib1", "extensionOctets", serde_json::json!(false)),
     ] {
         let doc = wrong(edition, key, value.clone());
-        refused_with(
-            &doc,
-            &format!("selection.identity.{key} is not what a {edition}"),
-        );
+        refused_with(&doc, &format!("selection.identity.{key}"));
         let (_, message) = refusal(&doc);
-        assert!(message.contains("invalid"), "{key} = {value}: {message}");
+        // In plain words: what it holds and what the field does, not
+        // serde's account or the name of a Rust type.
+        assert!(
+            message.contains(&format!("where a {edition} message has")),
+            "{key} = {value}: {message}"
+        );
+        for jargon in ["fingerprint", "expected", "invalid", "u8", "struct"] {
+            assert!(!message.contains(jargon), "{key} = {value}: {message}");
+        }
+    }
+    // Named at the key or item that is wrong, however deep.
+    for (edition, key, value, said) in [
+        (
+            "grib2",
+            "parameterCategory",
+            serde_json::json!("1"),
+            "selection.identity.parameterCategory holds the text \"1\", where a grib2 \
+             message has a whole number from 0 to 255",
+        ),
+        (
+            "grib2",
+            "firstSurface",
+            serde_json::json!({"surfaceType": 100, "scaledValue": "x"}),
+            "selection.identity.firstSurface.scaledValue holds the text \"x\", where a \
+             grib2 message has a whole number",
+        ),
+        (
+            "grib2",
+            "statistics",
+            serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}, 2]),
+            "selection.identity.statistics[1] holds the number 2, where a grib2 message \
+             has an object",
+        ),
+        (
+            "grib2",
+            "dimensions",
+            serde_json::json!([1440, 721, 1]),
+            "selection.identity.dimensions holds a list of 3, where a grib2 message has a \
+             list of 2",
+        ),
+        (
+            "grib1",
+            "levelOctets",
+            serde_json::json!([1, 300]),
+            "selection.identity.levelOctets[1] holds the number 300, where a grib1 message \
+             has a whole number from 0 to 255",
+        ),
+    ] {
+        let (_, message) = refusal(&wrong(edition, key, value));
+        assert_eq!(
+            message.strip_prefix("not a view this build reads: "),
+            Some(said)
+        );
     }
     // Field B and the arrows' components are held to it as the field is.
     let mut doc: serde_json::Value = serde_json::from_str(&text("message.fgview.json")).unwrap();
@@ -737,6 +786,23 @@ fn an_identity_value_of_the_wrong_type_is_refused() {
     ensemble["ensembleMember"] = 3.into();
     ensemble["statistics"] = serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}]);
     assert!(read_view(&naming(&ensemble)).is_ok());
+    // A key an object leaves out is not one of the wrong type, even one its
+    // type requires (#2153).
+    let mut partial = stated("grib2");
+    partial["firstSurface"] = serde_json::json!({"scaledValue": 200});
+    partial["statistics"] = serde_json::json!([{"lengthUnit": 1}]);
+    let mut with_extra = partial.clone();
+    with_extra["statistics"][0]["mysteryKey"] = 1.into();
+    let read = read_view(&naming(&with_extra)).unwrap();
+    let written: serde_json::Value = serde_json::from_str(&write_view(&read).unwrap()).unwrap();
+    assert_eq!(
+        written["selection"]["identity"]["statistics"],
+        partial["statistics"]
+    );
+    assert_eq!(
+        written["selection"]["identity"]["firstSurface"],
+        partial["firstSurface"]
+    );
 }
 
 /// A key `MessageFingerprint` does not have is dropped when the view is
@@ -776,6 +842,30 @@ fn an_identity_keeps_only_the_fingerprint_keys_it_states() {
         "left out stays left out"
     );
     assert!(!identity.contains_key("dataPoints"), "not written as null");
+
+    // Within a field the same: a key a surface or a step does not have is
+    // dropped, and one it leaves out stays left out (#2153).
+    assert!(
+        written["selection"]["identity"]["firstSurface"]
+            .get("mysteryKey")
+            .is_none()
+    );
+    let mut nested = stated("grib2");
+    nested["firstSurface"] = serde_json::json!({"surfaceType": 100, "mysteryKey": [1]});
+    nested["statistics"] =
+        serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6, "extra": "x"}]);
+    let again: serde_json::Value =
+        serde_json::from_str(&write_view(&read_view(&naming(&nested)).unwrap()).unwrap()).unwrap();
+    let identity = &again["selection"]["identity"];
+    assert_eq!(
+        identity["firstSurface"],
+        serde_json::json!({"surfaceType": 100})
+    );
+    assert_eq!(
+        identity["statistics"],
+        serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}]),
+        "a step saved before it gained its increment keys stays without them"
+    );
 }
 
 /// `MessageIdentity` is built from a fingerprint, and matches a file's on
@@ -812,10 +902,77 @@ fn an_identity_matches_its_message_on_the_keys_both_have() {
     assert!(!wrong.matches(&fingerprint));
     let grib1: MessageIdentity = serde_json::from_value(stated("grib1")).unwrap();
     assert!(!grib1.matches(&fingerprint));
+
+    // Within a field, the keys both have are compared too (#2153): a step
+    // saved by 0.6.1, before it gained its increment keys, still finds its
+    // message, as does a surface with a key left out, while a nested value
+    // that differs is another message.
+    let mut file = stated("grib2");
+    file["statistics"] = serde_json::json!([{
+        "process": 1, "lengthUnit": 1, "length": 6,
+        "incrementType": 2, "incrementUnit": 1, "increment": 0
+    }]);
+    let with_step: fieldglass::MessageFingerprint = serde_json::from_value(file.clone()).unwrap();
+    let saved = |f: &dyn Fn(&mut serde_json::Value)| {
+        let mut v = file.clone();
+        f(&mut v);
+        serde_json::from_value::<MessageIdentity>(v).unwrap()
+    };
+    assert!(saved(&|_| {}).matches(&with_step));
+    assert!(
+        saved(&|v| v["statistics"] =
+            serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}]))
+        .matches(&with_step),
+        "a step without the increment keys"
+    );
+    assert!(
+        saved(&|v| {
+            v["firstSurface"]
+                .as_object_mut()
+                .unwrap()
+                .remove("scaledValue");
+        })
+        .matches(&with_step),
+        "a surface with a key left out"
+    );
+    // Even one the type requires: left out is not compared, at any depth.
+    assert!(
+        saved(&|v| {
+            v["statistics"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("process");
+            v["firstSurface"]
+                .as_object_mut()
+                .unwrap()
+                .remove("surfaceType");
+        })
+        .matches(&with_step),
+        "a step and a surface each with a required key left out"
+    );
+    assert!(
+        !saved(&|v| v["firstSurface"]["scaledValue"] = 850.into()).matches(&with_step),
+        "a surface at another level"
+    );
+    assert!(
+        !saved(&|v| v["statistics"][0]["increment"] = 1.into()).matches(&with_step),
+        "a step of another increment"
+    );
+    assert!(
+        !saved(&|v| v["statistics"] = serde_json::json!([])).matches(&with_step),
+        "a list of another length"
+    );
+    // A required field the message states as null: the identity built from
+    // it names no message, as `matches` documents.
+    let mut unstated = stated("grib2");
+    unstated["forecastTime"] = serde_json::Value::Null;
+    let unstated: fieldglass::MessageFingerprint = serde_json::from_value(unstated).unwrap();
+    assert!(!MessageIdentity::from(&unstated).matches(&unstated));
 }
 
 /// Values wrong whoever wrote them (#2149): a map dimension with no name, a
-/// source URI of white space, and a manual window or range upside down.
+/// source URI of white space, and a manual window or range upside down or of
+/// no extent.
 #[test]
 fn an_unnamed_axis_a_blank_uri_and_inverted_ends_are_refused() {
     refused_with(&text("empty_axis.fgview.json"), "selection.x is empty");
@@ -830,6 +987,20 @@ fn an_unnamed_axis_a_blank_uri_and_inverted_ends_are_refused() {
     refused_with(
         &text("inverted_range.fgview.json"),
         "range.min is 100, above range.max (0.5)",
+    );
+    // Equal ends and a window running west past its east edge are refused
+    // as the renderer does (#2153).
+    refused_with(
+        &text("equal_range.fgview.json"),
+        "range.min is 5, the same as range.max",
+    );
+    refused_with(
+        &text("equal_window.fgview.json"),
+        "camera.latMin is 20, the same as camera.latMax",
+    );
+    refused_with(
+        &text("inverted_lon_window.fgview.json"),
+        "camera.lonMin is 250, above camera.lonMax (170)",
     );
     let edit = |name: &str, f: &dyn Fn(&mut serde_json::Value)| {
         let mut doc: serde_json::Value = serde_json::from_str(&text(name)).unwrap();
@@ -863,17 +1034,28 @@ fn an_unnamed_axis_a_blank_uri_and_inverted_ends_are_refused() {
         "white space",
     );
     // The ends are read only when manual, so an automatic window or range
-    // keeps what it holds; equal ends, and one end left null, are in order.
+    // keeps what it holds; one end left null is in order.
     for (name, group, lo, hi) in [
         ("inverted_window.fgview.json", "camera", "latMin", "latMax"),
+        (
+            "inverted_lon_window.fgview.json",
+            "camera",
+            "lonMin",
+            "lonMax",
+        ),
         ("inverted_range.fgview.json", "range", "min", "max"),
+        ("equal_window.fgview.json", "camera", "latMin", "latMax"),
+        ("equal_range.fgview.json", "range", "min", "max"),
     ] {
         let auto = edit(name, &|d| d[group]["mode"] = "auto".into());
         assert!(read_view(&auto).is_ok(), "{name} on auto");
-        let equal = edit(name, &|d| d[group][lo] = d[group][hi].clone());
-        assert!(read_view(&equal).is_ok(), "{name} with equal ends");
         let open = edit(name, &|d| d[group][hi] = serde_json::Value::Null);
         assert!(read_view(&open).is_ok(), "{name} with one end null");
+        let low_open = edit(name, &|d| d[group][lo] = serde_json::Value::Null);
+        assert!(
+            read_view(&low_open).is_ok(),
+            "{name} with the other end null"
+        );
     }
     // A URI with spaces around a name is a name, and read.
     assert!(
@@ -1207,12 +1389,24 @@ fn the_committed_views_never_change() {
             "c884caf8cc807d2753779f6e32acdecf4fc000e0f31b55e3ee09dc7722a77b8b",
         ),
         (
+            "equal_range.fgview.json",
+            "5fa2bd2c232f7784c6138aab7470ad3bddbc1094d06ee1323eb36b552583db8c",
+        ),
+        (
+            "equal_window.fgview.json",
+            "31450248fcbfea35e7af63790192f45bbf67984ea4373d66641483ec39db41f6",
+        ),
+        (
             "extra_keys.fgview.json",
-            "3434f6440e94851ae1ce30cfc260cbcf759d7f6363412d40e1ac6d7fbd1689a3",
+            "ef3eec532d5b8d10162a2f48f38310e11db50f842cea12d9e664bee0b17e93b7",
         ),
         (
             "identity_wrong_type.fgview.json",
             "44f3d5eebc2726b2418f9fc0f303ecd25f95d3f8c30dd8e7a6de6229710e8fbf",
+        ),
+        (
+            "inverted_lon_window.fgview.json",
+            "333d13e32186dbd89efd163ab5b589ded8af2572183b73a52e6b0075e058d4fc",
         ),
         (
             "inverted_range.fgview.json",

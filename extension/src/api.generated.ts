@@ -2556,10 +2556,12 @@ export type MessageFingerprint =
  * older view still finds its message.
  *
  * Read from a view, it keeps only the fields `MessageFingerprint` has for
- * its edition, so a view read and written again holds only fields this
- * build knows, and a field left out stays left out. `ViewSpec::check`
- * holds each field it states to the type the fingerprint gives that field.
- * Build one from a fingerprint with `From`.
+ * its edition, and in a field that is an object, such as a surface or a
+ * statistical step, only the keys that object has: a view read and written
+ * again holds only keys this build knows, and a key left out, at any depth,
+ * stays left out. `ViewSpec::check` holds each field it states to the
+ * type the fingerprint gives that field. Build one from a fingerprint with
+ * `From`.
  */
 export type MessageIdentity = { [key: string]: unknown };
 

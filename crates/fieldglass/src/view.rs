@@ -50,7 +50,7 @@ use fieldglass_core::ScaleMode;
 use fieldglass_core::warp::Resampling;
 use serde_json::{Map, Value};
 
-use crate::api::{MessageFingerprint, SurfaceCodes};
+use crate::api::{MessageFingerprint, StatisticalStep, SurfaceCodes};
 use crate::error::Error;
 use crate::render::{Orientation, Projection, ProjectionPreset};
 
@@ -290,13 +290,15 @@ impl ViewSelection {
 /// older view still finds its message.
 ///
 /// Read from a view, it keeps only the fields `MessageFingerprint` has for
-/// its edition, so a view read and written again holds only fields this
-/// build knows, and a field left out stays left out. [`ViewSpec::check`]
-/// holds each field it states to the type the fingerprint gives that field.
-/// Build one from a fingerprint with `From`.
+/// its edition, and in a field that is an object, such as a surface or a
+/// statistical step, only the keys that object has: a view read and written
+/// again holds only keys this build knows, and a key left out, at any depth,
+/// stays left out. [`ViewSpec::check`] holds each field it states to the
+/// type the fingerprint gives that field. Build one from a fingerprint with
+/// `From`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", transparent)]
+#[serde(transparent)]
 #[non_exhaustive]
 pub struct MessageIdentity {
     #[serde(deserialize_with = "known_fields")]
@@ -320,12 +322,20 @@ impl From<MessageFingerprint> for MessageIdentity {
 impl MessageIdentity {
     /// Whether this identity names the message whose fingerprint is
     /// `fingerprint`: it states every field [`IDENTITY_KEYS`] names for its
-    /// edition, as [`ViewSpec::check`] requires, and it equals `fingerprint`
-    /// on every field both have. A field only one side has is not compared,
-    /// so an identity saved before the fingerprint gained a field still
-    /// matches. `false` for an identity `check` refuses: one that does not
-    /// say which message it is, and one holding a value of another type than
-    /// its field's, which no fingerprint's value equals.
+    /// edition, as [`ViewSpec::check`] requires, and it agrees with
+    /// `fingerprint` on every key both have, at every depth. A key only one
+    /// side has is not compared, in a field or in an object within one, so
+    /// an identity saved before the fingerprint, or a surface or statistical
+    /// step within it, gained a key still matches. Lists agree when they are
+    /// as long and agree item by item.
+    ///
+    /// `false` for an identity `check` refuses: one that does not say which
+    /// message it is, and one holding a value of another type than its
+    /// field's, which no fingerprint's value equals. So
+    /// `MessageIdentity::from(&fp).matches(&fp)` is `false` when `fp` states
+    /// one of those fields as `None`, such as a GRIB2 `forecastTime` of
+    /// `null`, unless the message is of a product template the reader does
+    /// not parse, whose identity is its octets.
     #[must_use]
     pub fn matches(&self, fingerprint: &MessageFingerprint) -> bool {
         if says_which_message("identity", &self.fields).is_err() {
@@ -334,7 +344,23 @@ impl MessageIdentity {
         let now = object_of(fingerprint);
         self.fields
             .iter()
-            .all(|(k, v)| now.get(k).is_none_or(|n| n == v))
+            .all(|(k, v)| now.get(k).is_none_or(|n| agrees(v, n)))
+    }
+}
+
+/// Whether `saved` agrees with `now` on every key both have, at every depth:
+/// objects on their shared keys, lists item by item when they are as long,
+/// anything else when equal. The extension's `sameFingerprint` compares by
+/// the same rule.
+fn agrees(saved: &Value, now: &Value) -> bool {
+    match (saved, now) {
+        (Value::Object(saved), Value::Object(now)) => saved
+            .iter()
+            .all(|(k, v)| now.get(k).is_none_or(|n| agrees(v, n))),
+        (Value::Array(saved), Value::Array(now)) => {
+            saved.len() == now.len() && saved.iter().zip(now).all(|(v, n)| agrees(v, n))
+        }
+        _ => saved == now,
     }
 }
 
@@ -350,9 +376,11 @@ fn object_of(fingerprint: &MessageFingerprint) -> Map<String, Value> {
 
 /// A fingerprint of each edition with every field stated: its keys are the
 /// fields an identity of that edition may hold. Its values are there only to
-/// be replaced: [`field_type_error`] swaps in one field of an identity and
+/// be replaced: [`read_as_field`] swaps in one field of an identity and
 /// reads the result as a `MessageFingerprint`, so each field is held to the
-/// type the fingerprint itself declares for it.
+/// type the fingerprint itself declares for it. Every object within it is
+/// stated too, a statistical step among them, so a key an identity's object
+/// leaves out can be filled from it.
 fn fingerprint_templates() -> [Map<String, Value>; 2] {
     let surface = SurfaceCodes {
         surface_type: 255,
@@ -392,7 +420,14 @@ fn fingerprint_templates() -> [Map<String, Value>; 2] {
             forecast_time_unit: None,
             forecast_time: None,
             range_end: None,
-            statistics: Vec::new(),
+            statistics: vec![StatisticalStep {
+                process: 0,
+                length_unit: 0,
+                length: 0,
+                increment_type: Some(0),
+                increment_unit: Some(0),
+                increment: Some(0),
+            }],
             grid_template: 0,
             dimensions: None,
             data_points: 0,
@@ -408,33 +443,183 @@ fn fingerprint_template(edition: &str) -> Option<Map<String, Value>> {
 }
 
 /// An identity as a view states it, less the fields a fingerprint of its
-/// edition does not have. An identity of no edition, or of one no
-/// fingerprint has, is kept whole: [`ViewSpec::check`] refuses it, naming
-/// the edition, so none of it is written.
+/// edition does not have, and each field it keeps as the fingerprint holds
+/// it ([`canonical`]). A field of another type than its own is kept as
+/// stated, for [`ViewSpec::check`] to refuse by name. An identity of no
+/// edition, or of one no fingerprint has, is kept whole: `check` refuses it,
+/// naming the edition, so none of it is written.
 fn known_fields<'de, D>(deserializer: D) -> Result<Map<String, Value>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let mut fields = <Map<String, Value> as serde::Deserialize>::deserialize(deserializer)?;
+    let fields = <Map<String, Value> as serde::Deserialize>::deserialize(deserializer)?;
     let template = fields
         .get("edition")
         .and_then(Value::as_str)
         .and_then(fingerprint_template);
-    if let Some(template) = template {
-        fields.retain(|k, _| template.contains_key(k));
-    }
-    Ok(fields)
+    let Some(template) = template else {
+        return Ok(fields);
+    };
+    Ok(fields
+        .into_iter()
+        .filter(|(k, _)| template.contains_key(k))
+        .map(|(k, v)| {
+            let v = if k == "edition" {
+                v
+            } else {
+                canonical(&template, &k, &v).unwrap_or(v)
+            };
+            (k, v)
+        })
+        .collect())
 }
 
-/// Why `value` is not what `template`'s field `key` holds, or `None` when it
-/// is, or when `template` has no such field. `template` is left as it was.
-fn field_type_error(template: &mut Map<String, Value>, key: &str, value: &Value) -> Option<String> {
-    let kept = template.insert(key.to_string(), value.clone())?;
-    let refused = serde_json::from_value::<MessageFingerprint>(Value::Object(template.clone()))
-        .err()
-        .map(|e| e.to_string());
-    template.insert(key.to_string(), kept);
-    refused
+/// `value` as a fingerprint of `template`'s edition holds its field `key`:
+/// read as that field, written back, and cut to the keys `value` states, so
+/// a key an object within it does not have is dropped and none is added.
+/// `None` when `value` is not of the field's type.
+fn canonical(template: &Map<String, Value>, key: &str, value: &Value) -> Option<Value> {
+    let read = read_as_field(template, key, value).ok()?;
+    Some(cut_to(read, value))
+}
+
+/// `value`, filled from `template`'s field `key` where it leaves a key out,
+/// read as that field of a `MessageFingerprint` and written back; or why it
+/// can't be read as one.
+fn read_as_field(
+    template: &Map<String, Value>,
+    key: &str,
+    value: &Value,
+) -> Result<Value, serde_json::Error> {
+    let mut whole = template.clone();
+    let filled = template
+        .get(key)
+        .map_or_else(|| value.clone(), |t| filled(value, t));
+    whole.insert(key.to_string(), filled);
+    let fingerprint = serde_json::from_value::<MessageFingerprint>(Value::Object(whole))?;
+    Ok(object_of(&fingerprint).remove(key).unwrap_or(Value::Null))
+}
+
+/// `value` with each key `template` has and an object within `value` leaves
+/// out filled from `template`, at every depth, each item of a list from the
+/// template's first.
+fn filled(value: &Value, template: &Value) -> Value {
+    match (value, template) {
+        (Value::Object(v), Value::Object(t)) => {
+            let mut out = t.clone();
+            for (k, x) in v {
+                let x = t.get(k).map_or_else(|| x.clone(), |tk| filled(x, tk));
+                out.insert(k.clone(), x);
+            }
+            Value::Object(out)
+        }
+        (Value::Array(v), Value::Array(t)) => match t.first() {
+            Some(first) => Value::Array(v.iter().map(|x| filled(x, first)).collect()),
+            None => value.clone(),
+        },
+        _ => value.clone(),
+    }
+}
+
+/// `value` with only the keys `like` states, at every depth.
+fn cut_to(value: Value, like: &Value) -> Value {
+    match (value, like) {
+        (Value::Object(v), Value::Object(l)) => Value::Object(
+            v.into_iter()
+                .filter_map(|(k, x)| {
+                    let lk = l.get(&k)?;
+                    Some((k, cut_to(x, lk)))
+                })
+                .collect(),
+        ),
+        (Value::Array(v), Value::Array(l)) => {
+            Value::Array(v.into_iter().zip(l).map(|(x, lx)| cut_to(x, lx)).collect())
+        }
+        (v, _) => v,
+    }
+}
+
+/// Where `value`, at `place` (a JSON pointer) within `template`'s field
+/// `key`, is not of its type: the innermost key or item that is not, named
+/// as `path` names `value`, with what it holds and serde's account of what
+/// was wanted. `None` when `value` is of its type there.
+fn misfit(
+    template: &Map<String, Value>,
+    key: &str,
+    place: &str,
+    path: &str,
+    value: &Value,
+) -> Option<(String, Value, String)> {
+    let field = template.get(key)?;
+    let here = field.pointer(place)?;
+    let mut probe = field.clone();
+    *probe.pointer_mut(place)? = filled(value, here);
+    let why = read_as_field(template, key, &probe).err()?;
+    match (value, here) {
+        (Value::Object(v), Value::Object(t)) => {
+            for (k, x) in v {
+                if t.contains_key(k)
+                    && let Some(found) = misfit(
+                        template,
+                        key,
+                        &format!("{place}/{k}"),
+                        &format!("{path}.{k}"),
+                        x,
+                    )
+                {
+                    return Some(found);
+                }
+            }
+        }
+        (Value::Array(v), Value::Array(t)) if !t.is_empty() => {
+            for (i, x) in v.iter().enumerate() {
+                if let Some(found) = misfit(
+                    template,
+                    key,
+                    &format!("{place}/0"),
+                    &format!("{path}[{i}]"),
+                    x,
+                ) {
+                    return Some(found);
+                }
+            }
+        }
+        _ => {}
+    }
+    Some((path.to_string(), value.clone(), why.to_string()))
+}
+
+/// What `value` is, in words.
+fn described(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => format!("the number {n}"),
+        Value::String(s) => format!("the text {}", fieldglass_core::quoted(s)),
+        Value::Array(a) => format!("a list of {}", a.len()),
+        Value::Object(_) => "an object".to_string(),
+    }
+}
+
+/// What a field holds, in words, from serde's account of what it wanted
+/// (`invalid type: string "1", expected u8`): the account itself when it
+/// names a type this does not know.
+fn wanted(serde: &str) -> String {
+    let want = serde.rsplit_once(", expected ").map_or(serde, |(_, w)| w);
+    match want {
+        "u8" => "a whole number from 0 to 255".to_string(),
+        "i8" => "a whole number from -128 to 127".to_string(),
+        "u16" => "a whole number from 0 to 65535".to_string(),
+        "u32" => "a whole number from 0 to 4294967295".to_string(),
+        "i64" => "a whole number".to_string(),
+        "a string" => "text".to_string(),
+        "a sequence" => "a list".to_string(),
+        w if w.starts_with("struct ") => "an object".to_string(),
+        w => match w.strip_suffix(" elements in sequence") {
+            Some(n) => format!("a list of {n}"),
+            None => w.to_string(),
+        },
+    }
 }
 
 /// The colormap.
@@ -700,7 +885,7 @@ impl ViewSpec {
     /// names its parameter, level and time with each field of the type its
     /// fingerprint gives it, a variable's map on two different named
     /// dimensions, finite numbers, latitudes from -90 to 90, a manual range
-    /// and a manual window whose low end is not above their high end,
+    /// and a manual window whose low ends are below their high ends,
     /// positive widths, spacings, intervals and speeds, `#rrggbb` colors, and
     /// a combination `combine_ops()` names.
     ///
@@ -744,6 +929,7 @@ impl ViewSpec {
             finite("camera.lonMax", c.lon_max)?;
             if c.mode == ViewMode::Manual {
                 in_order("camera.latMin", c.lat_min, "camera.latMax", c.lat_max)?;
+                in_order("camera.lonMin", c.lon_min, "camera.lonMax", c.lon_max)?;
             }
         }
         if let Some(o) = &self.overlays {
@@ -851,13 +1037,20 @@ fn latitude(key: &str, v: Option<f64>) -> Result<(), Error> {
     }
 }
 
-/// Refuses a low end `lo` above its high end `hi`. An end left `null` is in
-/// order with anything.
+/// Refuses a low end `lo` that is not below its high end `hi`, as the
+/// renderer does: a range or a window of no extent draws nothing. An end
+/// left `null` is in order with anything.
 fn in_order(lo_key: &str, lo: Option<f64>, hi_key: &str, hi: Option<f64>) -> Result<(), Error> {
     match (lo, hi) {
         (Some(lo), Some(hi)) if lo > hi => Err(refused(
             lo_key,
             format_args!("is {lo}, above {hi_key} ({hi})"),
+        )),
+        (Some(lo), Some(hi)) if lo >= hi => Err(refused(
+            lo_key,
+            format_args!(
+                "is {lo}, the same as {hi_key}: a manual window or range needs two different ends"
+            ),
         )),
         _ => Ok(()),
     }
@@ -971,17 +1164,22 @@ fn check_identity(key: &str, identity: &MessageIdentity) -> Result<(), Error> {
     let edition = says_which_message(key, identity)?;
     // Every edition `IDENTITY_KEYS` names is one a fingerprint has, which
     // the test `identity_keys_are_fingerprint_keys` holds.
-    let Some(mut template) = fingerprint_template(edition) else {
+    let Some(template) = fingerprint_template(edition) else {
         return Ok(());
     };
     for (k, v) in identity {
-        if k == "edition" {
+        if k == "edition" || !template.contains_key(k) {
             continue;
         }
-        if let Some(why) = field_type_error(&mut template, k, v) {
+        if let Some((path, held, why)) = misfit(&template, k, "", &format!("{key}.identity.{k}"), v)
+        {
             return Err(refused(
-                &format!("{key}.identity.{k}"),
-                format_args!("is not what a {edition} fingerprint holds there: {why}"),
+                &path,
+                format_args!(
+                    "holds {}, where a {edition} message has {}",
+                    described(&held),
+                    wanted(&why)
+                ),
             ));
         }
     }

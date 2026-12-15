@@ -1909,7 +1909,13 @@ fn check(decl: &Decl, class: Class) -> Violations {
                 "{name}: does not derive schemars::JsonSchema under the `schema` feature"
             ));
         }
-        if !decl.attrs.iter().any(|a| a.contains("rename_all")) {
+        // A transparent type is its one field on the wire, and has no keys
+        // of its own to case.
+        if !decl
+            .attrs
+            .iter()
+            .any(|a| a.contains("rename_all") || a.contains("transparent"))
+        {
             out.push(format!(
                 "{name}: states no serde rename_all, so its wire casing is accidental"
             ));

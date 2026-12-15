@@ -1828,10 +1828,16 @@ for an upgrade to be checked by hand.
 - [ ] **A damaged view says which key.** Save View… on its message, then
       edit the file: set `selection.identity.parameterCategory` to `"1"`
       (with the quotes) and run Open View… on it. The error names
-      `selection.identity.parameterCategory` and nothing opens. Put it back,
-      set `camera` to `{"mode": "manual", "latMin": 60, "latMax": -10}`
-      and open it again: the error names `camera.latMin`. Failure looks
-      like a panel that opens, or an error that names no key.
+      `selection.identity.parameterCategory`, says it holds the text "1"
+      where a whole number is wanted, and nothing opens. Put it back, set
+      `camera` to `{"mode": "manual", "latMin": 60, "latMax": -10}` and
+      open it again: the error names `camera.latMin`. Failure looks like a
+      panel that opens, or an error that names no key or says `expected u8`.
+- [ ] **A mistyped Bounds box still saves.** Draw the message, pick
+      Manual under Bounds and type a south edge of 60 and a north edge of
+      -10. The map shows the grid's own window. Copy View as JSON works,
+      and its `camera` says `"mode": "auto"` with the edges typed. Failure
+      looks like an error from Copy View or Save View….
 
 ---
 

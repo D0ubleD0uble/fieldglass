@@ -20,6 +20,7 @@
       "ensembleMember": null,
       "ensembleType": null,
       "firstSurface": {
+        "mysteryKey": 7,
         "scaleFactor": 0,
         "scaledValue": 200,
         "surfaceType": 100
