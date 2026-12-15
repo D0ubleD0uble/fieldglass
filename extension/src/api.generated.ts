@@ -1001,6 +1001,16 @@ export type ApiError =
     candidates: string[];
   }
   /**
+   * The host canceled the call before it finished (#1527).
+   *
+   * Not a failure of the file: the same call made again, uncanceled, can
+   * succeed. Only a host that runs calls under a cancel flag, such as the
+   * Node addon's off-thread calls, can produce this.
+   */
+  | {
+    code: "canceled";
+  }
+  /**
    * A view document (#1528) this build does not read: not JSON, not an
    * object, a version it does not read, or a value it refuses, such as a
    * name no list holds or a latitude past a pole. Also a PNG view chunk

@@ -664,6 +664,12 @@ export interface Handle {
   /** Patch one GRIB1 message's PDS `P1` octet and return the whole edited
    *  file. Throws for any other container. */
   setP1(index: number, value: number): Uint8Array;
+  /** Run one of the long calls above on a libuv pool thread (#1527), with the
+   *  arguments that call takes; the promise settles as it returns or throws.
+   *  An abort of `signal` stops the work at its next row or chunk, but work
+   *  that has started still settles: the caller rejects on the abort itself.
+   *  Internal: `AsyncOffThread` is its one caller. */
+  runOffThread(method: string, args: unknown[], signal?: AbortSignal | null): Promise<unknown>;
 }
 
 /** A message decoded to draw, from {@link Handle.decodeDisplay} (#1082).

@@ -576,7 +576,7 @@ small, and it is *not* a substitute for the per-feature sections below it.
       that can be clicked to draw, or a reason in the Rust form
       `FloatLayout { … }`.
 
-## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060)
+## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060, #1527)
 
 `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`. Its Mollweide
 map takes about a second to draw, long enough to watch. Open it and click
@@ -597,14 +597,20 @@ Render on its one message.
       Earth and press Cancel in the box before the map is drawn. The box goes
       at once, the status line reads `Canceled. The picture is the one drawn
       before.`, and the previous map stays. Pick Mollweide again at once: it
-      starts drawing at once and is drawn as usual, while the canceled map
-      finishes in the background. Failure looks like the new map arriving
+      starts drawing at once and is drawn as usual: the canceled map stopped
+      at its next row. Failure looks like the new map arriving
       after Cancel, no map being drawn after it, or the next map waiting for
       the canceled one to finish.
 - [ ] **Canceling again and again does not stall.** Switch Projection
       between Robinson and Mollweide and press Cancel after each, five times
       quickly. Every Cancel answers at once. Then pick Equal Earth and let it
-      draw: it is drawn within about five seconds, and no error is shown.
+      draw: it is drawn within about two seconds, and no error is shown.
+- [ ] **Cancel stops the work, not only the answer (#1527).** Open the
+      system monitor (`top`, or Task Manager) beside VS Code. Pick Robinson
+      and press Cancel at once. The Code process's CPU drops back within a
+      moment, rather than staying busy for the second or so the map would have
+      taken. Failure looks like a core held busy after Cancel, or a
+      `Developer: Reload Window` suggestion after canceling.
 - [ ] **A canceled map leaves its lines alone.** Tick Contours, pick Robinson
       and press Cancel before it is drawn. The contours of the previous map
       stay, and no `Contours:` error line or `No contours drawn` key appears.
@@ -1907,12 +1913,6 @@ select's list, the check marks, the slider, and the icons.
   nothing a user sees changes. The `InternalApi` doctests in
   `fieldglass-netcdf`'s `lib.rs` hold `Hdf5Probe`'s private fields and its
   missing `Default`, and the format crates' suites pass over the new getters.
-- **#1527, `Session` is `Send` and `Sync`.** Rust API only so far: the
-  extension still runs the addon in its worker thread, and nothing a user sees
-  changes. `tests/session_is_send_sync.rs` fails to build if `Session` loses
-  either trait, and probes two reduced grids through one session from eight
-  threads against the answers one thread gets. The manual check arrives with
-  the extension's move to `AsyncTask`, the second half of #1527.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is

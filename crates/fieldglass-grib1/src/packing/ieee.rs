@@ -89,14 +89,19 @@ impl Grib1Packing for IeeePacking {
         }
 
         let mut decoded = Vec::with_capacity(present);
-        for chunk in data.chunks_exact(width).take(present) {
-            let value = match width {
-                4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
-                _ => f64::from_be_bytes([
-                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-                ]),
-            };
-            decoded.push(value);
+        // Checked once a block of `STRIDE` values, outside the per-value loop.
+        for block in data[..present * width].chunks(width * fieldglass_core::cancel::STRIDE) {
+            fieldglass_core::cancel::check()?;
+            for chunk in block.chunks_exact(width) {
+                let value = match width {
+                    4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
+                    _ => f64::from_be_bytes([
+                        chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6],
+                        chunk[7],
+                    ]),
+                };
+                decoded.push(value);
+            }
         }
 
         interleave_with_bitmap(decoded, bitmap, expected_count)

@@ -2656,6 +2656,7 @@ fn find_cases() -> Vec<Case> {
 pub fn error_codes() -> Vec<String> {
     [
         "ambiguous_variable",
+        "canceled",
         "closed",
         "decode",
         "invalid_option",

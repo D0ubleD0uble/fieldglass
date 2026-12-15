@@ -22,6 +22,10 @@ use std::fmt::Write as _;
 /// `values` holds, a point past its end an empty cell, so it scales with
 /// `ni · nj`, not with `values`. `fieldglass::field_csv` checks the two agree
 /// before calling this (#913).
+///
+/// Under a [`cancel`](crate::cancel) flag that is set, it stops at the next
+/// row and returns the rows before it; check the flag before using it
+/// (#1527).
 pub fn field_to_csv_matrix(values: &[Option<f64>], ni: usize, nj: usize) -> String {
     // Reserve up front (≈8 chars per cell plus its comma/newline) and format
     // each value straight into the buffer with `write!`, so a million-point
@@ -31,6 +35,11 @@ pub fn field_to_csv_matrix(values: &[Option<f64>], ni: usize, nj: usize) -> Stri
     let cells = ni.saturating_mul(nj).min(values.len());
     let mut out = String::with_capacity(cells.saturating_mul(9).saturating_add(nj.min(cells)));
     for j in 0..nj {
+        // Once a row. A canceled export returns the rows before it; the
+        // caller refuses them with `cancel::check` (#1527).
+        if crate::cancel::is_canceled() {
+            break;
+        }
         for i in 0..ni {
             if i > 0 {
                 out.push(',');
@@ -59,6 +68,10 @@ fn cell(values: &[Option<f64>], ni: usize, i: usize, j: usize) -> Option<&Option
 /// coordinate is `None` (a malformed or unlocatable cell) is skipped, so every
 /// emitted row carries a real location. A missing *value* still emits its row
 /// with an empty value cell.
+///
+/// Under a [`cancel`](crate::cancel) flag that is set, it stops at the next
+/// row and returns the rows before it; check the flag before using it
+/// (#1527).
 pub fn field_to_csv_long(
     values: &[Option<f64>],
     ni: usize,
@@ -73,6 +86,11 @@ pub fn field_to_csv_long(
     let mut out = String::with_capacity(cells.saturating_mul(28).saturating_add(16));
     out.push_str("lat,lon,value\n");
     for j in 0..nj {
+        // Once a row. A canceled export returns the rows before it; the
+        // caller refuses them with `cancel::check` (#1527).
+        if crate::cancel::is_canceled() {
+            break;
+        }
         for i in 0..ni {
             let Some((lat, lon)) = coords(i, j) else {
                 continue;

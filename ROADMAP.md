@@ -79,8 +79,8 @@ decided them.
   clicking a variable or message draws it in place (#1055).
 - Decoding and drawing move off the extension host's thread, so a slow file
   can't freeze other extensions, with progress and a working Cancel inside the
-  view. A worker thread does this first (#1060), and napi async calls replace
-  it later (#1527), with the same async names added to the npm package (#1085).
+  view. A worker thread did this first (#1060); napi async calls replaced it
+  (#1527), and the same async names come to the npm package next (#1085).
 - Render panels come back after a window reload with the same view (#1065).
   After that, a view becomes a saved, shareable file that every host reads, with
   Copy View and Save View (#1528).
