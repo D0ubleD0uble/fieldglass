@@ -884,6 +884,25 @@ console.log('\nzipped store');
   unzipped.free();
 }
 
+// A store holds variables, so it refuses the message lookup, naming the call
+// to make by this module's names (#2144): `find_messages` and `variable`
+// before.
+{
+  const store = wasm.open(new Uint8Array(readFileSync(join(FIXTURES, 'zips', 'v3_nested.zarr.zip'))));
+  let thrown = null;
+  try {
+    store.findMessages({});
+  } catch (e) {
+    thrown = e;
+  }
+  same('a store refuses findMessages', thrown?.code, 'wrong_addressing');
+  same('naming the call made and the call to make', [thrown?.called, thrown?.instead], ['findMessages', 'variable']);
+  const quoted = [...String(thrown?.message).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  same('and quoting only calls a store has', quoted.filter((n) => typeof store[n] !== 'function'), []);
+  same('which are those two', quoted, ['findMessages', 'variable']);
+  store.free();
+}
+
 // A message stream has no windows to plan.
 const grib = wasm.open(
   new Uint8Array(readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'))),

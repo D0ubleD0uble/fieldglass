@@ -770,25 +770,40 @@
           "type": "object"
         },
         {
-          "description": "The call belongs to the other addressing mode: a message index asked of\na variable dataset, or a slice asked of a message stream.\n\nDistinct from [`Self::NoSuchMessage`] on purpose. A NetCDF file holds no\nmessages *at all*, so answering \"index 0 is outside the 0 available\"\nwould tell a caller its index was wrong when its whole question was.\n[`crate::Session::addressing`] is what to ask first.",
+          "description": "The call belongs to the other addressing mode: a message index asked of\na variable dataset, or a slice asked of a message stream.\n\nDistinct from [`Self::NoSuchMessage`] on purpose. A NetCDF file holds no\nmessages *at all*, so answering \"index 0 is outside the 0 available\"\nwould tell a caller its index was wrong when its whole question was.\n[`crate::Session::addressing`] is what to ask first.\n\nThe calls are data as well as prose (#2144), named as the API the\ncaller called names them: a [`crate::Session`] method in Rust, and in\nJavaScript the `Handle` method, the camelCase of the `Session` name\n(ADR-0006).",
           "properties": {
+            "called": {
+              "default": "",
+              "description": "The call that was made, by its name in the API the caller called.\nEmpty in an error read from a document written before 0.7.0.",
+              "type": "string"
+            },
             "code": {
               "const": "wrong_addressing",
               "type": "string"
             },
             "detail": {
-              "description": "Which call was made, and what to call instead.",
+              "description": "Which call was made, and what to call instead, in prose.",
               "type": "string"
             },
             "expected": {
               "description": "The mode this session is in, named as the wire value.",
               "type": "string"
+            },
+            "instead": {
+              "default": null,
+              "description": "A different call to make instead, named as `called` is. `null`\nwhen there is none: this session has no call for the question, or\nthe call was right and only what it was given addresses the other\nmode, which `detail` says.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "code",
             "expected",
-            "detail"
+            "detail",
+            "called",
+            "instead"
           ],
           "type": "object"
         },

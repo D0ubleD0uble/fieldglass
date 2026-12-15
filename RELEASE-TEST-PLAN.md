@@ -1899,6 +1899,12 @@ wind speed from 0.21 to 75.2.
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
+  extension never shows this error's text, since it asks `addressing` first.
+  The conformance suite records each case's `called` and `instead` and both
+  runners compare them, both runners check that each name is a method on
+  their `Handle`, and `one-handle.test.ts` checks it through the built addon.
+
 - **#1071, `findMessages` and `variable`.** They are API only: the extension
   calls neither, and nothing in its UI changes. `tests/find_by_name.rs` checks
   them on committed fixtures against what `grib_ls -w` keeps, and the
