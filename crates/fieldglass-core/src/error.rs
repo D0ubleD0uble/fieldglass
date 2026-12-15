@@ -60,10 +60,9 @@ pub enum FieldglassError {
     /// damaged, as opposed to [`Self::UnsupportedSection`] (#1061).
     ///
     /// For GRIB2, "reserves" means reserved in the tables this build knows
-    /// (WMO GRIB2 tables version 35), and only in a message whose §1 states
-    /// that version or an earlier one. Version 0, the experimental tables,
-    /// counts as one of those. Template numbers are excepted: see
-    /// [`Self::UnsupportedSection`].
+    /// (WMO GRIB2 tables version 37), and only in a message whose §1 states
+    /// that version or an earlier published one (1 to 37). Template numbers
+    /// are excepted: see [`Self::UnsupportedSection`].
     ///
     /// The long tail, deliberately (#554): a variant per message would be a
     /// hundred of them. A recurring *shape* earns a variant; a one-off does
@@ -87,15 +86,16 @@ pub enum FieldglassError {
     /// Only for what the format defines: a value in a code table's range for
     /// local use counts, a reserved one is [`Self::Parse`] (#1061). Two
     /// exceptions, because a later edition of a table can define a value the
-    /// one this build knows (WMO GRIB2 tables version 35) reserves, so a file
+    /// one this build knows (WMO GRIB2 tables version 37) reserves, so a file
     /// that uses it may be valid and only not read here:
     ///
     /// - A template number (GRIB2 Code Tables 3.1, 4.0 and 5.0, GRIB1's data
     ///   representation type) this build does not read is this variant,
     ///   whether the table defines the number or reserves it.
-    /// - A GRIB2 value reserved in version 35 is this variant in a message
-    ///   whose §1 states a newer master tables version (36 to 254), or 255,
-    ///   which says only local tables are in use.
+    /// - A GRIB2 value reserved in version 37 is this variant in a message
+    ///   whose §1 states a newer master tables version (38 to 254), 0, the
+    ///   experimental tables, or 255, which says only local tables are in
+    ///   use.
     ///
     /// Every reader returns it, for a filter, codec, compression or data type
     /// as well, so its text is `unsupported: …` and names no section; a GRIB

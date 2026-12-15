@@ -7,13 +7,15 @@
 //! mean different things to a caller (#1061):
 //!
 //! - **Reserved**: the edition of the table this build knows (WMO GRIB2
-//!   tables version 35) gives the value no meaning. In a message that follows
-//!   that edition or an earlier one the section is read as damaged:
-//!   [`FieldglassError::Parse`]. A message whose §1 states a newer master
-//!   tables version (36 to 254) may use a value that edition assigned, and
-//!   one that states 255 uses only local tables, which may use the whole
-//!   range; so there the same value is a valid file this build does not
-//!   read: [`FieldglassError::UnsupportedSection`]. See [`Tables`].
+//!   tables version 37) gives the value no meaning. In a message that follows
+//!   that edition or an earlier published one (1 to 37) the section is read
+//!   as damaged: [`FieldglassError::Parse`]. A message whose §1 states a
+//!   newer master tables version (38 to 254) may use a value that edition
+//!   assigned, one that states 0 follows the experimental tables, whose
+//!   entries this build does not know, and one that states 255 uses only
+//!   local tables, which may use the whole range; so there the same value is
+//!   a valid file this build does not read:
+//!   [`FieldglassError::UnsupportedSection`]. See [`Tables`].
 //! - **Local use**: valid GRIB2 whose meaning a center defines, which this
 //!   build does not read. [`FieldglassError::UnsupportedSection`].
 //! - **Missing (255)**: the section does not state the value. Every caller
@@ -92,7 +94,8 @@ pub(crate) const BIFOURIER_SUB_TRUNCATION: CodeTable = CodeTable {
 };
 
 /// The edition of the WMO GRIB2 master tables a message follows: §1 octet 10
-/// (Code Table 1.0), which decides what a reserved value means.
+/// (Code Table 1.0, now Common Code Table C-0), which decides what a reserved
+/// value means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Tables {
     master_version: u8,
@@ -100,8 +103,12 @@ pub(crate) struct Tables {
 
 impl Tables {
     /// The newest master tables version whose reserved ranges this build
-    /// knows.
-    pub(crate) const KNOWN_VERSION: u8 = 35;
+    /// knows: the `wmo-im/GRIB2` release the generated tables and the
+    /// code-table snapshot are pinned to (`WMO_TAG` in
+    /// `tools/gen_wmo_grib2_tables.py`). The ten tables whose reserved values
+    /// are refused here (3.8, 3.11, 3.12, 3.13, 3.25, 5.4, 5.5, 5.6, 5.7 and
+    /// 5.25) are the same in versions 35 to 38 (#2156).
+    pub(crate) const KNOWN_VERSION: u8 = 37;
 
     /// A message that follows the edition this build knows.
     pub(crate) const KNOWN: Self = Self {
@@ -113,19 +120,28 @@ impl Tables {
         Self { master_version }
     }
 
-    /// Why a value version 35 reserves may still be a valid one in this
+    /// Why a value version 37 reserves may still be a valid one in this
     /// message, as a clause a refusal can show, or `None` when it cannot be
     /// and the reserved value is damage.
     ///
-    /// - 36 to 254: the message follows a newer edition, which may define it.
+    /// - 38 to 254: the message follows a newer edition, which may define it.
     /// - 255: GRIB2 §1 note 2, only local tables are in use, and they may use
     ///   the whole range of a table, its reserved entries included.
-    /// - 0 (experimental) to 35: the known edition or an earlier one, whose
-    ///   reserved ranges this build knows. Version 0 is read as the known
-    ///   edition.
+    /// - 0: the experimental tables of Code Table 1.0 (Common Code Table
+    ///   C-0). They are no published edition, so this build does not know
+    ///   what they define, and treats them as it does local tables (#2156).
+    /// - 1 to 37: the known edition or an earlier one. The ten tables above
+    ///   only gained entries from one edition to the next (eccodes' copies of
+    ///   versions 1 to 35, and WMO's of 35 to 38), so a value the known
+    ///   edition reserves was reserved in every earlier one too.
     pub(crate) fn reserved_may_be_defined(self) -> Option<String> {
         match self.master_version {
-            0..=Self::KNOWN_VERSION => None,
+            0 => Some(
+                "this message uses the experimental tables (master tables version 0), \
+                 which may define it"
+                    .to_string(),
+            ),
+            1..=Self::KNOWN_VERSION => None,
             255 => Some(
                 "this message uses only local tables (master tables version 255), \
                  which may define it"
@@ -195,6 +211,19 @@ impl CodeTable {
 mod tests {
     use super::*;
 
+    /// The known edition is the one the code-table snapshot, and so the
+    /// generated tables, are pinned to: bumping `WMO_TAG` without moving
+    /// [`Tables::KNOWN_VERSION`] fails here (#2156).
+    #[test]
+    fn the_known_edition_is_the_pinned_wmo_release() {
+        let snapshot = include_str!("../tests/fixtures/wmo_code_tables.ref.json");
+        let source = format!(
+            "\"source\": \"wmo-im/GRIB2 release v{}\"",
+            Tables::KNOWN_VERSION
+        );
+        assert!(snapshot.contains(&source), "the snapshot is not {source}");
+    }
+
     #[test]
     fn each_range_gets_its_kind() {
         let parse = |e: FieldglassError| matches!(e, FieldglassError::Parse(_));
@@ -211,8 +240,9 @@ mod tests {
         assert!(parse(PRECISION.refuse("x", None, 254, known)));
     }
 
-    /// A reserved value is damage up to the known edition and not read here
-    /// after it, or when only local tables are in use (255); local use and
+    /// A reserved value is damage in the known edition and the published
+    /// ones before it, and not read here after it, under the experimental
+    /// tables (0), or when only local tables are in use (255); local use and
     /// missing do not depend on the edition.
     #[test]
     fn a_newer_edition_makes_a_reserved_value_unread() {
@@ -220,11 +250,13 @@ mod tests {
         let unread = |e: FieldglassError| matches!(e, FieldglassError::UnsupportedSection(_));
         let t = &SPATIAL_DIFFERENCING_ORDER;
         for (version, may) in [
-            (0, false),
+            (0, true),
+            (1, false),
             (5, false),
-            (35, false),
+            (36, false),
+            (37, false),
             (255, true),
-            (36, true),
+            (38, true),
             (254, true),
         ] {
             let tables = Tables::of(version);
@@ -244,15 +276,20 @@ mod tests {
             );
             assert!(parse(t.refuse("x", None, 255, tables)), "version {version}");
         }
-        let FieldglassError::UnsupportedSection(text) = t.refuse("x", None, 3, Tables::of(36))
+        let FieldglassError::UnsupportedSection(text) = t.refuse("x", None, 3, Tables::of(38))
         else {
             panic!("a newer edition's reserved value is not read here");
         };
         assert!(
-            text.contains("reserved in Code Table 5.6 as of version 35")
-                && text.contains("version 36"),
+            text.contains("reserved in Code Table 5.6 as of version 37")
+                && text.contains("version 38"),
             "{text}"
         );
+        let FieldglassError::UnsupportedSection(text) = t.refuse("x", None, 3, Tables::of(0))
+        else {
+            panic!("a reserved value under the experimental tables is not read here");
+        };
+        assert!(text.contains("experimental tables"), "{text}");
         let FieldglassError::UnsupportedSection(text) = t.refuse("x", None, 3, Tables::of(255))
         else {
             panic!("a reserved value under local tables only is not read here");

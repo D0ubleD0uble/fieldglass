@@ -49831,7 +49831,7 @@
       }
     },
     {
-      "id": "error_class/grib2/reserved_under_tables_35",
+      "id": "error_class/grib2/reserved_under_tables_37",
       "fixture": "fieldglass/tests/fixtures/error_classes.grib2",
       "op": "decode",
       "args": {
@@ -49886,7 +49886,7 @@
       }
     },
     {
-      "id": "error_class/grib2/reserved_under_tables_36",
+      "id": "error_class/grib2/reserved_under_tables_38",
       "fixture": "fieldglass/tests/fixtures/error_classes.grib2",
       "op": "decode",
       "args": {
