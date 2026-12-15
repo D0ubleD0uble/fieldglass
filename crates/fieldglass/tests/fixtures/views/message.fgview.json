@@ -3,7 +3,7 @@
   "fieldglass": "0.7.0",
   "source": {
     "kind": "file",
-    "uri": "gfs_0p25_rh_2mb.grib2"
+    "uri": "./gfs_0p25_rh_2mb.grib2"
   },
   "selection": {
     "kind": "message",
@@ -69,7 +69,7 @@
   },
   "overlays": {
     "layers": {
-      "coastline": {
+      "coastlines": {
         "on": true,
         "color": "#ff8800",
         "width": 1.5
@@ -88,7 +88,7 @@
       "interval": 10.0,
       "only": false
     },
-    "vectors": null
+    "arrows": null
   },
   "compare": {
     "op": "a_minus_b",

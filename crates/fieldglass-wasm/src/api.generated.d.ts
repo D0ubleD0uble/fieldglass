@@ -713,6 +713,11 @@ export type ApiError =
    * messages *at all*, so answering "index 0 is outside the 0 available"
    * would tell a caller its index was wrong when its whole question was.
    * `Session::addressing` is what to ask first.
+   *
+   * The calls are data as well as prose (#2144), named as the API the
+   * caller called names them: a `Session` method in Rust, and in
+   * JavaScript the `Handle` method, the camelCase of the `Session` name
+   * (ADR-0006).
    */
   | {
     code: "wrong_addressing";
@@ -721,9 +726,21 @@ export type ApiError =
      */
     expected: string;
     /**
-     * Which call was made, and what to call instead.
+     * Which call was made, and what to call instead, in prose.
      */
     detail: string;
+    /**
+     * The call that was made, by its name in the API the caller called.
+     * Empty in an error read from a document written before 0.7.0.
+     */
+    called: string;
+    /**
+     * A different call to make instead, named as `called` is. `null`
+     * when there is none: this session has no call for the question, or
+     * the call was right and only what it was given addresses the other
+     * mode, which `detail` says.
+     */
+    instead: string | null;
   }
   /**
    * A source served fewer bytes than it was asked for.
@@ -2224,6 +2241,30 @@ export type MessageFingerprint =
      */
     dataPoints: number;
   };
+
+/**
+ * A GRIB message's identity as a view saves it: the fields of its
+ * `MessageFingerprint` the writer's build reported, by their wire names,
+ * `edition` among them.
+ *
+ * It is not a `MessageFingerprint`, because a view saved before the
+ * fingerprint gained a field leaves that field out, and a field left out is
+ * not one stated `null`: a saved identity is compared with a file's
+ * fingerprint on the fields both have (`matches`), so the
+ * older view still finds its message.
+ *
+ * Read from a view, it keeps only the fields `MessageFingerprint` has for
+ * its edition, and in a field that is an object, such as a surface or a
+ * statistical step, only the keys that object has: a view read and written
+ * again holds only keys this build knows, and a key left out stays left
+ * out. A surface states all three of its keys, and a statistical step its
+ * process, unit and length, `null` where the message has none: only the
+ * step's increment keys, which 0.6.2 added, may be left out within a field
+ * (`ViewSpec::check` refuses the rest). `check` also holds each field it
+ * states to the type the fingerprint gives that field. Build one from a
+ * fingerprint with `From`.
+ */
+export type MessageIdentity = { [key: string]: unknown };
 
 /**
  * One message's metadata, built on demand.
@@ -4610,6 +4651,52 @@ export interface ViewAnimation {
 }
 
 /**
+ * Arrows of a vector field.
+ */
+export interface ViewArrows {
+  /**
+   * Their color as `#rrggbb`, when the user picked one.
+   */
+  color?: string | null;
+  /**
+   * Whether they are drawn.
+   */
+  on?: boolean;
+  /**
+   * Whether the user picked the pair (#1048). A host keeps a picked pair
+   * when the view steps to another field on the same grid. A pair the
+   * host started on by itself, the u/v pair it found on the grid, steps
+   * with the field drawn instead, so the arrows stay at its level.
+   */
+  picked?: boolean;
+  /**
+   * The spacing between arrows, in CSS pixels.
+   */
+  spacing?: number | null;
+  /**
+   * The u component, named as `ViewSpec::selection` names a field: a
+   * message, or a variable (#1048). `null` is the field drawn, which is
+   * what a view written before u could be picked drew.
+   *
+   * Arrows are drawn at the slice the map draws, so a variable is held
+   * where the map is: its `y`, `x` and `indices` must equal those of
+   * `selection`, which must be a variable too, even
+   * on a dimension the component does not have. A view that says anything
+   * else is refused, naming the key, rather than drawn at the map's slice.
+   */
+  u?: ViewSelection | null;
+  /**
+   * The v component, named as `ViewSpec::selection` names a field, and
+   * held where the map is as `u` is.
+   */
+  v?: ViewSelection | null;
+  /**
+   * Their line weight in CSS pixels.
+   */
+  width?: number | null;
+}
+
+/**
  * The window on the map, for the latitude and longitude targets.
  */
 export interface ViewCamera {
@@ -4729,6 +4816,11 @@ export type ViewMode =
  */
 export interface ViewOverlays {
   /**
+   * Arrows of a vector field over the field drawn, from the u and v
+   * components it names.
+   */
+  arrows?: ViewArrows | null;
+  /**
    * The field's isolines.
    */
   contours?: ViewContours | null;
@@ -4737,16 +4829,11 @@ export interface ViewOverlays {
    */
   graticuleSpacing?: number | null;
   /**
-   * The map layers by name: `coastline`, `borders`, `lakes`, `rivers` and
-   * `graticule` in this build. A host draws the ones it has and reports a
-   * name it does not.
+   * The map layers by name: `coastlines`, `borders`, `lakes`, `rivers` and
+   * `graticule` in this build, named as the theme colors that draw them
+   * are. A host draws the ones it has and reports a name it does not.
    */
   layers?: { [key: string]: ViewLayer };
-  /**
-   * Arrows of a vector field over the field drawn, from the u and v
-   * components it names.
-   */
-  vectors?: ViewVectors | null;
 }
 
 /**
@@ -4819,6 +4906,9 @@ export interface ViewRange {
 /**
  * Which field of the source: a message by its identity, or a variable by
  * its name and its slice by dimension names.
+ *
+ * Each kind is `#[non_exhaustive]`, so it can gain a key: build one with
+ * `ViewSelection::message` or `ViewSelection::variable`.
  */
 export type ViewSelection =
   /**
@@ -4839,7 +4929,7 @@ export type ViewSelection =
      * file's fingerprint have, so one written before a key was added
      * still finds its message.
      */
-    identity: { [key: string]: unknown };
+    identity: MessageIdentity;
   }
   /**
    * A variable of a NetCDF file, a Zarr store or a GeoTIFF.
@@ -4872,10 +4962,19 @@ export type ViewSelection =
  *
  * Tagged by `kind`, so a source that is not a file can be added as a new
  * kind. `uri` is an absolute URI, or a reference relative to the view
- * document's own location (`gfs.grib2`, `../data/t2m.nc`), which a host
- * resolves against it. Which schemes and hosts a host opens is the host's
- * to decide: a view is data, and a host does not open a web address or
- * another machine's share on its say-so.
+ * document's own location, which a host resolves against it: a file beside
+ * the view is `./gfs.grib2`, one elsewhere `../data/t2m.nc`, each segment
+ * percent-encoded as in any URI. A bare name such as `gfs.grib2` is read the
+ * same way, as the file of that name beside the view. A writer uses one
+ * only when it has nothing to say where the file was, as the VS Code
+ * extension does for an exported PNG whose source shares no folder with it
+ * or is not a local file; since another file of that name may stand beside
+ * the view, a host that reads one says so. Which schemes and hosts a host
+ * opens is the host's to decide: a view is data, and a host does not open
+ * a web address or another machine's share on its say-so.
+ *
+ * Each kind is `#[non_exhaustive]`, so it can gain a key: build one with
+ * `ViewSource::file` or `ViewSource::store`.
  */
 export type ViewSource =
   /**
@@ -4908,7 +5007,8 @@ export type ViewSource =
  * the versioning rule in the module docs says.
  *
  * `#[non_exhaustive]`: build one with `ViewSpec::new` and assign the
- * groups, which are public fields.
+ * groups, which are public fields. `ViewSpec::default` is a view of this
+ * version that names nothing, every group left to the host.
  */
 export interface ViewSpec {
   /**
@@ -4969,52 +5069,6 @@ export interface ViewSpec {
    * The document's version: `VIEW_VERSION` for one this build writes.
    */
   version?: number;
-}
-
-/**
- * Arrows of a vector field.
- */
-export interface ViewVectors {
-  /**
-   * Their color as `#rrggbb`, when the user picked one.
-   */
-  color?: string | null;
-  /**
-   * Whether they are drawn.
-   */
-  on?: boolean;
-  /**
-   * Whether the user picked the pair (#1048). A host keeps a picked pair
-   * when the view steps to another field on the same grid. A pair the
-   * host started on by itself, the u/v pair it found on the grid, steps
-   * with the field drawn instead, so the arrows stay at its level.
-   */
-  picked?: boolean;
-  /**
-   * The spacing between arrows, in CSS pixels.
-   */
-  spacing?: number | null;
-  /**
-   * The u component, named as `ViewSpec::selection` names a field: a
-   * message, or a variable (#1048). `null` is the field drawn, which is
-   * what a view written before u could be picked drew.
-   *
-   * Arrows are drawn at the slice the map draws, so a variable is held
-   * where the map is: its `y`, `x` and `indices` must equal those of
-   * `selection`, which must be a variable too, even
-   * on a dimension the component does not have. A view that says anything
-   * else is refused, naming the key, rather than drawn at the map's slice.
-   */
-  u?: ViewSelection | null;
-  /**
-   * The v component, named as `ViewSpec::selection` names a field, and
-   * held where the map is as `u` is.
-   */
-  v?: ViewSelection | null;
-  /**
-   * Their line weight in CSS pixels.
-   */
-  width?: number | null;
 }
 
 /**

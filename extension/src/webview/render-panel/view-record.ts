@@ -300,6 +300,7 @@ function has(o: Obj, k: string): boolean {
 function statesIdentity(identity: SavedFingerprint, edition: "grib1" | "grib2"): boolean {
   const keys: readonly string[] = IDENTITY_KEYS[edition];
   if (!keys.every((k) => has(identity, k))) return false;
+  if (!statesNested(identity)) return false;
   const nulls = keys.filter((k) => identity[k] === null);
   if (nulls.length === 0) return true;
   const octets = identity.productOctets;
@@ -309,6 +310,25 @@ function statesIdentity(identity: SavedFingerprint, edition: "grib1" | "grib2"):
     typeof octets === "string" &&
     octets !== ""
   );
+}
+
+/** The keys a surface states, `null` where the message has none. */
+const SURFACE_KEYS = ["surfaceType", "scaleFactor", "scaledValue"] as const;
+/** The keys a statistical step states: all but the increment keys, which
+ *  0.6.2 added, so a step saved before then leaves them out. */
+const STEP_KEYS = ["process", "lengthUnit", "length"] as const;
+
+/** Whether each surface `identity` states is `null` or an object, and each
+ *  statistical step an object, stating its keys ({@link SURFACE_KEYS},
+ *  {@link STEP_KEYS}), as Rust's `ViewSpec::check` requires (#2153): a
+ *  surface of `{}` or of its type alone would match any level, and one
+ *  written as a list of its values is not how a view writes it. */
+function statesNested(identity: SavedFingerprint): boolean {
+  const states = (v: unknown, keys: readonly string[]) => isObj(v) && keys.every((k) => has(v, k));
+  const surfaceOk = (f: string) => !has(identity, f) || identity[f] === null || states(identity[f], SURFACE_KEYS);
+  if (!["firstSurface", "secondSurface"].every(surfaceOk)) return false;
+  const steps = identity.statistics;
+  return !Array.isArray(steps) || steps.every((s) => states(s, STEP_KEYS));
 }
 
 /** Whether `saved` is the identity of the message whose fingerprint is
@@ -332,9 +352,29 @@ export function sameFingerprint(saved: SavedFingerprint, current: unknown): bool
   }
   for (const [k, v] of Object.entries(saved)) {
     if (!has(now, k)) continue;
-    if (JSON.stringify(v) !== JSON.stringify(now[k])) return false;
+    if (!agrees(v, now[k])) return false;
   }
   return true;
+}
+
+/** Whether `saved` agrees with `now` on every key both have, at every
+ *  depth (#2153): objects on their shared keys, so a statistical step saved
+ *  before it gained its increment keys still matches; lists item by item
+ *  when they are as long; anything else when equal. Rust's
+ *  `MessageIdentity::matches` compares by the same rule. */
+function agrees(saved: unknown, now: unknown): boolean {
+  if (Array.isArray(saved) || Array.isArray(now)) {
+    return (
+      Array.isArray(saved) &&
+      Array.isArray(now) &&
+      saved.length === now.length &&
+      saved.every((v, i) => agrees(v, now[i]))
+    );
+  }
+  if (isObj(saved) && isObj(now)) {
+    return Object.entries(saved).every(([k, v]) => !has(now, k) || agrees(v, now[k]));
+  }
+  return JSON.stringify(saved) === JSON.stringify(now);
 }
 
 /** The source in `v`, or nothing when it is not one this build knows. */
@@ -530,6 +570,29 @@ function recordComponent(
   return { index: own ? String(own.index) : "", key: { variable: selection.variable } };
 }
 
+/** The map layers a ViewSpec names otherwise than this page does (#2149):
+ *  the view names each as the theme color that draws it
+ *  (`fieldglass.mapCoastlines`), and the page by the id its controls carry
+ *  (`color-coastline`). The page's record keeps its own ids, so a panel
+ *  saved by any earlier version restores its layers as it saved them. */
+const SPEC_LAYER_OF_PAGE: Readonly<Record<string, string>> = { coastline: "coastlines" };
+
+/** The ViewSpec's name for the page's layer `id`. */
+function specLayerName(id: string): string {
+  return has(SPEC_LAYER_OF_PAGE, id) ? SPEC_LAYER_OF_PAGE[id] : id;
+}
+
+/** The page's id for the ViewSpec's layer `name`, or nothing for a page id
+ *  the view names otherwise, which is no name of this view format: a view
+ *  that says `coastline` asks for no layer of this page's. */
+function pageLayerId(name: string): string | undefined {
+  for (const [id, spec] of Object.entries(SPEC_LAYER_OF_PAGE)) {
+    if (spec === name) return id;
+    if (id === name) return undefined;
+  }
+  return name;
+}
+
 /** A layer's color as a ViewSpec keeps it: the color the user picked, or
  *  `null` to follow the theme (the record's `colorUserSet`, #1340). */
 function pickedColor(color: string | undefined, userSet: boolean | undefined): string | null {
@@ -542,6 +605,15 @@ function pickedColor(color: string | undefined, userSet: boolean | undefined): s
 function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variables?: readonly RecordVariable[]): string[] {
   const v = variables?.find((x) => x.name === selection.variable);
   return v ? dimensionKeys(v) : Object.keys(selection.indices);
+}
+
+/** Whether the Bounds fields of `camera` form a window the renderer draws:
+ *  all four edges, each south and west edge below its north and east edge,
+ *  as `typedMapWindow` in main.ts and Rust's `manual_render_window` ask. A
+ *  manual box that is not one draws the grid's own window. */
+function drawnWindow(camera: NonNullable<ViewRecord["camera"]>): boolean {
+  const [latMin, latMax, lonMin, lonMax] = [camera.latMin, camera.latMax, camera.lonMin, camera.lonMax].map(numberOf);
+  return latMin !== null && latMax !== null && lonMin !== null && lonMax !== null && latMax > latMin && lonMax > lonMin;
 }
 
 /** `record` as the ViewSpec a view is shared as (#1528): the same groups,
@@ -557,6 +629,11 @@ function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variab
  *    central meridian, a world target's central meridian.
  *  - A color is kept only when the user picked it; otherwise `null`, which
  *    follows the theme.
+ *  - The page's `coastline` layer is `coastlines` and its `vectors` are
+ *    `arrows`, as the theme colors name them (#2149).
+ *  - A manual window whose Bounds fields form no box the renderer draws
+ *    ({@link drawnWindow}) is `auto`, which is what the page draws, so the
+ *    view is one a reader takes (#2153).
  *  - Field B and the arrows' U and V are named by index and identity; on
  *    a slice panel, Field B is the same variable at its held indices, and
  *    U and V are their variables at the map's, by dimension name.
@@ -594,7 +671,7 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
   }
   if (camera) {
     spec.camera = {
-      mode: camera.mode === "manual" ? "manual" : "auto",
+      mode: camera.mode === "manual" && drawnWindow(camera) ? "manual" : "auto",
       latMin: numberOf(camera.latMin),
       latMax: numberOf(camera.latMax),
       lonMin: numberOf(camera.lonMin),
@@ -603,8 +680,8 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
   }
   if (overlays) {
     const layers: NonNullable<NonNullable<ViewSpec["overlays"]>["layers"]> = {};
-    for (const [name, l] of Object.entries(overlays.layers ?? {})) {
-      Object.defineProperty(layers, name, {
+    for (const [id, l] of Object.entries(overlays.layers ?? {})) {
+      Object.defineProperty(layers, specLayerName(id), {
         value: { on: l.on === true, color: pickedColor(l.color, l.colorUserSet), width: numberOf(l.width) },
         enumerable: true,
         writable: true,
@@ -619,7 +696,7 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
       contours: c
         ? { on: c.on === true, color: pickedColor(c.color, c.colorUserSet), width: numberOf(c.width), interval: numberOf(c.interval), only: c.only === true }
         : null,
-      vectors: v
+      arrows: v
         ? {
             on: v.on === true,
             u: componentSelection(v.u, v.uKey, record.selection),
@@ -695,7 +772,9 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
   if (o) {
     const layers: Record<string, SavedLayer> = {};
     for (const [name, l] of Object.entries(o.layers ?? {})) {
-      Object.defineProperty(layers, name, {
+      const id = pageLayerId(name);
+      if (id === undefined) continue;
+      Object.defineProperty(layers, id, {
         value: pruned({ on: l.on === true, ...color(l.color), width: textOf(l.width) }),
         enumerable: true,
         writable: true,
@@ -703,7 +782,7 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
       });
     }
     const c = o.contours;
-    const v = o.vectors;
+    const v = o.arrows;
     const u = recordComponent(v?.u, variables);
     const vv = recordComponent(v?.v, variables);
     record.overlays = pruned({

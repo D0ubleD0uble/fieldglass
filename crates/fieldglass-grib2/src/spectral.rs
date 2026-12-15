@@ -100,9 +100,10 @@ fn simple_octets_read(t: &SpectralSimplePackingTemplate, j: u32) -> Option<usize
 /// or `None` where [`decode_spectral_complex`] refuses the template outright.
 fn complex_octets_read(t: &SpectralComplexPackingTemplate, j: u32) -> Option<usize> {
     let ks = u32::from(t.ks);
+    // A wide width is refused only where a value is packed (KS < J).
     if t.js != t.ks
         || t.js != t.ms
-        || t.bits_per_value > 32
+        || (t.bits_per_value > 32 && ks < j)
         || t.unpacked_subset_precision != 1
         || ks > j
     {
@@ -207,10 +208,10 @@ pub(crate) fn decode_spectral_simple(
         )));
     }
     if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "spectral_simple: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+        return Err(FieldglassError::packed_width(
+            "spectral_simple: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
 
     // Compute the coefficient count (checked + capped) BEFORE any allocation:
@@ -330,11 +331,14 @@ pub(crate) fn decode_spectral_complex(
             t.js, t.ks, t.ms
         )));
     }
-    if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "spectral_complex: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
+    // Only when a value is packed: a sub-truncation that is the whole
+    // truncation (KS = J) stores every coefficient unpacked and never reads
+    // bits per value, as eccodes does not. KS > J is damage, refused below.
+    if t.bits_per_value > 32 && u32::from(t.ks) < j {
+        return Err(FieldglassError::packed_width(
+            "spectral_complex: bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
     // The unpacked sub-truncation block is read as 4-byte IEEE floats
     // (`unpackedSubsetPrecision == 1`), the only width eccodes reads. Code
@@ -671,12 +675,6 @@ pub(crate) fn decode_bifourier(
             ));
         }
     };
-    if t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "bifourier_complex: bits_per_value {} exceeds 32",
-            t.bits_per_value
-        )));
-    }
     // Bound the attacker-controlled full truncation before allocating any
     // geometry array or the coefficient buffer.
     bifourier_max_count(gds.bif_i, gds.bif_j)?;
@@ -751,6 +749,15 @@ pub(crate) fn decode_bifourier(
     // each), then `size_bif - size_sub` simple-packed coefficients
     // (`bits_per_value` bits each).
     let packed_coeffs = size_bif - size_sub;
+    // Ahead of §7's length, which a wide field would fail first (#2155), and
+    // only when a coefficient is packed: a fully unpacked field never reads
+    // bits per value, as eccodes does not.
+    if packed_coeffs > 0 && t.bits_per_value > 32 {
+        return Err(FieldglassError::packed_width(
+            "bifourier_complex: bits_per_value",
+            t.bits_per_value.into(),
+        ));
+    }
     let unpacked_bytes = size_sub.checked_mul(unpacked_float_bytes).ok_or_else(|| {
         FieldglassError::Parse("bifourier_complex: unpacked block byte count overflows".into())
     })?;
@@ -1309,5 +1316,36 @@ mod tests {
         let g = bf_gds(2, 2, TRUNC_RECTANGLE);
         let err = decode_bifourier(&[0u8; 512], &t, &g, 99).expect_err("reject");
         assert!(format!("{err:?}").contains("reconstructs 36"));
+    }
+
+    /// A field with no packed coefficient never reads bits per value, so a
+    /// wide one decodes, as eccodes does not check it; with a packed
+    /// coefficient the same width is refused, ahead of §7's length (#2155).
+    #[test]
+    fn a_wide_bits_per_value_is_refused_only_where_a_value_is_packed() {
+        let assert_unsupported = |err: FieldglassError| {
+            assert!(
+                matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("of 40 bits")),
+                "{err:?}"
+            );
+        };
+        // Spectral complex, J = 1: KS = 1 is the whole field, KS = 0 is not.
+        let block = f32_be(&[10.0, 20.0, 30.0, 40.0, 50.0, 60.0]);
+        let whole = complex_template(0.0, 0, 0, 40, 2_000_000, 1);
+        let c = decode_spectral_complex(&block, &whole, 1, 1, 1).expect("fully unpacked");
+        assert_eq!(c.coefficients, [10.0, 20.0, 30.0, 40.0, 50.0, 60.0]);
+        let part = complex_template(0.0, 0, 0, 40, 2_000_000, 0);
+        assert_unsupported(decode_spectral_complex(&block, &part, 1, 1, 1).expect_err("packed"));
+        // Bi-Fourier, a 2 × 2 rectangle: a sub-truncation of 2 is the whole
+        // field, 1 is not. §7 is the 36 unpacked coefficients only.
+        let g = bf_gds(2, 2, TRUNC_RECTANGLE);
+        let ds = f32_be(&[1.5; 36]);
+        let mut whole = bf_template(TRUNC_RECTANGLE, 0, 0, 2, 1);
+        whole.bits_per_value = 40;
+        let c = decode_bifourier(&ds, &whole, &g, 36).expect("fully unpacked");
+        assert_eq!(c.coefficients, [1.5; 36]);
+        let mut part = bf_template(TRUNC_RECTANGLE, 0, 0, 1, 1);
+        part.bits_per_value = 40;
+        assert_unsupported(decode_bifourier(&ds, &part, &g, 36).expect_err("packed"));
     }
 }

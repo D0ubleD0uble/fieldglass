@@ -879,7 +879,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 1,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 1,
+          "rangeRefusal": null
         }
       }
     },
@@ -926,7 +930,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -972,8 +986,13 @@
       },
       "expect": {
         "error": {
+          "called": "probeCombined",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "variables",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "decodeSlice",
+          "rangeRefusal": null
         }
       }
     }

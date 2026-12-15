@@ -640,6 +640,9 @@ struct Probe {
     missing: &'static str,
     /// How the message is read.
     read: fn(Vec<u8>) -> &'static str,
+    /// Defined values that leave this fixture damaged for a reason of its
+    /// own, such as a data section sized for another value.
+    damaged_when: &'static [u8],
 }
 
 /// What opening and decoding message 0 of `bytes` through `Session` gives:
@@ -673,11 +676,13 @@ fn bifourier_outcome(bytes: Vec<u8>) -> &'static str {
 /// the decoder refuses, read through `Session` under several tables editions
 /// and held to WMO's class for it in the snapshot (#2156). A value reserved
 /// in the known edition is `decode` in a message that follows it or an
-/// earlier one, and `unsupported` in one that follows the next edition, the
-/// experimental tables (0), or local tables only (255). Local use is
-/// `unsupported` and missing is damage, whatever the edition, and a value the
-/// table defines reads the same under every edition. So a reserved range WMO
-/// changes in a new release fails here once the snapshot is regenerated.
+/// earlier one, and `unsupported` in one that follows a newer edition (38 and
+/// 254 here), the experimental tables (0), or local tables only (255). Local
+/// use is `unsupported` and missing is damage, whatever the edition. A value
+/// the table defines reads the same under every edition, and is not damage
+/// unless the fixture cannot take it for a reason of its own, listed per
+/// probe. So a reserved range WMO changes in a new release fails here once
+/// the snapshot is regenerated.
 #[test]
 fn every_reserved_value_follows_the_wmo_snapshot() {
     let snapshot: serde_json::Value = serde_json::from_str(
@@ -692,8 +697,11 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
     let refused = snapshot["refused"].as_object().expect("a refused block");
     let session: fn(Vec<u8>) -> &'static str = session_outcome;
     let bifourier: fn(Vec<u8>) -> &'static str = bifourier_outcome;
-    let probes = [
-        ("3.8", "healpix_n4_ring", 3, 39, "decode", session),
+    // The last column lists the defined values that make this fixture
+    // damaged for a reason of its own, and why. Every other defined value
+    // must not read as damage.
+    let probes: [(_, _, _, _, _, _, &[u8]); 16] = [
+        ("3.8", "healpix_n4_ring", 3, 39, "decode", session, &[]),
         (
             "3.11",
             "reduced_gaussian_pressure_level",
@@ -701,9 +709,10 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
             11,
             "decode",
             session,
+            &[],
         ),
-        ("3.12", "healpix_n4_ring", 3, 40, "decode", session),
-        ("3.13", "healpix_n4_ring", 3, 41, "decode", session),
+        ("3.12", "healpix_n4_ring", 3, 40, "decode", session, &[]),
+        ("3.13", "healpix_n4_ring", 3, 41, "decode", session, &[]),
         (
             "3.25",
             "bifourier_ellipse_ieee32",
@@ -711,10 +720,21 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
             23,
             "decode",
             bifourier,
+            // A rectangle or diamond holds another count of coefficients
+            // than the ellipse §5 states.
+            &[77, 99],
         ),
         // Group splitting coded missing decodes: the decode does not use it.
-        ("5.4", "complex_regular_latlon", 5, 21, "ok", session),
-        ("5.5", "complex_regular_latlon", 5, 22, "decode", session),
+        ("5.4", "complex_regular_latlon", 5, 21, "ok", session, &[]),
+        (
+            "5.5",
+            "complex_regular_latlon",
+            5,
+            22,
+            "decode",
+            session,
+            &[],
+        ),
         (
             "5.6",
             "complex_spd2_regular_latlon",
@@ -722,11 +742,61 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
             47,
             "decode",
             session,
+            // First order reads §7 at other offsets, whose group lengths then
+            // do not sum to the field.
+            &[1],
         ),
         // Template 5.4's precision, and the unpacked subset's in 5.51 and
         // 5.53.
-        ("5.7", "ieee32_regular_latlon", 5, 11, "decode", session),
-        ("5.7", "spectral_complex_t63", 5, 34, "decode", session),
+        (
+            "5.7",
+            "ieee32_regular_latlon",
+            5,
+            11,
+            "decode",
+            session,
+            // 64-bit floats: §7 holds half the values.
+            &[2],
+        ),
+        ("5.7", "spectral_complex_t63", 5, 34, "decode", session, &[]),
+        (
+            "5.7",
+            "ieee64_regular_latlon",
+            5,
+            11,
+            "decode",
+            session,
+            &[],
+        ),
+        (
+            "5.7",
+            "bifourier_ellipse_keepaxes",
+            5,
+            34,
+            "decode",
+            bifourier,
+            &[],
+        ),
+        (
+            "3.25",
+            "bifourier_rectangle_keepaxes",
+            3,
+            23,
+            "decode",
+            bifourier,
+            // The other shapes' counts, as for the ellipse.
+            &[88, 99],
+        ),
+        (
+            "3.25",
+            "bifourier_diamond_no_axes",
+            3,
+            23,
+            "decode",
+            bifourier,
+            // The other shapes' counts, as for the ellipse.
+            &[77, 88],
+        ),
         (
             "5.7",
             "bifourier_ellipse_ieee32",
@@ -734,6 +804,8 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
             34,
             "decode",
             bifourier,
+            // 64-bit floats overrun the 32-bit unpacked subset §7 holds.
+            &[2],
         ),
         (
             "5.25",
@@ -742,16 +814,20 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
             20,
             "decode",
             bifourier,
+            &[],
         ),
-    ]
-    .map(|(table, fixture, section, offset, missing, read)| Probe {
-        table,
-        fixture,
-        section,
-        offset,
-        missing,
-        read,
-    });
+    ];
+    let probes = probes.map(
+        |(table, fixture, section, offset, missing, read, damaged_when)| Probe {
+            table,
+            fixture,
+            section,
+            offset,
+            missing,
+            read,
+            damaged_when,
+        },
+    );
     let mut probed: Vec<&str> = probes.iter().map(|p| p.table).collect();
     probed.sort_unstable();
     probed.dedup();
@@ -759,8 +835,20 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
     in_snapshot.sort_unstable();
     assert_eq!(probed, in_snapshot, "every refused table is probed");
 
-    let versions = [0, 1, KNOWN_TABLES_VERSION, KNOWN_TABLES_VERSION + 1, 255];
+    let versions = [
+        0,
+        1,
+        KNOWN_TABLES_VERSION,
+        KNOWN_TABLES_VERSION + 1,
+        254,
+        255,
+    ];
     let mut reserved_seen = 0;
+    let mut wrong = Vec::new();
+    // Each defined value some probe reads without damage, so a defined value
+    // misread as damage cannot hide behind a fixture that cannot take it.
+    let mut read_clean = std::collections::BTreeSet::new();
+    let mut defined = std::collections::BTreeSet::new();
     for probe in &probes {
         let block = &refused[probe.table];
         let classes = if block["kind"] == "flag" {
@@ -793,14 +881,37 @@ fn every_reserved_value_follows_the_wmo_snapshot() {
                 WmoClass::Defined => got[0],
             });
             reserved_seen += usize::from(class == WmoClass::Reserved);
-            assert_eq!(
-                got, want,
-                "Code Table {} value {value} ({class:?}) in {} under tables versions \
-                 {versions:?}",
-                probe.table, probe.fixture
-            );
+            if class == WmoClass::Defined {
+                defined.insert((probe.table, value));
+                if got[0] != "decode" {
+                    read_clean.insert((probe.table, value));
+                }
+            }
+            // A value the table defines is not damage, unless this fixture
+            // cannot take it.
+            let damaged = class == WmoClass::Defined
+                && (got[0] == "decode") != probe.damaged_when.contains(&value);
+            if got != want || damaged {
+                wrong.push(format!(
+                    "Code Table {} value {value} ({class:?}) in {}: {got:?}, want {want:?}",
+                    probe.table, probe.fixture
+                ));
+            }
         }
     }
+    assert!(
+        wrong.is_empty(),
+        "under tables versions {versions:?}:\n{}",
+        wrong.join("\n")
+    );
+    // No committed fixture is first-order spatially differenced, so order 1
+    // is read only in the second-order fixture, which cannot take it.
+    let unread: Vec<_> = defined.difference(&read_clean).copied().collect();
+    assert_eq!(
+        unread,
+        [("5.6", 1)],
+        "defined values no probe reads without damage"
+    );
     // A floor, so a sweep that lined nothing up cannot pass.
     assert!(reserved_seen > 2000, "only {reserved_seen} reserved values");
 }

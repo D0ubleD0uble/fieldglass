@@ -299,6 +299,72 @@ fn complex_group_offsets_missing_from_section_7_are_refused_before_the_output() 
     assert_refused(largest, result, "offsets need 33554432 bits but §7 holds 0");
 }
 
+/// The pass that counts a group's bits ahead of the output refuses a group
+/// wider than 32 bits as the decode would (#2155): 33 to 64 bits is a width
+/// this build does not read, wider is damage. Here the width reference makes
+/// the one group over 4 Mi points that wide; without its own check the pass
+/// would count the group's bits and call §7 short instead.
+#[test]
+fn a_wide_complex_group_is_refused_by_its_width_ahead_of_the_output() {
+    for (width, unsupported) in [(40u8, true), (65, false)] {
+        let (largest, result) = decode(restate(
+            COMPLEX,
+            2048,
+            2048,
+            |t| one_group(t, 2048 * 2048, width),
+            &[0, 5],
+        ));
+        let err = result.expect_err("refused");
+        assert!(largest < REFUSAL_BUDGET, "{largest} bytes before: {err}");
+        assert!(
+            err.to_string()
+                .contains(&format!("group 0 of {width} bits")),
+            "{err}"
+        );
+        assert_eq!(
+            matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
+            unsupported,
+            "{width} bits: {err:?}"
+        );
+    }
+}
+
+/// The same for second-order packing (5.50002): one group whose stored
+/// width, at 8 bits, is 40 or 65.
+#[test]
+fn a_wide_second_order_group_is_refused_by_its_width_ahead_of_the_output() {
+    let length = 2048u32 * 2048 - 2;
+    for (width, unsupported) in [(40u8, true), (65, false)] {
+        let mut ds = vec![width]; // the group's width, at 8 bits
+        ds.extend_from_slice(&length.to_be_bytes()); // its length, at 32 bits
+        ds.push(0); // its first-order value, at 8 bits
+        let (largest, result) = decode(restate(
+            SECOND_ORDER,
+            2048,
+            2048,
+            |t| {
+                t[9] = 8; // width of first-order values
+                t[10..14].copy_from_slice(&1u32.to_be_bytes());
+                t[18] = 8; // width of widths
+                t[19] = 32; // width of lengths
+            },
+            &ds,
+        ));
+        let err = result.expect_err("refused");
+        assert!(largest < REFUSAL_BUDGET, "{largest} bytes before: {err}");
+        assert!(
+            err.to_string()
+                .contains(&format!("group 0 of {width} bits")),
+            "{err}"
+        );
+        assert_eq!(
+            matches!(err.kind(), FieldglassError::UnsupportedSection(_)),
+            unsupported,
+            "{width} bits: {err:?}"
+        );
+    }
+}
+
 /// Second-order (5.50002) with every group-table field zero bits wide: 4 Mi
 /// groups for nothing, three tables of them (the largest 16 MiB) stored
 /// before the lengths were summed.

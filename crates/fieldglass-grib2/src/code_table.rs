@@ -94,7 +94,8 @@ pub(crate) const BIFOURIER_SUB_TRUNCATION: CodeTable = CodeTable {
 };
 
 /// The edition of the WMO GRIB2 master tables a message follows: §1 octet 10
-/// (Code Table 1.0), which decides what a reserved value means.
+/// (Code Table 1.0, now Common Code Table C-0), which decides what a reserved
+/// value means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Tables {
     master_version: u8,
@@ -126,9 +127,9 @@ impl Tables {
     /// - 38 to 254: the message follows a newer edition, which may define it.
     /// - 255: GRIB2 §1 note 2, only local tables are in use, and they may use
     ///   the whole range of a table, its reserved entries included.
-    /// - 0: Code Table 1.0's experimental tables. They are no published
-    ///   edition, so this build does not know what they define, and treats
-    ///   them as it does local tables (#2156).
+    /// - 0: the experimental tables of Code Table 1.0 (Common Code Table
+    ///   C-0). They are no published edition, so this build does not know
+    ///   what they define, and treats them as it does local tables (#2156).
     /// - 1 to 37: the known edition or an earlier one. The ten tables above
     ///   only gained entries from one edition to the next (eccodes' copies of
     ///   versions 1 to 35, and WMO's of 35 to 38), so a value the known

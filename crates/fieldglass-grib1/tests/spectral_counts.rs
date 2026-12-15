@@ -220,3 +220,36 @@ fn a_width_the_decode_refuses_reports_no_counts() {
         assert_eq!(r.spectral_counts_disagree(0), None);
     }
 }
+
+/// A complex message whose sub-truncation is the whole truncation (KS = J)
+/// packs no value, so a wide bits per value is never read and the message
+/// decodes (#2155): it still says its section holds octets past the
+/// truncation, as it does at any other width. The fixture's KS is 20, so J,
+/// K and M (GDS octets 7-12) become 20 over T63's section.
+#[test]
+fn a_wide_width_that_packs_no_value_still_reports_counts() {
+    let at_truncation = |t: u16, bits: u8| {
+        let mut bytes = COMPLEX.to_vec();
+        let gds =
+            8 + (usize::from(bytes[8]) << 16 | usize::from(bytes[9]) << 8 | usize::from(bytes[10]));
+        for i in 0..3 {
+            bytes[gds + 6 + 2 * i..gds + 8 + 2 * i].copy_from_slice(&t.to_be_bytes());
+        }
+        let bds = bds_offset(&bytes);
+        assert_eq!(bytes[bds + 16], 20, "the fixture's KS");
+        bytes[bds + 10] = bits;
+        reader(&bytes)
+    };
+    let narrow = at_truncation(20, 16);
+    let note = narrow
+        .spectral_counts_disagree(0)
+        .expect("T63's section is longer than T20 reads");
+    let wide = at_truncation(20, 40);
+    let decoded = wide.decode_spectral_message(0).expect("KS = J decodes");
+    assert_eq!(decoded.counts_disagree.as_deref(), Some(note.as_str()));
+    assert_eq!(wide.spectral_counts_disagree(0), Some(note));
+    // One degree more packs values, and the width is refused again.
+    let packed = at_truncation(21, 40);
+    assert!(packed.decode_spectral_message(0).is_err());
+    assert_eq!(packed.spectral_counts_disagree(0), None);
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "source": {
+    "kind": "file",
+    "uri": "   "
+  },
+  "selection": {
+    "kind": "variable",
+    "variable": "t2m",
+    "y": "latitude",
+    "x": "longitude",
+    "indices": {}
+  }
+}
