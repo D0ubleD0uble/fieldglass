@@ -74,6 +74,9 @@ serde_json = { workspace = true, optional = true }
 # feature, so nothing a host links carries it.
 fieldglass-core = { path = "../fieldglass-core", version = "=0.6.2", default-features = false, features = ["serde", "testing"] }
 serde_json = { workspace = true }
+# The committed views collection is append-only (ADR-0023): `tests/view_spec.rs`
+# pins every file in it by SHA-256.
+sha2 = { workspace = true }
 # This crate itself, with `schema`, so the schema tests run under `cargo test`
 # although the feature is off by default (#927); a test behind it would
 # otherwise be skipped by the gate and pass while checking nothing. A
@@ -94,7 +97,7 @@ fieldglass = { path = ".", default-features = false, features = ["schema"] }
 # Not `schema` or `conformance`: both exist for this repository's own tooling,
 # and a default feature cannot be taken back once the crate is published
 # without breaking whoever relied on it (#927).
-default = ["grib1", "grib2", "netcdf", "zarr", "geotiff", "render", "analysis", "fetchplan"]
+default = ["grib1", "grib2", "netcdf", "zarr", "geotiff", "render", "analysis", "fetchplan", "view"]
 
 # --- Formats -----------------------------------------------------------------
 # One feature per decoder, all on by default, so `Session` dispatches over the
@@ -135,6 +138,13 @@ geotiff = ["dep:fieldglass-geotiff"]
 # onto the render raster; it is compiled only when both are on.
 render = ["fieldglass-core/render"]
 analysis = ["fieldglass-core/analysis"]
+
+# Views as documents (#1528, ADR-0023): `ViewSpec`, its JSON reader and writer,
+# and the view a PNG carries in an `iTXt` chunk. It names a map target, a scale
+# and a combination of two fields, so it takes both surfaces, and it reads and
+# writes JSON, so it takes `serde_json`. The addon names it; the browser bundle
+# does not bind the reader yet and so does not carry it.
+view = ["render", "analysis", "dep:serde_json"]
 
 # JSON Schema derives on every API type (ADR-0006 decision 2), which is what the
 # hosts' TypeScript declarations are generated from (#574). Needed only to
@@ -194,7 +204,7 @@ fetchplan = ["dep:fieldglass-fetchplan", "grib2"]
 # skipped, and a suite that silently skips is the gate that fails open. Asking
 # for `conformance` therefore asks for what it drives, and a build that declines
 # a feature declines the suite with it.
-conformance = ["dep:serde_json", "grib1", "grib2", "netcdf", "geotiff", "render", "analysis"]
+conformance = ["dep:serde_json", "grib1", "grib2", "netcdf", "geotiff", "render", "analysis", "view"]
 
 
 [[example]]

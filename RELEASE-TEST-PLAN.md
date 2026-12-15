@@ -292,6 +292,8 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
 | `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t383.grib2`, `spectral_simple_t63.grib2`, `healpix_n4_ring.grib2`, `eta_lambert_msg0.grib2`; `S: samples/mirs_swath.nc` | 27 |
+| `F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2` | 28 |
+| `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`; `B: samples/0.6.0/ncep_air_daily_2024.nc` | 30 |
 
 ---
 
@@ -1538,6 +1540,97 @@ two lines read on the page.
       `A decoded · B masked (no data)` or the other way round. Where both
       have values it reads `A decoded · B decoded`. Failure looks like a
       blank map point whose line says both sides are decoded.
+
+---
+
+## 28. Copy View, Save View, Open View and the PNG footer (#1528)
+
+That a saved view reopens with the same picture, that the clipboard holds
+the view, and that a PNG reads back to it are checked by
+`view-file.test.ts` in a real webview. What no test judges is the buttons'
+place, the messages' wording, and whether the footer reads well.
+
+**`F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2`**
+(open a message in a render panel).
+
+- [ ] **Copy View as JSON.** Set a colormap, Reverse, Flip Y and a manual
+      range, then press Copy View as JSON beside Export PNG. Paste into a
+      new untitled file: it is indented JSON with `"version": 2`, the file
+      under `source`, the message under `selection` with its `identity`, and
+      `"orientation": "flipped"`. The status line says the view was copied.
+      Failure looks like nothing on the clipboard, or `flipY` in the text.
+- [ ] **Save View… and Open View….** Press Save View…; the dialog offers
+      the PNG's name ending `.fgview.json` in the file's folder. Save it.
+      Close the panel and the editor. Right-click the `.fgview.json` in the
+      Explorer and choose Open View…. A panel opens on the same message with
+      the same picture and the same controls. Run Fieldglass: Open View… from
+      the Command Palette too, and pick the file. Failure looks like a panel
+      on another message, a control back at its default, or an error.
+- [ ] **A moved folder.** Move the folder holding the file and the view, and
+      open the view again: it still finds the file. Failure looks like
+      "could not be read".
+- [ ] **A view from elsewhere is refused in words.** Edit the saved view's
+      `source.uri` to `file://server/share/x.grib2` and open it: an error
+      names the host and nothing opens. Change `version` to `3`: the error
+      says a newer Fieldglass wrote it.
+- [ ] **The PNG footer.** Export PNG… and open the PNG. Under the map, one
+      gray line names the file, the parameter, the level and time, the
+      colormap (with "reversed" when set) and `Fieldglass` with this
+      version. Nothing overlaps the color bar. Then run Open View… and pick
+      the PNG: it opens the same view. Export once more to a folder beside
+      the file's (`../exports/`) and open that PNG too: it still finds the
+      file. Failure looks like a cut-off footer, "carries no Fieldglass
+      view", or "could not be read".
+
+---
+
+## 30. The pages follow the color theme: controls, focus, icons, motion, map colors (#1056)
+
+`extension/src/test/suite/theme-complete.test.ts` holds the computed colors
+of a select, a checkbox, a radio button, a slider and a color picker to the
+theme's in Light Modern, Dark Modern, High Contrast and High Contrast Light,
+the focus ring on each, the codicon font loading with no CSP violation, the
+busy bar and playback under `workbench.reduceMotion`, and a customized
+graticule color drawn on the map. What no test sees is how it looks: an open
+select's list, the check marks, the slider, and the icons.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc` and
+`crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`.**
+
+- [ ] **Every control in four themes.** Open the NetCDF file and open each
+      section of the drawer. Switch through Light Modern, Dark Modern, High
+      Contrast and High Contrast Light (Preferences: Color Theme). In each,
+      open the Projection select: the list is drawn in the theme's colors,
+      not white on a dark theme or black on a light one. The checkboxes and
+      radio buttons are boxes and circles in the theme's input colors, with a
+      tick or dot when on; the color pickers are framed like the number
+      boxes. Failure looks like a white select or a browser-gray checkbox in
+      Dark Modern or High Contrast, or a tick you cannot see.
+- [ ] **Focus ring.** Press Tab through the drawer: every select, checkbox,
+      radio button, color picker and button shows a 2px ring in the theme's
+      focus color when it has the focus. In High Contrast, a control under
+      the pointer has a dashed outline. Failure looks like a control that
+      takes the focus with no ring.
+- [ ] **Icons.** The Controls button ends in a chevron, the Contents button
+      in the editor starts with one, and the zoom buttons are magnifiers with
+      `+` and `-`. Narrow the panel until the drawer moves under the map: the
+      chevron turns to point down. Failure looks like an empty box or a
+      missing glyph, which would mean the font did not load.
+- [ ] **Reduced motion.** On `B: samples/0.6.0/ncep_air_daily_2024.nc`,
+      `air`, press play, then set `workbench.reduceMotion` to `on`: playback
+      pauses. Press play again: it plays. Change the colormap while it
+      draws: the busy bar in the corner is a still bar, not a moving one.
+      Failure looks like playback running on when the setting comes on, or a
+      bar that still slides.
+- [ ] **Map colors from the theme.** Open the GRIB2 file, tick Coastlines and
+      Graticule, then add `"workbench.colorCustomizations":
+      { "fieldglass.mapGraticule": "#ff00ff", "fieldglass.mapCoastlines":
+      "#00ff00" }` to the user settings: the lines turn magenta and green,
+      and their color pickers follow. Pick a color in the panel: it stays
+      when the theme changes. Export PNG: the lines in the PNG are the
+      colors on screen, and the title and color bar labels are dark on white
+      as before. Remove the setting: the lines go back to the theme's
+      foreground.
 
 ---
 

@@ -49,6 +49,12 @@ use fieldglass::{
     VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
 use fieldglass::{Finding, Reference, Rule};
+// A view as a document (#1528), behind `view`, a default feature.
+use fieldglass::{
+    ViewAnimation, ViewCamera, ViewColormap, ViewCompare, ViewContours, ViewLayer, ViewMode,
+    ViewOverlays, ViewPlots, ViewProjection, ViewRange, ViewSelection, ViewSource, ViewSpec,
+    ViewVectors,
+};
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
@@ -342,6 +348,22 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("Case", Class::Suite, "one case"),
     ("RecordedCase", Class::Suite, "a case and what it produced"),
     ("Suite", Class::Suite, "the whole recording"),
+    // --- view.rs: a view as a document every host reads (#1528) -----------
+    ("ViewSpec", Class::Wire, ""),
+    ("ViewSource", Class::Wire, ""),
+    ("ViewSelection", Class::Wire, ""),
+    ("ViewColormap", Class::Wire, ""),
+    ("ViewMode", Class::Wire, ""),
+    ("ViewRange", Class::Wire, ""),
+    ("ViewProjection", Class::Wire, ""),
+    ("ViewCamera", Class::Wire, ""),
+    ("ViewOverlays", Class::Wire, ""),
+    ("ViewLayer", Class::Wire, ""),
+    ("ViewContours", Class::Wire, ""),
+    ("ViewVectors", Class::Wire, ""),
+    ("ViewCompare", Class::Wire, ""),
+    ("ViewAnimation", Class::Wire, ""),
+    ("ViewPlots", Class::Wire, ""),
 ];
 
 /// Types re-exported from another crate at this crate's root, which the source
@@ -984,6 +1006,71 @@ fn every_wire_type_round_trips_through_json() {
         "Error",
         r#"{"code":"invalid_option","detail":"x","rangeRefusal":null}"#,
     );
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"invalid_view","detail":"x","newerVersion":3,"newerWriter":null}"#,
+    );
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"invalid_view","detail":"x","newerVersion":null,"newerWriter":"0.8.0"}"#,
+    );
+    // A view (#1528): the two committed documents state every group, and
+    // each group and tagged variant is stated alone as well.
+    round_trip::<ViewSpec>(
+        "ViewSpec",
+        include_str!("fixtures/views/message.fgview.json"),
+    );
+    round_trip::<ViewSpec>(
+        "ViewSpec",
+        include_str!("fixtures/views/variable.fgview.json"),
+    );
+    round_trip::<ViewSource>("ViewSource", r#"{"kind":"file","uri":"t.nc"}"#);
+    round_trip::<ViewSource>("ViewSource", r#"{"kind":"store","uri":"file:///s.zarr"}"#);
+    round_trip::<ViewSelection>(
+        "ViewSelection",
+        r#"{"kind":"message","index":2,"identity":{"edition":"grib1","parameter":11}}"#,
+    );
+    round_trip::<ViewSelection>(
+        "ViewSelection",
+        r#"{"kind":"variable","variable":"t","y":"lat","x":"lon","indices":{"lat":0,"time":2}}"#,
+    );
+    round_trip::<ViewColormap>("ViewColormap", r#"{"name":"viridis","reverse":false}"#);
+    round_trip::<ViewMode>("ViewMode", r#""auto""#);
+    round_trip::<ViewMode>("ViewMode", r#""manual""#);
+    round_trip::<ViewRange>("ViewRange", r#"{"mode":"manual","min":1.0,"max":null}"#);
+    round_trip::<ViewProjection>(
+        "ViewProjection",
+        r#"{"target":"orthographic","preset":null,"centerLat":45.0,"centerLon":10.0,"resampling":"nearest","orientation":"north_up"}"#,
+    );
+    round_trip::<ViewCamera>(
+        "ViewCamera",
+        r#"{"mode":"manual","latMin":-10.0,"latMax":10.0,"lonMin":170.0,"lonMax":190.0}"#,
+    );
+    round_trip::<ViewLayer>(
+        "ViewLayer",
+        r##"{"on":true,"color":"#000000","width":1.0}"##,
+    );
+    round_trip::<ViewContours>(
+        "ViewContours",
+        r#"{"on":true,"color":null,"width":0.8,"interval":null,"only":true}"#,
+    );
+    round_trip::<ViewVectors>(
+        "ViewVectors",
+        r##"{"on":true,"v":{"kind":"message","index":1,"identity":{"edition":"grib2"}},"spacing":24.0,"color":"#ffffff","width":1.0}"##,
+    );
+    round_trip::<ViewOverlays>(
+        "ViewOverlays",
+        r#"{"layers":{"coastline":{"on":true,"color":null,"width":null}},"graticuleSpacing":null,"contours":null,"vectors":null}"#,
+    );
+    round_trip::<ViewCompare>("ViewCompare", r#"{"op":"ratio","fieldB":null}"#);
+    round_trip::<ViewAnimation>(
+        "ViewAnimation",
+        r#"{"dim":"time","speed":0.5,"loop":false}"#,
+    );
+    round_trip::<ViewPlots>(
+        "ViewPlots",
+        r#"{"zonal":false,"line":true,"lineAxis":"level"}"#,
+    );
     round_trip::<DecodeOptions>("DecodeOptions", r#"{"dtype":"f64"}"#);
     round_trip::<DisplayDecodeOptions>("DisplayDecodeOptions", r#"{"reduction":1,"dtype":"auto"}"#);
     round_trip::<SliceRequest>(
@@ -1233,6 +1320,21 @@ const RENDER_OPTIONS_JSON: &str = r#"{"projection":"equirectangular","projection
 /// The wire types the round-trip test covers, so it can be held to the
 /// classification rather than to whoever last edited the list.
 const ROUND_TRIPPED: &[&str] = &[
+    "ViewSpec",
+    "ViewSource",
+    "ViewSelection",
+    "ViewColormap",
+    "ViewMode",
+    "ViewRange",
+    "ViewProjection",
+    "ViewCamera",
+    "ViewOverlays",
+    "ViewLayer",
+    "ViewContours",
+    "ViewVectors",
+    "ViewCompare",
+    "ViewAnimation",
+    "ViewPlots",
     "SourceFormat",
     "Dtype",
     "AxisUnits",
@@ -1371,6 +1473,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
         Error::no_such_variable(String::new()),
         Error::ambiguous_variable(String::new(), Vec::new()),
         Error::Canceled,
+        Error::invalid_view(String::new()),
     ];
     let mut codes: Vec<String> = every_variant.iter().map(|e| e.code().to_string()).collect();
     codes.sort();
@@ -1408,6 +1511,7 @@ fn the_error_codes_are_the_ones_the_suite_pins() {
                 | Error::NoSuchVariable { .. }
                 | Error::AmbiguousVariable { .. }
                 | Error::Canceled
+                | Error::InvalidView { .. }
         );
         assert!(named, "an Error variant this test does not name: {e:?}");
     }
@@ -1471,6 +1575,8 @@ const MODULES: &[(&str, &str)] = &[
     // a host sends (#1081). The planner's own types are scanned from its files,
     // through `PLANNER_MODULES`.
     ("fetchplan.rs", include_str!("../src/fetchplan.rs")),
+    // A view as a document (#1528).
+    ("view.rs", include_str!("../src/view.rs")),
     // The default palette of a difference or a direction (#1972), which
     // declares the `PaletteSubject` a host sends.
     (
@@ -2423,6 +2529,21 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<RangeRefusal>("RangeRefusal");
     check_schema::<RangeRefusalReason>("RangeRefusalReason");
     check_schema::<RangeEnd>("RangeEnd");
+    check_schema::<ViewSpec>("ViewSpec");
+    check_schema::<ViewSource>("ViewSource");
+    check_schema::<ViewSelection>("ViewSelection");
+    check_schema::<ViewColormap>("ViewColormap");
+    check_schema::<ViewMode>("ViewMode");
+    check_schema::<ViewRange>("ViewRange");
+    check_schema::<ViewProjection>("ViewProjection");
+    check_schema::<ViewCamera>("ViewCamera");
+    check_schema::<ViewOverlays>("ViewOverlays");
+    check_schema::<ViewLayer>("ViewLayer");
+    check_schema::<ViewContours>("ViewContours");
+    check_schema::<ViewVectors>("ViewVectors");
+    check_schema::<ViewCompare>("ViewCompare");
+    check_schema::<ViewAnimation>("ViewAnimation");
+    check_schema::<ViewPlots>("ViewPlots");
     check_schema::<Stats>("Stats");
     check_schema::<Values>("Values");
     check_schema::<Raster>("Raster");
@@ -2497,6 +2618,21 @@ fn no_wire_schema_hides_an_optional_element_array() {
 
 /// The wire types the schema test covers — see [`assert_covers_every_wire_type`].
 const SCHEMA_CHECKED: &[&str] = &[
+    "ViewSpec",
+    "ViewSource",
+    "ViewSelection",
+    "ViewColormap",
+    "ViewMode",
+    "ViewRange",
+    "ViewProjection",
+    "ViewCamera",
+    "ViewOverlays",
+    "ViewLayer",
+    "ViewContours",
+    "ViewVectors",
+    "ViewCompare",
+    "ViewAnimation",
+    "ViewPlots",
     "Georef",
     "Field",
     "DisplayField",
@@ -2677,6 +2813,10 @@ const SENT: &[&str] = &[
     "CandidateOptions",
     "Query",
     "SourceSpec",
+    // A view is a document a host writes, saves and hands back (#1528): read
+    // with every key but its version optional, so a view a few lines long is
+    // one. `read_view` requires the version itself.
+    "ViewSpec",
 ];
 
 /// Wire types that are deliberately not in the schema, with the reason.
@@ -2908,6 +3048,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
         DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
+        ViewSpec, ViewSource, ViewSelection, ViewColormap, ViewMode, ViewRange, ViewProjection, ViewCamera, ViewOverlays, ViewLayer, ViewContours, ViewVectors, ViewCompare, ViewAnimation, ViewPlots,
         PaletteSubject,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);

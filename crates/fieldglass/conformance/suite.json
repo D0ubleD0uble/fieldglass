@@ -9,6 +9,7 @@
     "closed",
     "decode",
     "invalid_option",
+    "invalid_view",
     "no_such_message",
     "no_such_variable",
     "not_fetched",
@@ -55198,6 +55199,1529 @@
         "error": {
           "code": "wrong_addressing",
           "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/read/message",
+      "fixture": "fieldglass/tests/fixtures/views/message.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "animation": null,
+        "camera": {
+          "latMax": null,
+          "latMin": null,
+          "lonMax": null,
+          "lonMin": null,
+          "mode": "auto"
+        },
+        "colormap": {
+          "name": "viridis",
+          "reverse": true
+        },
+        "compare": {
+          "fieldB": {
+            "identity": {
+              "dimensions": [
+                135,
+                95
+              ],
+              "edition": "grib1",
+              "extensionOctets": "000000000000000000000000",
+              "gridNumber": null,
+              "gridType": 5,
+              "levelOctets": [
+                1,
+                44
+              ],
+              "levelType": 100,
+              "localCentre": null,
+              "p1": 0,
+              "p2": 12,
+              "parameter": 32,
+              "referenceTime": "2010-05-24T00:00:00Z",
+              "tableVersion": 2,
+              "timeRange": 10,
+              "timeUnit": 1
+            },
+            "index": 0,
+            "kind": "message"
+          },
+          "op": "a_minus_b"
+        },
+        "fieldglass": "0.7.0",
+        "overlays": {
+          "contours": {
+            "color": null,
+            "interval": 10.0,
+            "on": true,
+            "only": false,
+            "width": 0.8
+          },
+          "graticuleSpacing": 15.0,
+          "layers": {
+            "coastline": {
+              "color": "#ff8800",
+              "on": true,
+              "width": 1.5
+            },
+            "graticule": {
+              "color": null,
+              "on": true,
+              "width": null
+            }
+          },
+          "vectors": null
+        },
+        "plots": {
+          "line": false,
+          "lineAxis": null,
+          "zonal": true
+        },
+        "projection": {
+          "centerLat": null,
+          "centerLon": -45.0,
+          "orientation": "flipped",
+          "preset": "south",
+          "resampling": "bilinear",
+          "target": "polar_stereographic"
+        },
+        "range": {
+          "max": 100.0,
+          "min": 0.5,
+          "mode": "manual"
+        },
+        "scaleMode": "log10",
+        "selection": {
+          "identity": {
+            "dataPoints": 1038240,
+            "derivedForecast": null,
+            "dimensions": [
+              1440,
+              721
+            ],
+            "discipline": 0,
+            "edition": "grib2",
+            "ensembleMember": null,
+            "ensembleType": null,
+            "firstSurface": {
+              "scaleFactor": 0,
+              "scaledValue": 200,
+              "surfaceType": 100
+            },
+            "forecastTime": 0,
+            "forecastTimeUnit": 1,
+            "gridTemplate": 0,
+            "localCentre": null,
+            "parameterCategory": 1,
+            "parameterNumber": 1,
+            "productOctets": null,
+            "productTemplate": 0,
+            "rangeEnd": null,
+            "referenceTime": "2026-09-04T00:00:00Z",
+            "secondSurface": {
+              "scaleFactor": 0,
+              "scaledValue": 0,
+              "surfaceType": 255
+            },
+            "statistics": []
+          },
+          "index": 0,
+          "kind": "message"
+        },
+        "source": {
+          "kind": "file",
+          "uri": "gfs_0p25_rh_2mb.grib2"
+        },
+        "version": 2
+      }
+    },
+    {
+      "id": "view/read/variable",
+      "fixture": "fieldglass/tests/fixtures/views/variable.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "animation": {
+          "dim": "time",
+          "loop": true,
+          "speed": 2.0
+        },
+        "camera": {
+          "latMax": 60.5,
+          "latMin": -10.0,
+          "lonMax": 250.0,
+          "lonMin": 170.0,
+          "mode": "manual"
+        },
+        "colormap": null,
+        "compare": {
+          "fieldB": {
+            "indices": {
+              "lat": 0,
+              "level": 0,
+              "lon": 0,
+              "time": 3
+            },
+            "kind": "variable",
+            "variable": "t",
+            "x": "lon",
+            "y": "lat"
+          },
+          "op": "mean"
+        },
+        "fieldglass": "0.7.0",
+        "overlays": null,
+        "plots": {
+          "line": true,
+          "lineAxis": "level",
+          "zonal": false
+        },
+        "projection": {
+          "centerLat": null,
+          "centerLon": null,
+          "orientation": "north_up",
+          "preset": null,
+          "resampling": "nearest",
+          "target": "equirectangular"
+        },
+        "range": {
+          "max": null,
+          "min": null,
+          "mode": "auto"
+        },
+        "scaleMode": "linear",
+        "selection": {
+          "indices": {
+            "lat": 0,
+            "level": 1,
+            "lon": 0,
+            "time": 3
+          },
+          "kind": "variable",
+          "variable": "t",
+          "x": "lon",
+          "y": "lat"
+        },
+        "source": {
+          "kind": "store",
+          "uri": "file:///data/era5.zarr"
+        },
+        "version": 2
+      }
+    },
+    {
+      "id": "view/read/minimal",
+      "fixture": "fieldglass/tests/fixtures/views/minimal.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "animation": null,
+        "camera": null,
+        "colormap": null,
+        "compare": null,
+        "fieldglass": null,
+        "overlays": null,
+        "plots": null,
+        "projection": null,
+        "range": null,
+        "scaleMode": null,
+        "selection": {
+          "indices": {},
+          "kind": "variable",
+          "variable": "t2m",
+          "x": "longitude",
+          "y": "latitude"
+        },
+        "source": {
+          "kind": "file",
+          "uri": "file:///data/t2m.nc"
+        },
+        "version": 2
+      }
+    },
+    {
+      "id": "view/read/extra_keys",
+      "fixture": "fieldglass/tests/fixtures/views/extra_keys.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "animation": null,
+        "camera": {
+          "latMax": null,
+          "latMin": null,
+          "lonMax": null,
+          "lonMin": null,
+          "mode": "auto"
+        },
+        "colormap": {
+          "name": "viridis",
+          "reverse": true
+        },
+        "compare": {
+          "fieldB": {
+            "identity": {
+              "dimensions": [
+                135,
+                95
+              ],
+              "edition": "grib1",
+              "extensionOctets": "000000000000000000000000",
+              "gridNumber": null,
+              "gridType": 5,
+              "levelOctets": [
+                1,
+                44
+              ],
+              "levelType": 100,
+              "localCentre": null,
+              "p1": 0,
+              "p2": 12,
+              "parameter": 32,
+              "referenceTime": "2010-05-24T00:00:00Z",
+              "tableVersion": 2,
+              "timeRange": 10,
+              "timeUnit": 1
+            },
+            "index": 0,
+            "kind": "message"
+          },
+          "op": "a_minus_b"
+        },
+        "fieldglass": "0.7.0",
+        "overlays": {
+          "contours": {
+            "color": null,
+            "interval": 10.0,
+            "on": true,
+            "only": false,
+            "width": 0.8
+          },
+          "graticuleSpacing": 15.0,
+          "layers": {
+            "coastline": {
+              "color": "#ff8800",
+              "on": true,
+              "width": 1.5
+            },
+            "graticule": {
+              "color": null,
+              "on": true,
+              "width": null
+            }
+          },
+          "vectors": null
+        },
+        "plots": {
+          "line": false,
+          "lineAxis": null,
+          "zonal": true
+        },
+        "projection": {
+          "centerLat": null,
+          "centerLon": -45.0,
+          "orientation": "flipped",
+          "preset": "south",
+          "resampling": "bilinear",
+          "target": "polar_stereographic"
+        },
+        "range": {
+          "max": 100.0,
+          "min": 0.5,
+          "mode": "manual"
+        },
+        "scaleMode": "log10",
+        "selection": {
+          "identity": {
+            "dataPoints": 1038240,
+            "derivedForecast": null,
+            "dimensions": [
+              1440,
+              721
+            ],
+            "discipline": 0,
+            "edition": "grib2",
+            "ensembleMember": null,
+            "ensembleType": null,
+            "firstSurface": {
+              "scaleFactor": 0,
+              "scaledValue": 200,
+              "surfaceType": 100
+            },
+            "forecastTime": 0,
+            "forecastTimeUnit": 1,
+            "gridTemplate": 0,
+            "localCentre": null,
+            "parameterCategory": 1,
+            "parameterNumber": 1,
+            "productOctets": null,
+            "productTemplate": 0,
+            "rangeEnd": null,
+            "referenceTime": "2026-09-04T00:00:00Z",
+            "secondSurface": {
+              "scaleFactor": 0,
+              "scaledValue": 0,
+              "surfaceType": 255
+            },
+            "statistics": []
+          },
+          "index": 0,
+          "kind": "message"
+        },
+        "source": {
+          "kind": "file",
+          "uri": "gfs_0p25_rh_2mb.grib2"
+        },
+        "version": 2
+      }
+    },
+    {
+      "id": "view/error/read/newer",
+      "fixture": "fieldglass/tests/fixtures/views/newer.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": 3,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/record_v1",
+      "fixture": "fieldglass/tests/fixtures/views/record_v1.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/unknown_target",
+      "fixture": "fieldglass/tests/fixtures/views/unknown_target.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/short_identity",
+      "fixture": "fieldglass/tests/fixtures/views/short_identity.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/newer_writer",
+      "fixture": "fieldglass/tests/fixtures/views/newer_writer.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": "99.0.0"
+        }
+      }
+    },
+    {
+      "id": "view/error/read/not_json",
+      "fixture": "fieldglass/tests/fixtures/views/message.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": 40,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/png/with_view",
+      "fixture": "fieldglass/tests/fixtures/views/with_view.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "view": {
+          "animation": null,
+          "camera": {
+            "latMax": null,
+            "latMin": null,
+            "lonMax": null,
+            "lonMin": null,
+            "mode": "auto"
+          },
+          "colormap": {
+            "name": "viridis",
+            "reverse": true
+          },
+          "compare": {
+            "fieldB": {
+              "identity": {
+                "dimensions": [
+                  135,
+                  95
+                ],
+                "edition": "grib1",
+                "extensionOctets": "000000000000000000000000",
+                "gridNumber": null,
+                "gridType": 5,
+                "levelOctets": [
+                  1,
+                  44
+                ],
+                "levelType": 100,
+                "localCentre": null,
+                "p1": 0,
+                "p2": 12,
+                "parameter": 32,
+                "referenceTime": "2010-05-24T00:00:00Z",
+                "tableVersion": 2,
+                "timeRange": 10,
+                "timeUnit": 1
+              },
+              "index": 0,
+              "kind": "message"
+            },
+            "op": "a_minus_b"
+          },
+          "fieldglass": "0.7.0",
+          "overlays": {
+            "contours": {
+              "color": null,
+              "interval": 10.0,
+              "on": true,
+              "only": false,
+              "width": 0.8
+            },
+            "graticuleSpacing": 15.0,
+            "layers": {
+              "coastline": {
+                "color": "#ff8800",
+                "on": true,
+                "width": 1.5
+              },
+              "graticule": {
+                "color": null,
+                "on": true,
+                "width": null
+              }
+            },
+            "vectors": null
+          },
+          "plots": {
+            "line": false,
+            "lineAxis": null,
+            "zonal": true
+          },
+          "projection": {
+            "centerLat": null,
+            "centerLon": -45.0,
+            "orientation": "flipped",
+            "preset": "south",
+            "resampling": "bilinear",
+            "target": "polar_stereographic"
+          },
+          "range": {
+            "max": 100.0,
+            "min": 0.5,
+            "mode": "manual"
+          },
+          "scaleMode": "log10",
+          "selection": {
+            "identity": {
+              "dataPoints": 1038240,
+              "derivedForecast": null,
+              "dimensions": [
+                1440,
+                721
+              ],
+              "discipline": 0,
+              "edition": "grib2",
+              "ensembleMember": null,
+              "ensembleType": null,
+              "firstSurface": {
+                "scaleFactor": 0,
+                "scaledValue": 200,
+                "surfaceType": 100
+              },
+              "forecastTime": 0,
+              "forecastTimeUnit": 1,
+              "gridTemplate": 0,
+              "localCentre": null,
+              "parameterCategory": 1,
+              "parameterNumber": 1,
+              "productOctets": null,
+              "productTemplate": 0,
+              "rangeEnd": null,
+              "referenceTime": "2026-09-04T00:00:00Z",
+              "secondSurface": {
+                "scaleFactor": 0,
+                "scaledValue": 0,
+                "surfaceType": 255
+              },
+              "statistics": []
+            },
+            "index": 0,
+            "kind": "message"
+          },
+          "source": {
+            "kind": "file",
+            "uri": "gfs_0p25_rh_2mb.grib2"
+          },
+          "version": 2
+        }
+      }
+    },
+    {
+      "id": "view/png/no_view",
+      "fixture": "fieldglass/tests/fixtures/views/no_view.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "view": null
+      }
+    },
+    {
+      "id": "view/error/png/truncated",
+      "fixture": "fieldglass/tests/fixtures/views/with_view.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": 60,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "decode",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/error/png/bad_crc",
+      "fixture": "fieldglass/tests/fixtures/views/view_bad_crc.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "decode",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/error/png/two_views",
+      "fixture": "fieldglass/tests/fixtures/views/two_views.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/png/compressed",
+      "fixture": "fieldglass/tests/fixtures/views/compressed_view.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/error/png/not_utf8",
+      "fixture": "fieldglass/tests/fixtures/views/view_not_utf8.png",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
+      "id": "view/error/png/not_a_png",
+      "fixture": "fieldglass/tests/fixtures/views/message.fgview.json",
+      "op": "viewInPng",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported_format",
+          "hasMessage": true
+        }
+      }
+    },
+    {
+      "id": "view/png/write",
+      "fixture": "fieldglass/tests/fixtures/views/no_view.png",
+      "op": "pngWithView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "view": {
+          "fieldglass": "0.7.0",
+          "projection": {
+            "centerLon": 150.0,
+            "orientation": "flipped",
+            "target": "mollweide"
+          },
+          "scaleMode": "log10",
+          "selection": {
+            "indices": {
+              "time": 1
+            },
+            "kind": "variable",
+            "variable": "t",
+            "x": "lon",
+            "y": "lat"
+          },
+          "source": {
+            "kind": "file",
+            "uri": "t.nc"
+          },
+          "version": 2
+        }
+      },
+      "expect": {
+        "length": 518,
+        "view": {
+          "animation": null,
+          "camera": null,
+          "colormap": null,
+          "compare": null,
+          "fieldglass": "0.7.0",
+          "overlays": null,
+          "plots": null,
+          "projection": {
+            "centerLat": null,
+            "centerLon": 150.0,
+            "orientation": "flipped",
+            "preset": null,
+            "resampling": null,
+            "target": "mollweide"
+          },
+          "range": null,
+          "scaleMode": "log10",
+          "selection": {
+            "indices": {
+              "time": 1
+            },
+            "kind": "variable",
+            "variable": "t",
+            "x": "lon",
+            "y": "lat"
+          },
+          "source": {
+            "kind": "file",
+            "uri": "t.nc"
+          },
+          "version": 2
+        }
+      }
+    },
+    {
+      "id": "view/png/write_over",
+      "fixture": "fieldglass/tests/fixtures/views/with_view.png",
+      "op": "pngWithView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "view": {
+          "fieldglass": "0.7.0",
+          "projection": {
+            "centerLon": 150.0,
+            "orientation": "flipped",
+            "target": "mollweide"
+          },
+          "scaleMode": "log10",
+          "selection": {
+            "indices": {
+              "time": 1
+            },
+            "kind": "variable",
+            "variable": "t",
+            "x": "lon",
+            "y": "lat"
+          },
+          "source": {
+            "kind": "file",
+            "uri": "t.nc"
+          },
+          "version": 2
+        }
+      },
+      "expect": {
+        "length": 518,
+        "view": {
+          "animation": null,
+          "camera": null,
+          "colormap": null,
+          "compare": null,
+          "fieldglass": "0.7.0",
+          "overlays": null,
+          "plots": null,
+          "projection": {
+            "centerLat": null,
+            "centerLon": 150.0,
+            "orientation": "flipped",
+            "preset": null,
+            "resampling": null,
+            "target": "mollweide"
+          },
+          "range": null,
+          "scaleMode": "log10",
+          "selection": {
+            "indices": {
+              "time": 1
+            },
+            "kind": "variable",
+            "variable": "t",
+            "x": "lon",
+            "y": "lat"
+          },
+          "source": {
+            "kind": "file",
+            "uri": "t.nc"
+          },
+          "version": 2
+        }
+      }
+    },
+    {
+      "id": "view/error/png/write_refused",
+      "fixture": "fieldglass/tests/fixtures/views/no_view.png",
+      "op": "pngWithView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "view": {
+          "camera": {
+            "latMin": 91.0
+          },
+          "version": 2
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
         }
       }
     }

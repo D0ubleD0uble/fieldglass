@@ -4,7 +4,7 @@
 // window reload. It is plain JSON and touches neither the page nor VS Code,
 // so the provider, the page and plain mocha all use this one module.
 //
-// The record is shaped as the cross-host ViewSpec planned in #1528 is:
+// The record is shaped as the cross-host ViewSpec (#1528, ADR-0023) is:
 // `source` and `selection` say which field, and the other groups say how it
 // is drawn. What belongs to this one page and would mean nothing to another
 // (the drawer, the list's scroll, a picture kept over a refusal) is under
@@ -12,12 +12,30 @@
 // does not know. A record of a newer version is refused, with its version
 // named, rather than read as this one.
 //
+// This record is version 1, the page's own: it keeps each control's text as
+// the control showed it, and which ends the page filled. The ViewSpec is
+// version 2, the document a view is shared as, with typed values and no
+// page bookkeeping. `viewSpecOf` moves a record to it, which is how every
+// record saved since #1065 migrates, and `recordOfView` moves a ViewSpec
+// back for the page to restore.
+//
 // It indexes records by the group names below and by dimension names, into
 // objects it builds itself. A map keyed by dimension names is written
 // through `setKey`, so a dimension named `__proto__` is an own key like any
 // other and never a prototype. So eslint-plugin-security's
 // object-injection rule is off for the file.
 /* eslint-disable security/detect-object-injection */
+
+import type {
+  MessageFingerprint,
+  Orientation,
+  Projection,
+  ProjectionPreset,
+  Resampling,
+  ViewSelection as SpecSelection,
+  ViewSpec,
+} from "../../api.generated";
+import { isWorldProjection } from "./shared";
 
 /** The record version this build writes and reads. */
 export const VIEW_RECORD_VERSION = 1;
@@ -237,21 +255,77 @@ export function readFingerprint(v: unknown): SavedFingerprint | undefined {
   return out;
 }
 
+type Grib1Key = keyof Extract<MessageFingerprint, { edition: "grib1" }>;
+type Grib2Key = keyof Extract<MessageFingerprint, { edition: "grib2" }>;
+
+/** The fields a message's identity has to state, by edition, before it is
+ *  matched to a message (#1528): which parameter, which level and which
+ *  time. They are the Rust `fieldglass::IDENTITY_KEYS`, which a view
+ *  document is refused without. Typed against the generated fingerprint,
+ *  so a field renamed in Rust fails to compile here rather than loosening
+ *  the match. */
+export const IDENTITY_KEYS: { grib1: readonly Grib1Key[]; grib2: readonly Grib2Key[] } = {
+  grib1: ["tableVersion", "parameter", "levelType", "levelOctets", "referenceTime", "timeUnit", "p1", "p2", "timeRange"],
+  grib2: [
+    "discipline",
+    "parameterCategory",
+    "parameterNumber",
+    "firstSurface",
+    "secondSurface",
+    "referenceTime",
+    "forecastTimeUnit",
+    "forecastTime",
+  ],
+};
+
+function has(o: Obj, k: string): boolean {
+  return Object.prototype.hasOwnProperty.call(o, k);
+}
+
+/** Whether `identity`, of `edition`, states every field {@link IDENTITY_KEYS}
+ *  names for it, none of them `null`, as Rust's `read_view` requires
+ *  (#1528). The one `null` allowed is a GRIB2 message of a product template
+ *  the reader does not parse: every field but `discipline` and
+ *  `referenceTime` is `null`, all of them, and `productOctets` holds the
+ *  template's octets, which say the parameter, level and time. */
+function statesIdentity(identity: SavedFingerprint, edition: "grib1" | "grib2"): boolean {
+  const keys: readonly string[] = IDENTITY_KEYS[edition];
+  if (!keys.every((k) => has(identity, k))) return false;
+  const nulls = keys.filter((k) => identity[k] === null);
+  if (nulls.length === 0) return true;
+  const octets = identity.productOctets;
+  return (
+    edition === "grib2" &&
+    keys.every((k) => (k === "discipline" || k === "referenceTime") !== nulls.includes(k)) &&
+    typeof octets === "string" &&
+    octets !== ""
+  );
+}
+
 /** Whether `saved` is the identity of the message whose fingerprint is
- *  `current`: equal on every field both have, and with at least one field
- *  in common. A field only one side has is not compared, so a fingerprint
- *  that gained a field since the view was saved still matches, and the
- *  fields both have still keep two messages apart. */
+ *  `current`: of one edition, both stating every field
+ *  {@link IDENTITY_KEYS} names for it, and equal on every field both have.
+ *  A field only one side has is not compared, so a fingerprint that gained
+ *  a field since the view was saved still matches, and the fields both
+ *  have still keep two messages apart. One shared field is not enough
+ *  (#1528): an identity that does not say which parameter, level and time
+ *  it is names no message. */
 export function sameFingerprint(saved: SavedFingerprint, current: unknown): boolean {
   const now = readFingerprint(current);
   if (!now) return false;
-  let shared = 0;
-  for (const [k, v] of Object.entries(saved)) {
-    if (!Object.prototype.hasOwnProperty.call(now, k)) continue;
-    if (JSON.stringify(v) !== JSON.stringify(now[k])) return false;
-    shared += 1;
+  // The edition is compared with the other fields below; a file's of
+  // another edition lacks this one's required fields in any case.
+  const edition = saved.edition;
+  if (edition !== "grib1" && edition !== "grib2") return false;
+  if (!statesIdentity(saved, edition)) return false;
+  for (const k of IDENTITY_KEYS[edition]) {
+    if (!has(now, k)) return false;
   }
-  return shared > 0;
+  for (const [k, v] of Object.entries(saved)) {
+    if (!has(now, k)) continue;
+    if (JSON.stringify(v) !== JSON.stringify(now[k])) return false;
+  }
+  return true;
 }
 
 /** The source in `v`, or nothing when it is not one this build knows. */
@@ -366,6 +440,258 @@ export function shareableView(record: ViewRecord): ViewRecord {
   const out = { ...record };
   delete out.page;
   return out;
+}
+
+/** The ViewSpec version this build writes (ADR-0023): Rust's
+ *  `fieldglass::VIEW_VERSION`. */
+export const VIEW_SPEC_VERSION = 2;
+
+/** The characters of a decimal number, sign and exponent included. What
+ *  `Number` then reads of them is a decimal number or nothing. */
+const DECIMAL = /^[\d.eE+-]+$/;
+
+/** A control's text as the number it says, or `null` for an empty field or
+ *  text that is not a finite decimal number. */
+function numberOf(text: string | undefined): number | null {
+  // Decimal only: `Number` also reads `0x10`, `0b1` and `0o7`, which no
+  // control means.
+  if (text === undefined || !DECIMAL.test(text.trim())) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** A number as a control shows it, or nothing for none. */
+function textOf(n: number | null | undefined): string | undefined {
+  return typeof n === "number" && Number.isFinite(n) ? String(n) : undefined;
+}
+
+/** Whether `identity` states its edition and every field {@link IDENTITY_KEYS}
+ *  names for it, `null` only as {@link statesIdentity} allows, as a ViewSpec
+ *  reader requires. */
+export function namesAMessage(identity: SavedFingerprint): boolean {
+  const edition = identity.edition;
+  if (edition !== "grib1" && edition !== "grib2") return false;
+  return statesIdentity(identity, edition);
+}
+
+/** A message by index and identity, as a ViewSpec names one; `null` when the
+ *  index is not a whole number or there is no identity that names it. */
+function messageSelection(index: string | number | undefined, identity: SavedFingerprint | null | undefined): SpecSelection | null {
+  const n = typeof index === "string" ? numberOf(index) : index;
+  if (n === null || n === undefined || !isIndex(n) || !identity || !namesAMessage(identity)) return null;
+  return { kind: "message", index: n, identity: { ...identity } };
+}
+
+/** A record's selection as a ViewSpec states it. A message the record kept
+ *  no identity for is left out: a shared view has to say which one it is. */
+function specSelection(selection: ViewSelection): SpecSelection | null {
+  if (selection.kind === "message") return messageSelection(selection.index, selection.key);
+  return { ...selection, indices: { ...selection.indices } };
+}
+
+/** A layer's color as a ViewSpec keeps it: the color the user picked, or
+ *  `null` to follow the theme (the record's `colorUserSet`, #1340). */
+function pickedColor(color: string | undefined, userSet: boolean | undefined): string | null {
+  return userSet === true && color !== undefined ? color : null;
+}
+
+/** The dimension names, in order, that a variable selection holds indices
+ *  for: the variable's own when `variables` has it, else the selection's
+ *  keys in the order they were written. */
+function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variables?: readonly RecordVariable[]): string[] {
+  const v = variables?.find((x) => x.name === selection.variable);
+  return v ? dimensionKeys(v) : Object.keys(selection.indices);
+}
+
+/** `record` as the ViewSpec a view is shared as (#1528): the same groups,
+ *  values typed, page bookkeeping left out, and each field named by
+ *  identity or by name rather than by position. This is how a record saved
+ *  since #1065, or before it through {@link readViewRecord}, migrates.
+ *
+ *  - `scale.log` is `scaleMode` `log10` or `linear`; `projection.flipY` is
+ *    `orientation` `flipped` or `north_up`.
+ *  - A control's text is its number, and `null` when empty or not one.
+ *  - The projection keeps the center the target uses: the orthographic
+ *    target's latitude and longitude, the polar target's hemisphere and
+ *    central meridian, a world target's central meridian.
+ *  - A color is kept only when the user picked it; otherwise `null`, which
+ *    follows the theme.
+ *  - Field B and the V component are named by index and identity; on a
+ *    slice panel, Field B is the same variable at its held indices, by
+ *    dimension name.
+ *
+ *  `fieldglass` is the version of the build that writes it. */
+export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variables?: readonly RecordVariable[]): ViewSpec {
+  const spec: ViewSpec = { version: VIEW_SPEC_VERSION, fieldglass };
+  if (record.source) spec.source = { ...record.source };
+  const selection = record.selection ? specSelection(record.selection) : null;
+  if (selection) spec.selection = selection;
+  const { colormap, scale, range, projection, camera, overlays, compare, animation, plots } = record;
+  if (colormap) spec.colormap = { name: colormap.name ?? null, reverse: colormap.reverse === true };
+  if (scale && scale.log !== undefined) spec.scaleMode = scale.log ? "log10" : "linear";
+  if (range) spec.range = { mode: range.mode === "manual" ? "manual" : "auto", min: numberOf(range.min), max: numberOf(range.max) };
+  if (projection) {
+    const target = projection.target ?? null;
+    const out: NonNullable<ViewSpec["projection"]> = {
+      target: target as Projection | null,
+      preset: null,
+      centerLat: null,
+      centerLon: null,
+      resampling: (projection.resampling ?? null) as Resampling | null,
+      orientation: projection.flipY === undefined ? null : projection.flipY ? "flipped" : "north_up",
+    };
+    if (target === "orthographic") {
+      out.centerLat = numberOf(projection.centerLat);
+      out.centerLon = numberOf(projection.centerLon);
+    } else if (target === "polar_stereographic") {
+      out.preset = (projection.polarPreset ?? null) as ProjectionPreset | null;
+      out.centerLon = numberOf(projection.centralMeridian);
+    } else if (target !== null && isWorldProjection(target)) {
+      out.centerLon = numberOf(projection.worldMeridian);
+    }
+    spec.projection = out;
+  }
+  if (camera) {
+    spec.camera = {
+      mode: camera.mode === "manual" ? "manual" : "auto",
+      latMin: numberOf(camera.latMin),
+      latMax: numberOf(camera.latMax),
+      lonMin: numberOf(camera.lonMin),
+      lonMax: numberOf(camera.lonMax),
+    };
+  }
+  if (overlays) {
+    const layers: NonNullable<NonNullable<ViewSpec["overlays"]>["layers"]> = {};
+    for (const [name, l] of Object.entries(overlays.layers ?? {})) {
+      Object.defineProperty(layers, name, {
+        value: { on: l.on === true, color: pickedColor(l.color, l.colorUserSet), width: numberOf(l.width) },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    const c = overlays.contours;
+    const v = overlays.vectors;
+    spec.overlays = {
+      layers,
+      graticuleSpacing: numberOf(overlays.graticuleSpacing),
+      contours: c
+        ? { on: c.on === true, color: pickedColor(c.color, c.colorUserSet), width: numberOf(c.width), interval: numberOf(c.interval), only: c.only === true }
+        : null,
+      vectors: v
+        ? { on: v.on === true, v: messageSelection(v.v, v.vKey), spacing: numberOf(v.spacing), color: pickedColor(v.color, v.colorUserSet), width: numberOf(v.width) }
+        : null,
+    };
+  }
+  if (compare) {
+    let fieldB: SpecSelection | null = messageSelection(compare.fieldB, compare.keyB);
+    const a = record.selection;
+    if (!fieldB && compare.indicesB && a?.kind === "variable") {
+      const names = namesOf(a, variables);
+      if (names.length === compare.indicesB.length) {
+        const indices: Record<string, number> = {};
+        names.forEach((n, i) => setKey(indices, n, compare.indicesB![i]));
+        fieldB = { kind: "variable", variable: a.variable, y: a.y, x: a.x, indices };
+      }
+    }
+    spec.compare = { op: compare.op ? compare.op : null, fieldB };
+  }
+  if (animation) spec.animation = { dim: animation.dim ?? null, speed: numberOf(animation.speed), loop: animation.loop === true };
+  if (plots) spec.plots = { zonal: plots.zonal === true, line: plots.line === true, lineAxis: plots.lineAxis ?? null };
+  return spec;
+}
+
+/** A ViewSpec as the record the page restores, the way back from
+ *  {@link viewSpecOf}: numbers as the text a control shows, `orientation`
+ *  as `flipY`, `scaleMode` as `scale.log`, a picked color with
+ *  `colorUserSet`, and the center on the field the target reads. A variable
+ *  Field B becomes its held indices in the dimension order of `variables`'
+ *  entry for it, or of its own keys. It has no `page`: a view opened from a
+ *  document starts with this page's own defaults. */
+export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable[]): ViewRecord {
+  const record: ViewRecord = { version: VIEW_RECORD_VERSION };
+  if (spec.source) record.source = { ...spec.source };
+  const sel = spec.selection;
+  if (sel) {
+    record.selection =
+      sel.kind === "message"
+        ? { kind: "message", index: sel.index, key: readFingerprint(sel.identity) ?? null }
+        : { kind: "variable", variable: sel.variable, y: sel.y, x: sel.x, indices: { ...sel.indices } };
+  }
+  const color = (c: string | null | undefined) => (c ? { color: c, colorUserSet: true } : { colorUserSet: false });
+  if (spec.colormap) record.colormap = pruned({ name: spec.colormap.name ?? undefined, reverse: spec.colormap.reverse === true });
+  if (spec.scaleMode) record.scale = { log: spec.scaleMode === "log10" };
+  if (spec.range) record.range = pruned({ mode: spec.range.mode ?? "auto", min: textOf(spec.range.min), max: textOf(spec.range.max) });
+  const p = spec.projection;
+  if (p) {
+    const target = p.target ?? undefined;
+    const center = textOf(p.centerLon);
+    const orientation: Orientation | null | undefined = p.orientation;
+    record.projection = pruned({
+      target,
+      centerLat: target === "orthographic" ? textOf(p.centerLat) : undefined,
+      centerLon: target === "orthographic" ? center : undefined,
+      polarPreset: target === "polar_stereographic" ? (p.preset ?? undefined) : undefined,
+      centralMeridian: target === "polar_stereographic" ? center : undefined,
+      worldMeridian: target !== undefined && isWorldProjection(target) ? center : undefined,
+      resampling: p.resampling ?? undefined,
+      flipY: orientation ? orientation === "flipped" : undefined,
+    });
+  }
+  if (spec.camera) {
+    const c = spec.camera;
+    record.camera = pruned({ mode: c.mode ?? "auto", latMin: textOf(c.latMin), latMax: textOf(c.latMax), lonMin: textOf(c.lonMin), lonMax: textOf(c.lonMax) });
+  }
+  const o = spec.overlays;
+  if (o) {
+    const layers: Record<string, SavedLayer> = {};
+    for (const [name, l] of Object.entries(o.layers ?? {})) {
+      Object.defineProperty(layers, name, {
+        value: pruned({ on: l.on === true, ...color(l.color), width: textOf(l.width) }),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    const c = o.contours;
+    const v = o.vectors;
+    record.overlays = pruned({
+      layers: Object.keys(layers).length > 0 ? layers : undefined,
+      graticuleSpacing: textOf(o.graticuleSpacing),
+      contours: c ? pruned({ on: c.on === true, ...color(c.color), width: textOf(c.width), interval: textOf(c.interval), only: c.only === true }) : undefined,
+      vectors: v
+        ? pruned({
+            on: v.on === true,
+            v: v.v?.kind === "message" ? String(v.v.index) : undefined,
+            vKey: v.v?.kind === "message" ? readFingerprint(v.v.identity) : undefined,
+            spacing: textOf(v.spacing),
+            ...color(v.color),
+            width: textOf(v.width),
+          })
+        : undefined,
+    });
+  }
+  const cmp = spec.compare;
+  if (cmp) {
+    const b = cmp.fieldB;
+    let indicesB: number[] | undefined;
+    if (b?.kind === "variable") indicesB = namesOf(b, variables).map((n) => (has(b.indices, n) ? b.indices[n] : 0));
+    record.compare = pruned({
+      op: cmp.op ?? undefined,
+      fieldB: b?.kind === "message" ? String(b.index) : undefined,
+      keyB: b?.kind === "message" ? readFingerprint(b.identity) : undefined,
+      indicesB,
+    });
+  }
+  if (spec.animation) {
+    const a = spec.animation;
+    record.animation = pruned({ dim: a.dim ?? undefined, speed: textOf(a.speed), loop: a.loop === true });
+  }
+  if (spec.plots) {
+    const pl = spec.plots;
+    record.plots = pruned({ zonal: pl.zonal === true, line: pl.line === true, lineAxis: pl.lineAxis ?? undefined });
+  }
+  return record;
 }
 
 /** A state saved before #1065, read into this version's groups. Its keys

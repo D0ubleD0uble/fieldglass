@@ -174,6 +174,24 @@ class Rendering(unittest.TestCase):
         out = self.render({"Grid": loose})
         self.assertIn("  [key: string]: unknown;", out)
 
+    def test_a_map_keyed_by_name_gets_a_typed_index_signature(self):
+        # A `BTreeMap<String, T>`, as a view's layers and held steps are (#1528).
+        maps = dict(
+            GRID,
+            properties={
+                "kind": {"type": "string"},
+                "layers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Grid"}},
+                "steps": {"type": "object", "additionalProperties": {"type": "integer"}},
+            },
+        )
+        out = self.render({"Grid": maps})
+        self.assertIn("layers?: { [key: string]: Grid };", out)
+        self.assertIn("steps?: { [key: string]: number };", out)
+        # A map's value is held to the same rules as any other schema.
+        bad = dict(GRID, properties={"m": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Gone"}}})
+        with self.assertRaises(gen.SchemaError):
+            self.render({"Grid": bad})
+
     def test_rust_links_become_plain_text(self):
         doc = (
             "See [`kind`](Self::kind), [`Session::message`](crate::Session::message), "

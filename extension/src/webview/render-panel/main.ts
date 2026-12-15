@@ -38,7 +38,9 @@ import {
   GRID_RELATIVE_NOTE,
   INVENTORY_HIDE_TITLE,
   INVENTORY_SHOW_TITLE,
+  EXPORT_FOOTER_H,
   exportCanvasWidth,
+  exportFooter,
   exportColumnHeight,
   exportLabelBoxes,
   exportMapScale,
@@ -77,12 +79,14 @@ import {
   type UnavailableGroup,
   zoomMapWindow,
 } from "./shared";
+import { toHexColor } from "./theme-color";
 import type { AxisValues, LineResult, ProbeResult, VariableInfo } from "../../native";
 import type {
   AxisResultReply,
   ContourErrorReply,
   ContourReadyReply,
   ExportPngDoneReply,
+  ViewDoneReply,
   LineResultReply,
   OverlayErrorReply,
   OverlayReadyReply,
@@ -91,21 +95,24 @@ import type {
   ZonalResultReply,
 } from "../../panel-protocol";
 import type { GridErrorMessage, GridReadyMessage, SliceAnswer } from "../../provider";
-import type { GridSupport, LeftOutCause, RangeRefusal } from "../../api.generated";
+import type { GridSupport, LeftOutCause, RangeRefusal, ViewSpec } from "../../api.generated";
 import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 import {
   type DrawerState,
   type InventoryState,
   readFingerprint,
   readViewRecord,
+  recordOfView,
   sameFingerprint,
   type SavedLayer,
   shareableView,
   sliceFromSelection,
   sliceSelection,
   VIEW_RECORD_VERSION,
+  VIEW_SPEC_VERSION,
   type ViewRecord,
   type ViewSelection,
+  viewSpecOf,
 } from "./view-record";
 
 /** The API VS Code gives a webview's page. */
@@ -135,6 +142,8 @@ interface PanelElements {
   "drawer-toggle": HTMLButtonElement;
   "export-csv": HTMLButtonElement;
   "export-png": HTMLButtonElement;
+  "copy-view": HTMLButtonElement;
+  "save-view": HTMLButtonElement;
   "flip-y": HTMLInputElement;
   "graticule-spacing": HTMLInputElement;
   "line-axis": HTMLSelectElement;
@@ -361,7 +370,15 @@ function withoutUndefined(state: ViewRecord): ViewRecord {
 // view the editor saved (#1055), until it saves one of its own. The page
 // restores it as it restores its own: each value only where it fits a
 // control here.
-if (DATA.seed && !api.getState()) api.setState(DATA.seed);
+// A panel opened from a saved view (#1528) starts from that view, a
+// ViewSpec, read into a record against this page's own variables, so a
+// slice's Field B is held at the indices it names.
+if (DATA.seed && !api.getState()) {
+  const seed = DATA.seed as { version?: unknown };
+  api.setState(seed.version === VIEW_SPEC_VERSION
+    ? withoutUndefined(recordOfView(seed as ViewSpec, DATA.slice ? DATA.slice.variables : undefined))
+    : DATA.seed);
+}
 // Save `patch` into the page's own part of its saved view, beside the
 // rest: a key set to undefined is taken out.
 function savePage(patch: NonNullable<ViewRecord['page']>) {
@@ -2994,16 +3011,22 @@ let lastOverlayKey: string | null = null;
 // The overlay layers, in draw order: the vector layers, then the
 // graticule on top. `flag` is the field the provider reads on an
 // overlayRequest; `name` is what it labels the projected runs with and
-// what the stroke styles key off. `themed` layers default to the
-// editor's foreground color (so they read on light and dark alike);
-// the water layers default to the blue baked into their color input.
+// what the stroke styles key off. Each layer's color comes from the
+// theme (#1056): `color` is the color the extension contributes for it
+// (`contributes.colors`), which a theme or the user's
+// workbench.colorCustomizations may set, and which by default is the
+// editor's foreground (so the lines read on light and dark alike) or,
+// for the water layers, a blue.
 const OVERLAY_LAYERS = [
-  { id: 'coastline', flag: 'coastlines', themed: true, alpha: 1 },
-  { id: 'borders', flag: 'borders', themed: true, alpha: 0.75 },
-  { id: 'lakes', flag: 'lakes', themed: false, alpha: 1 },
-  { id: 'rivers', flag: 'rivers', themed: false, alpha: 1 },
-  { id: 'graticule', flag: 'graticule', themed: true, alpha: 0.35 },
+  { id: 'coastline', flag: 'coastlines', color: 'fieldglass.mapCoastlines', alpha: 1 },
+  { id: 'borders', flag: 'borders', color: 'fieldglass.mapBorders', alpha: 0.75 },
+  { id: 'lakes', flag: 'lakes', color: 'fieldglass.mapLakes', alpha: 1 },
+  { id: 'rivers', flag: 'rivers', color: 'fieldglass.mapRivers', alpha: 1 },
+  { id: 'graticule', flag: 'graticule', color: 'fieldglass.mapGraticule', alpha: 0.35 },
 ];
+// The contours' and the arrows' colors, contributed the same way.
+const CONTOUR_COLOR = 'fieldglass.mapContours';
+const ARROW_COLOR = 'fieldglass.mapArrows';
 
 // The themed foreground color, read from CSS once and cached —
 // getComputedStyle reflows, and this is consulted on every resize tick.
@@ -3016,6 +3039,21 @@ function themedForeground() {
       .getPropertyValue('--vscode-foreground') || '#ffffff').trim() || '#ffffff';
   }
   return overlayFg;
+}
+// A color the extension contributes (#1056), as the page sees it: VS Code
+// gives a webview every theme color as a --vscode-* variable, the id's
+// dots made dashes. Read and cached as the foreground is. Unset, which only
+// a host that did not load the extension's manifest would leave it, the
+// line falls back to the foreground, as it was drawn before.
+const themeColors = new Map<string, string>();
+function contributedColor(id: string) {
+  let color = themeColors.get(id);
+  if (color === undefined) {
+    color = getComputedStyle(document.documentElement)
+      .getPropertyValue('--vscode-' + id.replace(/\./g, '-')).trim() || themedForeground();
+    themeColors.set(id, color);
+  }
+  return color;
 }
 // The editor's background, read and cached the same way: the arrow
 // key's backing (#1046).
@@ -3035,14 +3073,24 @@ function themedBackground() {
 // matches the map (#1532). The page sets classes of its own on the
 // body too (syncNothingDrawn), which are no theme change: the export
 // line goes only when the theme's own marks move, or an export's
-// answer written in the same task would be wiped.
+// answer written in the same task would be wiped. VS Code's classes for
+// reduced motion and a screen reader are on the body too, and are no
+// theme either.
+const NOT_THEME = ['vscode-reduce-motion', 'vscode-using-screen-reader'];
 const themeMarks = () => (document.body.getAttribute('data-vscode-theme-kind') || '') + '|' +
-  Array.from(document.body.classList).filter((c) => c.startsWith('vscode-')).sort().join(' ');
+  Array.from(document.body.classList).filter((c) => c.startsWith('vscode-') && !NOT_THEME.includes(c)).sort().join(' ');
 let shownTheme = themeMarks();
+// VS Code's workbench.reduceMotion, which a page sees as the body's
+// vscode-reduce-motion class (#1056). Playback never starts by itself;
+// playing when the setting comes on, it pauses, as a user who asks for
+// less motion would expect. Play still plays: that is asked for.
+const reducesMotion = () => document.body.classList.contains('vscode-reduce-motion');
+let shownReduceMotion = reducesMotion();
 if (typeof MutationObserver === 'function') {
   new MutationObserver(() => {
     overlayFg = null;
     overlayBg = null;
+    themeColors.clear();
     initLayerColors();
     drawOverlay();
     const theme = themeMarks();
@@ -3050,42 +3098,24 @@ if (typeof MutationObserver === 'function') {
       shownTheme = theme;
       setExportStatus('');
     }
+    const reduce = reducesMotion();
+    if (reduce && !shownReduceMotion) stopAnimation();
+    shownReduceMotion = reduce;
   }).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-vscode-theme-kind'] });
 }
 
-// Seed each themed layer's color input from the editor foreground. Only
-// touches an input the user (or restored state) hasn't already set, so a
-// saved color survives a remount.
+// Seed each layer's color input from the theme's color for it (#1056).
+// Only touches an input the user (or restored state) hasn't already set,
+// so a saved color survives a remount.
 function initLayerColors() {
-  for (const layer of OVERLAY_LAYERS) {
-    if (!layer.themed) continue;
-    const el = document.getElementById('color-' + layer.id) as HTMLInputElement | null;
-    if (el && !el.dataset.userSet) el.value = toHexColor(themedForeground());
-  }
-  // Contours default to the themed foreground too (#238).
-  const contour = document.getElementById('color-contours');
-  if (contour && !contour.dataset.userSet) contour.value = toHexColor(themedForeground());
-  // And the arrows (#241).
-  const vectors = document.getElementById('color-vectors');
-  if (vectors && !vectors.dataset.userSet) vectors.value = toHexColor(themedForeground());
-}
-
-// An <input type="color"> only accepts #rrggbb. The themed foreground
-// arrives as whatever CSS holds — usually a hex, sometimes rgb(). Convert
-// what we can and fall back to white rather than letting the input reject
-// the value and silently snap to black.
-function toHexColor(css: string) {
-  const s = String(css).trim();
-  if (/^#[0-9a-f]{6}$/i.test(s)) return s;
-  if (/^#[0-9a-f]{3}$/i.test(s)) {
-    return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-  }
-  const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-  if (m) {
-    const hex = (v: string) => Math.min(255, Number(v)).toString(16).padStart(2, '0');
-    return '#' + hex(m[1]) + hex(m[2]) + hex(m[3]);
-  }
-  return '#ffffff';
+  const seed = (input: string, color: string) => {
+    const el = document.getElementById(input) as HTMLInputElement | null;
+    if (el && !el.dataset.userSet) el.value = toHexColor(contributedColor(color));
+  };
+  for (const layer of OVERLAY_LAYERS) seed('color-' + layer.id, layer.color);
+  // The contours (#238) and the arrows (#241).
+  seed('color-contours', CONTOUR_COLOR);
+  seed('color-vectors', ARROW_COLOR);
 }
 
 // Current stroke style per layer, straight from its controls. Read fresh
@@ -4878,12 +4908,28 @@ function exportPng() {
     labelW = 64;
   }
   const mapBlockW = margin + W + (keyLines.length ? gap + keyW : cbLabels.length ? gap + cbW + labelW : 0) + margin;
+  // The line under the map (#1528): file, field, level and time,
+  // colormap and the Fieldglass version that drew it.
+  const cmapName = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
+  const cmapEntry = COLORMAPS.find((c) => c.name === cmapName);
+  const footer = exportFooter({
+    source: SOURCE_NAME,
+    title: TITLE_LINE,
+    subLine: SUB_LINE,
+    colormap: cmapEntry ? cmapEntry.label : cmapName || '',
+    reversed: !!(document.getElementById('reverse-colormap') && document.getElementById('reverse-colormap')!.checked),
+    log: isLog10Active(),
+    version: DATA.fieldglassVersion,
+  });
+  const footerH = EXPORT_FOOTER_H;
   // Measure the header with the exact fonts fillText will use below;
-  // the title is bold 18px and the subtitle 12px.
+  // the title is bold 18px and the subtitle 12px, the footer 11px.
   let headerW = 0;
   if (measure) {
+    measure.font = '11px sans-serif';
+    headerW = measure.measureText(footer).width;
     measure.font = '600 18px sans-serif';
-    headerW = measure.measureText(TITLE_LINE).width;
+    headerW = Math.max(headerW, measure.measureText(TITLE_LINE).width);
     if (SUB_LINE) {
       measure.font = '12px sans-serif';
       headerW = Math.max(headerW, measure.measureText(SUB_LINE).width);
@@ -4892,7 +4938,7 @@ function exportPng() {
   const outW = Math.ceil(exportCanvasWidth(mapBlockW, headerW, margin));
   // The bar's column, at least tall enough for its labels (#1842).
   const colH = exportColumnHeight(H, cbLabels.length > 0 || keyLines.length > 0);
-  const outH = margin + titleH + colH + margin;
+  const outH = margin + titleH + colH + footerH + margin;
   const out = document.createElement('canvas');
   out.width = outW; out.height = outH;
   const g = out.getContext('2d');
@@ -4991,6 +5037,12 @@ function exportPng() {
   } catch {
     // The colorbar is best-effort; the map still exports without it.
   }
+  g.fillStyle = '#555555';
+  g.font = '11px sans-serif';
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  g.fillText(footer, margin, mapY + colH + footerH - 4);
+  document.body.dataset.exportedFooter = footer;
   const dataUrl = out.toDataURL('image/png');
   document.body.dataset.exportedKey = exportedKey ? JSON.stringify(exportedKey) : '';
   // The color bar labels it wrote, top first, which a reader of the
@@ -5003,7 +5055,9 @@ function exportPng() {
   // (#1463), empty otherwise.
   document.body.dataset.exportedContourKey = keyText;
   document.body.dataset.exportedContourKeyLines = keyLines.length ? JSON.stringify(keyLines) : '';
-  vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME });
+  // The view drawn goes with it, for the host to write into the PNG
+  // (#1528).
+  vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME, view: currentViewSpec() });
   setExportStatus('Exporting PNG…');
 }
 
@@ -5011,6 +5065,37 @@ function exportPng() {
 // panel only learns how the export ended from this reply. Resolve the
 // "Exporting PNG…" status either way — a cancel is not an error, but
 // leaving it pending reads as one.
+// The view on screen as a ViewSpec (#1528): what Copy View, Save View and
+// the PNG export carry. The page's own part stays with the page.
+function currentViewSpec(): ViewSpec {
+  snapshotState();
+  const saved = vscode.getState();
+  return viewSpecOf(
+    saved ? shareableView(saved) : { version: VIEW_RECORD_VERSION },
+    DATA.fieldglassVersion || null,
+    SLICE ? SLICE.variables : undefined,
+  );
+}
+
+// Copy View as JSON and Save View… (#1528). The host writes the view and
+// answers with `viewDone`.
+function sendView(type: 'copyView' | 'saveView') {
+  if (awaitingPick) {
+    setExportStatus(pickBeforeExport('a view'));
+    return;
+  }
+  vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
+  setExportStatus(type === 'copyView' ? 'Copying the view…' : 'Saving the view…');
+}
+
+function handleViewDone(msg: ViewDoneReply) {
+  const outcome = msg.outcome || {};
+  if (outcome.status === 'copied') setExportStatus('Copied the view as JSON.');
+  else if (outcome.status === 'saved') setExportStatus('Saved the view to ' + outcome.path);
+  else if (outcome.status === 'canceled') setExportStatus('Save View canceled.');
+  else setExportStatus('Export failed: ' + (outcome.reason || 'unknown error'));
+}
+
 function handleExportPngDone(msg: ExportPngDoneReply) {
   const outcome = msg.outcome || {};
   if (outcome.status === 'saved') {
@@ -6255,6 +6340,11 @@ function attachControls() {
         : { type: 'exportCsv', fieldA: fieldA });
     });
   }
+  // Copy View as JSON and Save View… (#1528).
+  const copyViewBtn = document.getElementById('copy-view');
+  if (copyViewBtn) copyViewBtn.addEventListener('click', () => sendView('copyView'));
+  const saveViewBtn = document.getElementById('save-view');
+  if (saveViewBtn) saveViewBtn.addEventListener('click', () => sendView('saveView'));
   const exportPngBtn = document.getElementById('export-png');
   if (exportPngBtn) {
     exportPngBtn.addEventListener('click', exportPng);
@@ -6314,6 +6404,7 @@ window.addEventListener('message', (event) => {
   else if (msg.type === 'zonalResult') handleZonalResult(msg);
   else if (msg.type === 'contourError') handleContourError(msg);
   else if (msg.type === 'exportPngDone') handleExportPngDone(msg);
+  else if (msg.type === 'viewDone') handleViewDone(msg);
   // An export clicked while a render was on its way goes ahead once
   // the last request is answered (#1374), and its lines with it (#1379).
   exportAnswered();
