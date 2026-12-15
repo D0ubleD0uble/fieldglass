@@ -100,9 +100,10 @@ fn simple_octets_read(t: &SpectralSimplePackingTemplate, j: u32) -> Option<usize
 /// or `None` where [`decode_spectral_complex`] refuses the template outright.
 fn complex_octets_read(t: &SpectralComplexPackingTemplate, j: u32) -> Option<usize> {
     let ks = u32::from(t.ks);
+    // A wide width is refused only where a value is packed (KS < J).
     if t.js != t.ks
         || t.js != t.ms
-        || t.bits_per_value > 32
+        || (t.bits_per_value > 32 && ks < j)
         || t.unpacked_subset_precision != 1
         || ks > j
     {
