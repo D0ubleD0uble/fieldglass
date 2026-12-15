@@ -955,7 +955,7 @@ suite("The render panel's own script", function () {
       const asked = panel.received.length;
       state = await panel.drive([{ id: "export-csv", click: true }]);
       assert.ok(!panel.received.slice(asked).some(isType("exportSliceCsv")), "no CSV of a field not drawn");
-      assert.strictEqual(state.exportStatus, "Export failed: the last render failed; see the status line.");
+      assert.strictEqual(state.exportStatus, "Export failed: the last render failed or was canceled; see the status line.");
 
       // A page written again names the last one too.
       const from = panel.sent.length;

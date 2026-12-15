@@ -270,7 +270,7 @@ suite("The render panel takes only the answer to its latest request (#1810)", fu
       state = await panel.drive([]);
       assert.strictEqual(
         state.exportStatus,
-        "Export failed: the last render failed; see the status line.",
+        "Export failed: the last render failed or was canceled; see the status line.",
         "the export stops waiting and reads the refusal",
       );
       assert.strictEqual(state.busy?.shown, false, "and nothing is left drawing");
