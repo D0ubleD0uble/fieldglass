@@ -3458,6 +3458,11 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
   if (lastVectors && typeof lastVectors.componentFrame === 'string') {
     UV_GRID_RELATIVE = lastVectors.componentFrame === 'grid_relative';
     setVectorFrameNote();
+  } else if (msg.error) {
+    // A refused pair has no arrows to have rotated, so the note for the
+    // pair before it goes with them.
+    UV_GRID_RELATIVE = false;
+    setVectorFrameNote();
   }
   // An answer for the arrows on screen starts the room. A refusal
   // leaves it as it was: the row still has the wording it had.
@@ -5693,7 +5698,12 @@ function restoreMessagePick(id: string, index: string | null | undefined, key: u
     return false;
   }
   const options = Array.from(b.options);
-  const same = options.filter((o) => sameFingerprint(saved, o.dataset.key));
+  // A slice panel's U and V are variables, keyed by name (#1048): the
+  // variable of that name, wherever the file now numbers it.
+  const named = typeof saved.variable === 'string' && saved.edition === undefined ? saved.variable : null;
+  const same = options.filter((o) => named !== null
+    ? readFingerprint(o.dataset.key)?.variable === named
+    : sameFingerprint(saved, o.dataset.key));
   const kept = same.find((o) => o.value === String(index));
   const chosen = kept || (same.length === 1 ? same[0] : null);
   if (chosen) b.value = chosen.value;

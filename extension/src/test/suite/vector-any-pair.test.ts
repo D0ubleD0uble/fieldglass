@@ -19,6 +19,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
+import type { ViewSpec } from "../../api.generated";
 import { loadNative } from "../../native";
 import { resolveRerenderOptions } from "../../provider";
 import {
@@ -551,6 +552,48 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
   });
 
+  test("a pair refused for its frames takes the note on rotating to true north with it", async () => {
+    const cells = 12;
+    const v2 = (name: string, standard: string, k: number) =>
+      ({ name, dims: ["lat", "lon"], attrs: { standard_name: standard, units: "m s-1" }, values: Array.from({ length: cells }, (_, i) => k + i) });
+    const bytes = classicNetcdf([["lat", 3], ["lon", 4]], [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: [-10, 0, 10] },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: [0, 90, 180, 270] },
+      v2("t2m", "air_temperature", 270),
+      v2("gx", "x_wind", 5),
+      v2("gy", "y_wind", 2),
+      v2("vn", "northward_wind", 3),
+    ]);
+    const nc = file("frames.nc", bytes);
+    const names = new Map(loadNative()!.open(bytes).variables().map((v) => [v.name, v.index] as [string, number]));
+    const p = await provider();
+    const editor = await openEditor(p, nc);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: names.get("t2m") }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "t2m");
+      const along = await driveArrows(
+        panel,
+        [
+          { id: "overlay-vectors", checked: true },
+          { id: "vector-field-u", value: String(names.get("gx")) },
+          { id: "vector-field-v", value: String(names.get("gy")) },
+        ],
+        "x_wind and y_wind",
+      );
+      assert.strictEqual(along.result.componentFrame, "grid_relative");
+      assert.strictEqual((await panel.drive([])).vectorNote, GRID_RELATIVE_NOTE, "x and y winds are rotated");
+      const mixed = await driveArrows(panel, [{ id: "vector-field-v", value: String(names.get("vn")) }], "x_wind and northward_wind");
+      assert.match(String(mixed.result.error), /component frame differs/);
+      const state = await panel.drive([]);
+      assert.strictEqual(state.vectorNote, "", "no arrows were rotated, so the note goes");
+      assert.match(state.vectorStatus ?? "", /^Vectors: .*component frame differs/);
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(path.dirname(nc), { recursive: true, force: true });
+    }
+  });
+
   test("a u with no units gives the key no units, not the map's, and two units are said", async () => {
     const cells = 12;
     const values = (k: number) => Array.from({ length: cells }, (_, i) => k + i);
@@ -619,7 +662,18 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: indexIn(first).get("t2m") }));
     try {
       await panel.waitSent(isType("gridReady"), 0, "t2m");
-      await driveArrows(panel, [{ id: "overlay-vectors", checked: true }], "u10 and v10");
+      // A pair the row would not start on, so only the saved names can
+      // bring it back: v10 as U and u10 as V.
+      const before = indexIn(first);
+      await driveArrows(
+        panel,
+        [
+          { id: "overlay-vectors", checked: true },
+          { id: "vector-field-u", value: String(before.get("v10")) },
+          { id: "vector-field-v", value: String(before.get("u10")) },
+        ],
+        "v10 and u10",
+      );
       const reread = async (bytes: Buffer) => {
         fs.writeFileSync(nc, bytes);
         const from = panel.received.length;
@@ -631,16 +685,138 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       };
       const again = indexIn(renumbered);
       let controls = await reread(renumbered);
-      assert.strictEqual(controls["vector-field-u"], String(again.get("u10")), "U is u10 by name");
-      assert.strictEqual(controls["vector-field-v"], String(again.get("v10")), "V is v10 by name");
+      assert.strictEqual(controls["vector-field-u"], String(again.get("v10")), "U is v10 by name");
+      assert.strictEqual(controls["vector-field-v"], String(again.get("u10")), "V is u10 by name");
       assert.strictEqual(controls["overlay-vectors"], true);
 
       controls = await reread(lost);
       assert.strictEqual(controls["overlay-vectors"], false, "u10 gone: the arrows go off");
-      assert.strictEqual(controls["vector-field-u"], "", "and U says it is lost");
+      assert.strictEqual(controls["vector-field-v"], "", "and V says it is lost");
     } finally {
       panel.dispose();
       editor.close();
+      fs.rmSync(path.dirname(nc), { recursive: true, force: true });
+    }
+  });
+
+  test("temperature with picked UGRD and VGRD arrows survives Copy View and Open View (#1528)", async () => {
+    // TMP, then UGRD/VGRD at 850 hPa, then at 500 hPa. The row starts on
+    // 850 hPa; the user picks 500 hPa, which only the view can bring back.
+    const bytes = Buffer.concat([
+      as(GFS(), 0, 0, 40),
+      atLevel(as(GFS(), 2, 2), 85000),
+      atLevel(as(GFS(), 2, 3, 5), 85000),
+      atLevel(as(GFS(), 2, 2, 10), 50000),
+      atLevel(as(GFS(), 2, 3, 15), 50000),
+    ]);
+    const f = file("t_wind.grib2", bytes);
+    const p = await provider();
+    const editor = await openEditor(p, f);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+    let back: RealPanel | undefined;
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "the temperature");
+      const drawn = await driveArrows(
+        panel,
+        [
+          { id: "overlay-vectors", checked: true },
+          { id: "vector-field-u", value: 3 },
+          { id: "vector-field-v", value: 4 },
+        ],
+        "the 500 hPa arrows",
+      );
+      assert.deepStrictEqual(drawn.result.pair, [3, 4]);
+      const view = await copiedView(panel);
+      const vectors = view.overlays?.vectors;
+      assert.ok(vectors, "the view has arrows");
+      assert.strictEqual(vectors.on, true);
+      assert.strictEqual(vectors.picked, true, "the user picked the pair");
+      const named = (sel: unknown) => sel as { kind: string; index: number; identity: Record<string, unknown> };
+      assert.strictEqual(named(vectors.u).kind, "message");
+      assert.strictEqual(named(vectors.u).index, 3);
+      assert.strictEqual(named(vectors.u).identity.parameterNumber, 2, "u is UGRD by its identity");
+      assert.strictEqual(named(vectors.v).index, 4);
+      assert.strictEqual(named(vectors.v).identity.parameterNumber, 3, "v is VGRD by its identity");
+      assert.strictEqual(named(view.selection).index, 0, "the map is still the temperature");
+
+      const target = path.join(path.dirname(f), "arrows.fgview.json");
+      fs.writeFileSync(target, JSON.stringify(view));
+      panel.dispose();
+      editor.close();
+      back = await openReal(p, () => p.openViewFile(vscode.Uri.file(target)), "panel");
+      await back.waitSent(isType("gridReady"), 0, "the reopened temperature");
+      const again = await latestArrows(back, 0, "the reopened arrows");
+      assert.deepStrictEqual(again.result.pair, [3, 4], "the same pair");
+      assert.deepStrictEqual(Array.from(again.result.xy), Array.from(drawn.result.xy), "the same arrows");
+      const controls = await back.controls();
+      assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["3", "4"]);
+      const reread = await copiedView(back);
+      assert.deepStrictEqual(reread.overlays?.vectors, { ...vectors }, "and the same view of them");
+    } finally {
+      back?.dispose();
+      panel.dispose();
+      editor.close();
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(path.dirname(f), { recursive: true, force: true });
+    }
+  });
+
+  test("a NetCDF panel's arrows survive Copy View and Open View as variables at its slice (#1528)", async () => {
+    const cells = 12;
+    const v2 = (name: string, standard: string, k: number) =>
+      ({ name, dims: ["lat", "lon"], attrs: { standard_name: standard, units: "m s-1" }, values: Array.from({ length: cells }, (_, i) => k + i) });
+    const bytes = classicNetcdf([["lat", 3], ["lon", 4]], [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: [-10, 0, 10] },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: [0, 90, 180, 270] },
+      v2("t2m", "air_temperature", 270),
+      v2("u10", "eastward_wind", 5),
+      v2("v10", "northward_wind", 2),
+    ]);
+    const nc = file("slice_view.nc", bytes);
+    const names = new Map(loadNative()!.open(bytes).variables().map((v) => [v.name, v.index] as [string, number]));
+    const p = await provider();
+    const editor = await openEditor(p, nc);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: names.get("t2m") }));
+    let back: RealPanel | undefined;
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "t2m");
+      // v10 as U and u10 as V: a pair the row would not start on.
+      const drawn = await driveArrows(
+        panel,
+        [
+          { id: "overlay-vectors", checked: true },
+          { id: "vector-field-u", value: String(names.get("v10")) },
+          { id: "vector-field-v", value: String(names.get("u10")) },
+        ],
+        "v10 and u10",
+      );
+      const view = await copiedView(panel);
+      const vectors = view.overlays?.vectors;
+      assert.ok(vectors, "the view has arrows");
+      const map = view.selection as { kind: string; y: string; x: string; indices: Record<string, number> };
+      assert.deepStrictEqual(vectors.u, { kind: "variable", variable: "v10", y: map.y, x: map.x, indices: map.indices });
+      assert.deepStrictEqual(vectors.v, { kind: "variable", variable: "u10", y: map.y, x: map.x, indices: map.indices });
+      assert.strictEqual(vectors.picked, true);
+
+      const target = path.join(path.dirname(nc), "slice.fgview.json");
+      fs.writeFileSync(target, JSON.stringify(view));
+      panel.dispose();
+      editor.close();
+      back = await openReal(p, () => p.openViewFile(vscode.Uri.file(target)), "panel");
+      await back.waitSent(isType("gridReady"), 0, "the reopened t2m");
+      const again = await latestArrows(back, 0, "the reopened arrows");
+      assert.deepStrictEqual(Array.from(again.result.xy), Array.from(drawn.result.xy), "the same arrows");
+      const controls = await back.controls();
+      assert.deepStrictEqual(
+        [controls["vector-field-u"], controls["vector-field-v"]],
+        [String(names.get("v10")), String(names.get("u10"))],
+        "v10 as U and u10 as V",
+      );
+    } finally {
+      back?.dispose();
+      panel.dispose();
+      editor.close();
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       fs.rmSync(path.dirname(nc), { recursive: true, force: true });
     }
   });
@@ -671,4 +847,14 @@ async function pickMessage(panel: RealPanel, index: number): Promise<Msg> {
   const from = panel.sent.length;
   await panel.drive([{ selector: `#inventory button.inv-draw[data-message-index="${index}"]`, click: true }]);
   return panel.waitSent((m: Msg) => m && (m.type === "gridReady" || m.type === "gridError") && m.messageIndex === index, from, `message ${index} drawn`);
+}
+
+/** The view Copy View as JSON puts on the clipboard, read back (#1528). */
+async function copiedView(panel: RealPanel): Promise<ViewSpec> {
+  await vscode.env.clipboard.writeText("");
+  const from = panel.sent.length;
+  await panel.drive([{ id: "copy-view", click: true }]);
+  const done = await panel.waitSent(isType("viewDone"), from, "the view copied");
+  assert.deepStrictEqual(done.outcome, { status: "copied" });
+  return loadNative()!.readView(await vscode.env.clipboard.readText());
 }
