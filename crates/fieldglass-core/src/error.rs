@@ -58,9 +58,10 @@ pub enum FieldglassError {
     /// decode needs it, or an indicator with nothing to point at. The file is
     /// damaged, as opposed to [`Self::UnsupportedSection`] (#1061).
     ///
-    /// For GRIB2, "reserves" means in the tables this build knows (WMO GRIB2
-    /// tables version 35), and only in a message whose §1 states that version
-    /// or an earlier one. Template numbers are excepted: see
+    /// For GRIB2, "reserves" means reserved in the tables this build knows
+    /// (WMO GRIB2 tables version 35), and only in a message whose §1 states
+    /// that version or an earlier one. Version 0, the experimental tables,
+    /// counts as one of those. Template numbers are excepted: see
     /// [`Self::UnsupportedSection`].
     ///
     /// The long tail, deliberately (#554): a variant per message would be a
@@ -91,7 +92,8 @@ pub enum FieldglassError {
     ///   representation type) this build does not read is this variant,
     ///   whether the table defines the number or reserves it.
     /// - A GRIB2 value reserved in version 35 is this variant in a message
-    ///   whose §1 states a newer master tables version (36 to 254).
+    ///   whose §1 states a newer master tables version (36 to 254), or 255,
+    ///   which says only local tables are in use.
     ///
     /// Every reader returns it, for a filter, codec, compression or data type
     /// as well, so its text is `unsupported: …` and names no section; a GRIB

@@ -3801,11 +3801,7 @@ impl Session {
                     #[cfg(feature = "grib1")]
                     Reader::Grib1(r) => {
                         let msg = &r.messages()[i];
-                        let gds = msg.gds().ok_or_else(|| {
-                            Error::unsupported(
-                                "the message carries no grid description".to_string(),
-                            )
-                        })?;
+                        let gds = msg.gds().ok_or_else(|| grib1_no_grid(msg))?;
                         let geometry = GridGeometry::from(gds);
                         (
                             r.decode_message_raster(i)?,
@@ -4869,9 +4865,11 @@ impl Session {
     ///
     /// [`Error::WrongAddressing`] for a container of arrays, which has slices to
     /// place rather than messages; [`Error::NoSuchMessage`] for an index outside
-    /// [`count`](Self::count); and [`Error::Unsupported`] for a GRIB1 message
-    /// that carries no grid description, which is the same refusal `decode`
-    /// gives it.
+    /// [`count`](Self::count). A GRIB1 message that carries no grid
+    /// description gets the refusal `decode` gives it: [`Error::Decode`] when
+    /// its grid number is 255, which says the grid is in that description,
+    /// and [`Error::Unsupported`] when it names a predefined grid this build
+    /// does not know (#1061).
     pub fn place_message(&self, index: u32) -> Result<Georef, Error> {
         self.place_message_unlocated(index)
             .map_err(|e| e.at(ErrorLocation::message(index)))
@@ -4917,9 +4915,7 @@ impl Session {
                 #[cfg(feature = "grib1")]
                 Reader::Grib1(r) => {
                     let msg = &r.messages()[i];
-                    let gds = msg.gds().ok_or_else(|| {
-                        Error::unsupported("the message carries no grid description")
-                    })?;
+                    let gds = msg.gds().ok_or_else(|| grib1_no_grid(msg))?;
                     // `raster_bounds`, not `bounds`: this is where the values
                     // land, and a reduced grid's values land on the widened
                     // raster.
@@ -6067,6 +6063,18 @@ fn count_range(
 // ---------------------------------------------------------------------------
 // Per-format metadata
 // ---------------------------------------------------------------------------
+
+/// The refusal of a GRIB1 message with no grid to decode onto: the reader's
+/// own, so a decode through either says the same (#1061). A grid number of
+/// 255 with no GDS is `decode`; a predefined grid this build does not know is
+/// `unsupported`.
+#[cfg(feature = "grib1")]
+fn grib1_no_grid(msg: &fieldglass_grib1::Grib1Message) -> Error {
+    msg.missing_grid_refusal().map_or_else(
+        || Error::unsupported("the message carries no grid description"),
+        Error::from,
+    )
+}
 
 #[cfg(feature = "grib1")]
 fn grib1_scan(msg: &fieldglass_grib1::Grib1Message) -> Scan {

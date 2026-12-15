@@ -10,9 +10,10 @@
 //!   tables version 35) gives the value no meaning. In a message that follows
 //!   that edition or an earlier one the section is read as damaged:
 //!   [`FieldglassError::Parse`]. A message whose §1 states a newer master
-//!   tables version (36 to 254) may use a value that edition assigned, so
-//!   there the same value is a valid file this build does not read:
-//!   [`FieldglassError::UnsupportedSection`]. See [`Tables`].
+//!   tables version (36 to 254) may use a value that edition assigned, and
+//!   one that states 255 uses only local tables, which may use the whole
+//!   range; so there the same value is a valid file this build does not
+//!   read: [`FieldglassError::UnsupportedSection`]. See [`Tables`].
 //! - **Local use**: valid GRIB2 whose meaning a center defines, which this
 //!   build does not read. [`FieldglassError::UnsupportedSection`].
 //! - **Missing (255)**: the section does not state the value. Every caller
@@ -112,29 +113,46 @@ impl Tables {
         Self { master_version }
     }
 
-    /// Whether the message follows an edition newer than the one this build
-    /// knows. 255 is "missing" in Code Table 1.0 and names no edition, so it
-    /// is not newer: the known edition's reserved ranges apply.
-    pub(crate) const fn newer_than_known(self) -> bool {
-        self.master_version > Self::KNOWN_VERSION && self.master_version != 255
+    /// Why a value version 35 reserves may still be a valid one in this
+    /// message, as a clause a refusal can show, or `None` when it cannot be
+    /// and the reserved value is damage.
+    ///
+    /// - 36 to 254: the message follows a newer edition, which may define it.
+    /// - 255: GRIB2 §1 note 2, only local tables are in use, and they may use
+    ///   the whole range of a table, its reserved entries included.
+    /// - 0 (experimental) to 35: the known edition or an earlier one, whose
+    ///   reserved ranges this build knows. Version 0 is read as the known
+    ///   edition.
+    pub(crate) fn reserved_may_be_defined(self) -> Option<String> {
+        match self.master_version {
+            0..=Self::KNOWN_VERSION => None,
+            255 => Some(
+                "this message uses only local tables (master tables version 255), \
+                 which may define it"
+                    .to_string(),
+            ),
+            v => Some(format!(
+                "this message follows version {v} of the GRIB2 tables, which may define it"
+            )),
+        }
     }
 
-    /// The refusal of a value the known edition reserves. `statement` says
-    /// what the section states and which table reserves it ("ordering 7 is
-    /// reserved in Code Table 3.12"); this adds the consequence. In the known
-    /// edition or an earlier one the section is damaged
-    /// ([`FieldglassError::Parse`]). In a newer one the value may be defined,
-    /// so it is not read here ([`FieldglassError::UnsupportedSection`]).
-    pub(crate) fn reserved(self, statement: &str) -> FieldglassError {
-        let known = Self::KNOWN_VERSION;
-        if self.newer_than_known() {
-            FieldglassError::UnsupportedSection(format!(
-                "{statement} as of version {known} of the GRIB2 tables, and this message \
-                 follows version {}, which may define it; Fieldglass does not read it",
-                self.master_version
-            ))
-        } else {
-            FieldglassError::Parse(format!("{statement}, so the section is damaged"))
+    /// The refusal of a value the known edition reserves. `statement` names
+    /// the value and ends at the table that reserves it ("ordering 7 is
+    /// reserved in Code Table 3.12"); `defines` is what the table does define.
+    /// Where [`Self::reserved_may_be_defined`] is `None` the section is
+    /// damaged ([`FieldglassError::Parse`]); otherwise the value may be valid,
+    /// and it is not read here ([`FieldglassError::UnsupportedSection`]).
+    pub(crate) fn reserved(self, statement: &str, defines: &str) -> FieldglassError {
+        match self.reserved_may_be_defined() {
+            None => FieldglassError::Parse(format!(
+                "{statement}, which defines {defines}, so the section is damaged"
+            )),
+            Some(why) => FieldglassError::UnsupportedSection(format!(
+                "{statement} as of version {} of the GRIB2 tables, which defines \
+                 {defines}; {why}, and Fieldglass does not read it",
+                Self::KNOWN_VERSION
+            )),
         }
     }
 }
@@ -165,11 +183,10 @@ impl CodeTable {
                 "{context}: {field} {value} is in the range Code Table {number} reserves \
                  for local use, whose meaning a center defines and Fieldglass does not read"
             )),
-            _ => tables.reserved(&format!(
-                "{context}: {field} {value} is reserved in Code Table {number}, which \
-                 defines {}",
-                self.defines
-            )),
+            _ => tables.reserved(
+                &format!("{context}: {field} {value} is reserved in Code Table {number}"),
+                self.defines,
+            ),
         }
     }
 }
@@ -195,25 +212,30 @@ mod tests {
     }
 
     /// A reserved value is damage up to the known edition and not read here
-    /// after it; local use and missing do not depend on the edition.
+    /// after it, or when only local tables are in use (255); local use and
+    /// missing do not depend on the edition.
     #[test]
     fn a_newer_edition_makes_a_reserved_value_unread() {
         let parse = |e: FieldglassError| matches!(e, FieldglassError::Parse(_));
         let unread = |e: FieldglassError| matches!(e, FieldglassError::UnsupportedSection(_));
         let t = &SPATIAL_DIFFERENCING_ORDER;
-        for (version, newer) in [
+        for (version, may) in [
             (0, false),
             (5, false),
             (35, false),
-            (255, false),
+            (255, true),
             (36, true),
             (254, true),
         ] {
             let tables = Tables::of(version);
-            assert_eq!(tables.newer_than_known(), newer, "version {version}");
+            assert_eq!(
+                tables.reserved_may_be_defined().is_some(),
+                may,
+                "version {version}"
+            );
             assert_eq!(
                 unread(t.refuse("x", None, 3, tables)),
-                newer,
+                may,
                 "version {version}"
             );
             assert!(
@@ -227,8 +249,14 @@ mod tests {
             panic!("a newer edition's reserved value is not read here");
         };
         assert!(
-            text.contains("version 35") && text.contains("version 36"),
+            text.contains("reserved in Code Table 5.6 as of version 35")
+                && text.contains("version 36"),
             "{text}"
         );
+        let FieldglassError::UnsupportedSection(text) = t.refuse("x", None, 3, Tables::of(255))
+        else {
+            panic!("a reserved value under local tables only is not read here");
+        };
+        assert!(text.contains("only local tables"), "{text}");
     }
 }

@@ -607,7 +607,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 let (ni, nj) = msg
                     .gds
                     .dimensions()
-                    .ok_or_else(|| msg.gds.no_shape_refusal())?;
+                    .ok_or_else(|| msg.gds.no_shape_refusal(msg.tables()))?;
                 // checked_mul guards 32-bit usize overflow; MAX_GRID_POINTS
                 // guards OOM.
                 let count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
@@ -1135,7 +1135,7 @@ impl<S: ByteSource> Grib2Reader<S> {
         let (ni, nj) = msg
             .gds
             .dimensions()
-            .ok_or_else(|| msg.gds.no_shape_refusal())?;
+            .ok_or_else(|| msg.gds.no_shape_refusal(msg.tables()))?;
         let expected_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
         })?;
