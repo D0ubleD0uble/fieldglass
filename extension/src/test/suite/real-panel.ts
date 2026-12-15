@@ -2734,3 +2734,58 @@ export function fourDimensionStore(root: string): void {
   // `level` here.
   array("u", ["level", "time", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => i), "m s-1");
 }
+
+/** Hold every call to `p`'s drawing thread for one of `methods` until it is
+ *  canceled or `release` is called. Other calls run as usual. */
+export function holdCalls(p: FieldglassEditorProvider, methods: string[]): { held(): number; release(): void } {
+  const offThread = p.offThread;
+  const run = offThread.run;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (offThread as any).run = async (...call: Parameters<typeof run>) => {
+    if (!methods.includes(String(call[1]))) return run.apply(offThread, call);
+    const signal = call[3];
+    held += 1;
+    await new Promise<void>((resolve) => {
+      void released.then(resolve);
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+    signal?.throwIfAborted();
+    return run.apply(offThread, call);
+  };
+  return {
+    held: () => held,
+    release: () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (offThread as any).run;
+      release();
+    },
+  };
+}
+
+/** Run `act` with `methods` held, then press Cancel once `count` calls are
+ *  held and wait for the canceled answer `answer` picks. With `unmarked`,
+ *  any answer `answer` picks: one the provider does not mark canceled. */
+export async function cancelDuring(
+  panel: RealPanel,
+  methods: string[],
+  act: () => Promise<void>,
+  answer: (m: Msg) => boolean,
+  what: string,
+  count = 1,
+  unmarked = false,
+): Promise<Msg> {
+  const from = panel.sent.length;
+  const hold = holdCalls(await provider(), methods);
+  try {
+    await act();
+    await waitUntil(() => (hold.held() >= count ? true : undefined), `${what}: the request held`);
+    await panel.drive([{ id: "cancel-work", click: true }]);
+    const reply = await panel.waitSent((m: Msg) => answer(m) && (unmarked || m.canceled === true), from, `${what}: the canceled answer`);
+    return reply;
+  } finally {
+    hold.release();
+  }
+}
