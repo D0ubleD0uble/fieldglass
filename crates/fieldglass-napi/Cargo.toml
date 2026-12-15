@@ -44,6 +44,11 @@ napi = { version = "3", features = ["napi6", "serde-json"] }
 napi-derive = "3"
 serde_json = { workspace = true }
 
+# `O_NONBLOCK`, so a grid file swapped for a named pipe is refused rather than
+# waited on (#1987, `file_source.rs`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # The conformance suite (ADR-0006 decision 3, #573): the shipped addon does not
 # run it, so it is asked for here rather than above. `conformance_host` drives
@@ -52,6 +57,9 @@ serde_json = { workspace = true }
 # It forwards `netcdf`, which is why the library entry above must name that
 # feature itself — see the note there.
 fieldglass = { path = "../fieldglass", version = "=0.6.2", default-features = false, features = ["conformance"] }
+# A folder of its own for `file_source.rs`'s tests (a named pipe, a long
+# file): a random name in the shared temp folder, removed on drop.
+tempfile = { workspace = true }
 
 [build-dependencies]
 napi-build = "2"

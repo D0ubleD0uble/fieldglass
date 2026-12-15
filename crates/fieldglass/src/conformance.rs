@@ -2261,6 +2261,29 @@ pub fn cases() -> Vec<Case> {
     }
 
     out.extend(attach_refusal_cases());
+    // The same half attached twice is no refusal (#1987), and changes
+    // nothing: after the CLAT twice the field still waits for its CLON
+    // (`grid_unresolved`), and with the CLON after that it is placed.
+    let t_2m = format!("{G2}icon_d2_t_2m.grib2");
+    let clat = format!("{G2}icon_d2_clat.grib2");
+    let clon = format!("{G2}icon_d2_clon.grib2");
+    for (id, attach) in [
+        ("one_half_attached_twice", vec![clat.clone(), clat.clone()]),
+        (
+            "one_half_attached_twice_then_the_other",
+            vec![clat.clone(), clat, clon],
+        ),
+    ] {
+        out.push(Case {
+            id: format!("attach_grid/{id}"),
+            fixture: t_2m.clone(),
+            op: Op::Message,
+            args: Args {
+                attach: Some(attach),
+                ..Args::default()
+            },
+        });
+    }
     out.extend(view_cases());
     out
 }
@@ -2441,11 +2464,12 @@ fn attach_refusal_cases() -> Vec<Case> {
             t_2m.clone(),
             vec![format!("{F}icon_d2_clat_twice.grib2")],
         ),
-        // The CLAT, then the CLAT again: invalid_option.
+        // The CLAT, then other values for it: invalid_option. The same CLAT
+        // again is no refusal (#1987): see `one_half_attached_twice`.
         (
-            "one_half_attached_twice",
+            "one_half_attached_twice_with_other_values",
             t_2m.clone(),
-            vec![clat.clone(), clat.clone()],
+            vec![clat.clone(), format!("{F}icon_d2_clat_other_values.grib2")],
         ),
         // Bytes that are no format this build reads: unsupported_format.
         (
