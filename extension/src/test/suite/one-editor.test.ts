@@ -65,7 +65,7 @@ function lambert(): Buffer {
 function aboutDrawn(state: PageState) {
   return {
     title: state.title,
-    subtitle: state.subtitle,
+    breadcrumb: state.breadcrumb,
     current: state.inventory?.rows.map((r) => r.current),
     projections: state.projectionOffers,
     controls: state.drawnControlsShown,
@@ -290,7 +290,7 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       const state = await panel.drive([]);
       assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [true, false, false], "the list marks the message drawn");
       assert.match(state.title, /^Message 0\b/);
-      assert.match(state.subtitle, /^inplace\.grib2 · /, "the line under the heading is the message's");
+      assert.match(state.breadcrumb, /^inplace\.grib2 › message \d+ › /, "the breadcrumb is the message's");
     } finally {
       await opened.close();
     }
@@ -304,6 +304,18 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       await panel.waitSent(drawnOrRefused, 0, "the first answer");
       const row = (i: number) => `#inventory button.inv-draw[data-message-index="${i}"]`;
       const from = panel.sent.length;
+      // The order the provider heard the page's requests and sent its
+      // answers in, which neither list keeps alone.
+      const heard: Array<{ asked?: Msg; answered?: Msg }> = [];
+      const record = (list: Msg[], entry: (m: Msg) => { asked?: Msg; answered?: Msg }) => {
+        const push = list.push.bind(list);
+        list.push = (...ms: Msg[]) => {
+          for (const m of ms) heard.push(entry(m));
+          return push(...ms);
+        };
+      };
+      record(panel.received, (m) => ({ asked: m }));
+      record(panel.sent, (m) => ({ answered: m }));
       // Both clicks in one turn of the page, before either is answered.
       await panel.drive([{ selector: row(1), click: true }, { selector: row(2), click: true }]);
       const drawn = await panel.waitSent((m) => isType("gridReady")(m) && m.messageIndex === 2, from, "message 2 drawn");
@@ -311,7 +323,18 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       // Long enough for an answer to the first to have come.
       await panel.pageTimer(500);
       const answers = panel.sent.slice(from).filter(drawnOrRefused);
-      assert.deepStrictEqual(answers.map((m) => [m.type, m.messageIndex]), [["gridReady", 2]], "only the second is answered");
+      assert.strictEqual(answers[answers.length - 1], drawn, "the second is answered last");
+      // The first is not answered once the second has reached the provider,
+      // which drops it then. It may be drawn before, as `answerToRender`
+      // says an older answer may: the two picks reach the provider as two
+      // messages, and the full suite on VS Code 1.85 saw the first answered
+      // as well. The page drops that answer by its seq, as below (#2125).
+      const second = heard.findIndex((e) => e.asked?.seq === drawn.seq);
+      assert.ok(second >= 0, "the second request is heard");
+      for (const early of answers.slice(0, -1)) {
+        assert.strictEqual(early.messageIndex, 1, "only the first is answered besides");
+        assert.ok(heard.findIndex((e) => e.answered === early) < second, "and only before the second is heard");
+      }
       const state = await panel.drive([]);
       assert.match(state.title, /^Message 2\b/);
       assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [false, false, true]);
@@ -331,7 +354,7 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       const drawn = await pickMessage(panel, 1);
       assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
       const onLambert = aboutDrawn(await panel.drive([]));
-      assert.notStrictEqual(onLambert.subtitle, onFirst.subtitle, "the two messages read differently");
+      assert.notStrictEqual(onLambert.breadcrumb, onFirst.breadcrumb, "the two messages read differently");
       assert.deepStrictEqual(onLambert.current, [false, true]);
 
       // The tab hidden and shown again loads the page from the HTML written
@@ -388,9 +411,9 @@ suite("One editor per file: the list beside the map (#1055)", function () {
     }
   });
 
-  test("a V chosen for the message drawn stays through its other renders, and starts afresh on a pick", async () => {
+  test("a V chosen for the message drawn stays through its other renders, and through a pick on its grid (#1048)", async () => {
     const p = await provider();
-    const opened = await openFile(p, "vee.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    const opened = await openFile(p, "vee.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900), lambert()]));
     const { panel } = opened;
     try {
       await panel.waitSent(drawnOrRefused, 0, "the first answer");
@@ -403,8 +426,19 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       await panel.drive([{ id: "picker-colormap", value: "viridis" }]);
       await panel.waitSent((m) => isType("gridReady")(m) && m.options.colormap === "viridis", from, "drawn in viridis");
       assert.strictEqual((await panel.controls())["vector-field-v"], "2", "the V chosen stays");
+      assert.strictEqual((await panel.controls())["vector-field-u"], "0", "U starts on the message drawn");
+      // The arrows' pair is the user's, whatever the map colors (#1048): a
+      // message on the same grid keeps it.
       await pickMessage(panel, 2);
-      assert.strictEqual((await panel.controls())["vector-field-v"], "0", "a new message starts V afresh");
+      const kept = await panel.controls();
+      assert.strictEqual(kept["vector-field-u"], "0", "another message on the grid keeps U");
+      assert.strictEqual(kept["vector-field-v"], "2", "and V");
+      // A message on another grid starts them afresh: U on itself, V on the
+      // first message that is not it.
+      await pickMessage(panel, 3);
+      const afresh = await panel.controls();
+      assert.strictEqual(afresh["vector-field-u"], "3", "another grid starts U afresh");
+      assert.strictEqual(afresh["vector-field-v"], "0", "and V");
     } finally {
       await opened.close();
     }

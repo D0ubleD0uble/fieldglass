@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "source": {
+    "kind": "file",
+    "uri": "file:///data/t2m.nc"
+  },
+  "selection": {
+    "kind": "variable",
+    "variable": "t2m",
+    "y": "latitude",
+    "x": "longitude",
+    "indices": {}
+  }
+}

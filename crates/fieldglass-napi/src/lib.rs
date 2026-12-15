@@ -40,6 +40,7 @@ mod directory_store;
 // The one handle this addon exports, and the module functions that open one
 // (#1073).
 mod handle;
+mod off_thread;
 pub use handle::{
     ContourSpacing, Handle, Polylines, SliceAxes, VectorPair, decode_display_prefix_for_js,
     default_palette_for_js, is_store, open, open_store, wire_dispose,
@@ -1025,6 +1026,93 @@ pub fn combine_ops() -> Vec<CombineOpInfo> {
         .collect()
 }
 
+/// Read a view document (#1528), the text of a `.fgview.json` file, as the
+/// API's `ViewSpec`: every key present, `null` for a group the document
+/// leaves out. A key this build does not know is dropped.
+///
+/// A document this build does not read throws `invalid_view`: not JSON, no
+/// version, version 1 (the extension's own record, which it moves itself), a
+/// newer version (with `newerVersion` set, so a caller can say "update"), a
+/// name no list holds, or a value out of range. A refusal of a view of this
+/// version that a newer Fieldglass wrote has `newerWriter` set to its version,
+/// and `help` says to update.
+#[napi(ts_return_type = "ViewSpec")]
+pub fn read_view(env: Env, text: String) -> napi::Result<serde_json::Value> {
+    view_of_text(&text).map_err(|e| e.throw(&env))
+}
+
+/// [`read_view`] without the `Env` that throws, for a test and the
+/// conformance runner.
+pub(crate) fn view_of_text(text: &str) -> Result<serde_json::Value, RenderError> {
+    to_js(serde_json::to_value(fieldglass::read_view(text)?))
+}
+
+/// The view a caller sends, read as a document is: a `ViewSpec` object
+/// crosses as the JSON it is, and is held to the same rules.
+fn view_of_object(view: &serde_json::Value) -> Result<fieldglass::ViewSpec, RenderError> {
+    Ok(fieldglass::read_view(&view.to_string())?)
+}
+
+/// `view` as the text of a `.fgview.json` file: pretty-printed JSON with a
+/// final newline, which `readView` reads back to the same view. Throws
+/// `invalid_view` for a view `readView` would refuse, so a file this writes
+/// always opens.
+#[napi]
+pub fn write_view(
+    env: Env,
+    #[napi(ts_arg_type = "ViewSpec")] view: serde_json::Value,
+) -> napi::Result<String> {
+    view_text(&view).map_err(|e| e.throw(&env))
+}
+
+/// [`write_view`] without the `Env` that throws.
+pub(crate) fn view_text(view: &serde_json::Value) -> Result<String, RenderError> {
+    Ok(fieldglass::write_view(&view_of_object(view)?)?)
+}
+
+/// `png` with `view` in an `iTXt` chunk under the keyword `fieldglass:view`,
+/// just before `IEND` (#1528), replacing a view chunk it already carries.
+/// Throws `unsupported_format` for bytes that are not a PNG, `decode` for a
+/// PNG whose chunks run past its end, and `invalid_view` for a view
+/// `readView` would refuse.
+#[napi]
+pub fn png_with_view(
+    env: Env,
+    png: napi::bindgen_prelude::Uint8Array,
+    #[napi(ts_arg_type = "ViewSpec")] view: serde_json::Value,
+) -> napi::Result<napi::bindgen_prelude::Uint8Array> {
+    with_view(&png, &view)
+        .map(napi::bindgen_prelude::Uint8Array::from)
+        .map_err(|e| e.throw(&env))
+}
+
+/// [`png_with_view`] without the `Env` that throws.
+pub(crate) fn with_view(png: &[u8], view: &serde_json::Value) -> Result<Vec<u8>, RenderError> {
+    Ok(fieldglass::png_with_view(png, &view_of_object(view)?)?)
+}
+
+/// The view a PNG carries under the keyword `fieldglass:view`, read as
+/// `readView` reads a document, or `null` when it carries none (#1528).
+/// Throws `unsupported_format` for bytes that are not a PNG, `decode` for a
+/// damaged one or a view chunk that fails its CRC, `unsupported` for a
+/// compressed view chunk, and `invalid_view` for two view chunks or a view
+/// `readView` refuses.
+#[napi(ts_return_type = "ViewSpec | null")]
+pub fn view_in_png(
+    env: Env,
+    png: napi::bindgen_prelude::Uint8Array,
+) -> napi::Result<serde_json::Value> {
+    view_of_png(&png).map_err(|e| e.throw(&env))
+}
+
+/// [`view_in_png`] without the `Env` that throws.
+pub(crate) fn view_of_png(png: &[u8]) -> Result<serde_json::Value, RenderError> {
+    match fieldglass::view_in_png(png)? {
+        Some(view) => to_js(serde_json::to_value(view)),
+        None => Ok(serde_json::Value::Null),
+    }
+}
+
 /// What `Handle.renderGrid` and `Handle.renderDisplayGrid` return.
 /// `rgba` is a paint-ready buffer the webview blits straight to canvas
 /// via `putImageData`.
@@ -1055,6 +1143,19 @@ pub struct RenderedGrid {
     pub used_min: Option<f64>,
     /// High end of the range actually used to paint — see `used_min`.
     pub used_max: Option<f64>,
+    /// How many pixels of `rgba` are painted in the no-data color because the
+    /// field has no value there (#1064): the cell under them is masked or not
+    /// a finite number, or, under a log10 scale, is zero or below and has no
+    /// logarithm. A pixel off the grid's domain or off a projection's disc is
+    /// not counted, nor is a cell outside the window drawn. A color bar shows
+    /// its no-data swatch only when this is above zero, so the swatch explains
+    /// what the map shows, as the range's `above` and `below` do.
+    pub masked_pixels: f64,
+    /// Of `masked_pixels`, those whose cell has a value at or below zero under
+    /// a log10 scale, which has no logarithm: a color bar names its swatch
+    /// "No data or ≤ 0" when there are any, so a field of rainfall's zeros
+    /// does not read as missing (#1064). Always 0 on a linear scale.
+    pub non_positive_pixels: f64,
     /// The whole range result (#1155): the two ends above, which ends were
     /// given, the center, and how many present cells of this raster were
     /// below and above the range and took an end's color, counted as they
@@ -1164,6 +1265,12 @@ pub struct ProjectedVectors {
     /// can't be read.
     #[napi(ts_type = "VectorPairing")]
     pub pairing: String,
+    /// The frame the components were drawn in (#1048): the one the pair
+    /// states, a GRIB message by its flag and a variable by its
+    /// `standard_name`, or the one asked for. What a host says beside arrows
+    /// it rotated to true north.
+    #[napi(ts_type = "ComponentFrame")]
+    pub component_frame: String,
 }
 
 impl ProjectedVectors {
@@ -1177,6 +1284,7 @@ impl ProjectedVectors {
             reference_speed: a.reference_speed,
             reference_length: a.reference_length,
             pairing: pairing.as_str().to_string(),
+            component_frame: a.component_frame.as_str().to_string(),
         }
     }
 }
@@ -1277,6 +1385,8 @@ impl std::fmt::Debug for RenderedGrid {
             .field("height", &self.height)
             .field("used_min", &self.used_min)
             .field("used_max", &self.used_max)
+            .field("masked_pixels", &self.masked_pixels)
+            .field("non_positive_pixels", &self.non_positive_pixels)
             .field("range", &self.range)
             .field("used_lat_min", &self.used_lat_min)
             .field("used_lat_max", &self.used_lat_max)
@@ -1692,7 +1802,7 @@ impl MessageStream {
 
     /// The value memo, locked.
     fn memo(&self) -> std::sync::MutexGuard<'_, ValueMemo> {
-        self.values.lock().expect("value memo mutex poisoned")
+        PinnedLru::locked(&self.values)
     }
 
     /// Messages `index_a` and `index_b` combined under the wire-tag `op`, as
@@ -2029,10 +2139,17 @@ impl<B> GribFile<B> {
     ///
     /// Two messages that are not a u/v pair at all (wind speed with wind
     /// direction) are drawn, and `pairing` says so (#1049).
+    ///
+    /// `over` is the message the map colors, when the arrows are drawn over
+    /// another field than their own u (#1048). The arrows land on its
+    /// raster only if `u` lines up with it cell for cell, so a pair on
+    /// another grid is refused in the same words, with the map's message as
+    /// `A` and `u` as `B`.
     pub fn project_vectors(
         &self,
         message_index_u: u32,
         message_index_v: u32,
+        over: Option<u32>,
         options: RenderOptions,
         spacing: Option<u32>,
         component_frame: Option<fieldglass::ComponentFrame>,
@@ -2043,6 +2160,12 @@ impl<B> GribFile<B> {
         let (v, placed_v) = self.stream.resolved_kept(message_index_v)?;
         // Two grids are the more basic mismatch, so they are named first.
         fieldglass::aligned(&placed_u.source(), &placed_v.source()).into_refusal()?;
+        // The map's own grid is asked of its placement alone: the arrows read
+        // none of its values.
+        if let Some(over) = over {
+            let placed_over = self.stream.placed(over)?;
+            fieldglass::aligned(&placed_over.source(), &placed_u.source()).into_refusal()?;
+        }
         let component_frame =
             self.stream
                 .component_frame(message_index_u, message_index_v, component_frame)?;
@@ -2523,6 +2646,21 @@ struct PinnedLru<K, V, const CELLS: usize> {
     hits: u64,
 }
 
+impl<K, V, const CELLS: usize> PinnedLru<K, V, CELLS> {
+    /// `memo`, locked. A memo is only a cache, so one that a panic left
+    /// poisoned, in a call off the host's thread for one (#1527), is emptied
+    /// and serves again, rather than panicking every call after it.
+    fn locked(memo: &Mutex<Self>) -> std::sync::MutexGuard<'_, Self> {
+        memo.lock().unwrap_or_else(|poisoned| {
+            let mut kept = poisoned.into_inner();
+            kept.entries.clear();
+            kept.pair.clear();
+            memo.clear_poison();
+            kept
+        })
+    }
+}
+
 impl<K, V, const CELLS: usize> Default for PinnedLru<K, V, CELLS> {
     fn default() -> Self {
         Self {
@@ -2883,10 +3021,7 @@ impl ZarrStore {
         options: RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
         // A plain draw: the combined map is no longer the one on screen.
-        self.slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .unpin();
+        PinnedLru::locked(&self.slices).unpin();
         let slice = self.slice(variable_index, y_dim, x_dim, &slice_indices)?;
         render_placed(&self.warps, &slice.placed, &slice.values, &options)
     }
@@ -2911,12 +3046,9 @@ impl ZarrStore {
         // change before any draw builds nothing either (#1807). The memo
         // recognizes a grid by `same_grid`, and a copy of a cell-center
         // lookup shares its cells, so the copy is cheap on any grid.
-        let shared = kept_grid(
-            &self.slices.lock().expect("slice memo mutex poisoned"),
-            placed.geometry(),
-        )
-        .cloned()
-        .unwrap_or_else(|| std::sync::Arc::new(placed.geometry().clone()));
+        let shared = kept_grid(&PinnedLru::locked(&self.slices), placed.geometry())
+            .cloned()
+            .unwrap_or_else(|| std::sync::Arc::new(placed.geometry().clone()));
         overlay_over(
             (&self.warps, &shared),
             &placed.source(),
@@ -2951,6 +3083,73 @@ impl ZarrStore {
             )
             .map_err(RenderError::from)
             .map(ProjectedOverlay::from_polylines)
+    }
+
+    /// Arrows from two slices, `u` and `v`, as `Grib1File::project_vectors`
+    /// draws them from two messages (#1048): a pair whose two slices do not
+    /// line up cell for cell is refused in the words a refused combine uses
+    /// (#793), and so is one whose `u` does not line up with `over`, the
+    /// slice the map colors, when it is given.
+    ///
+    /// A variable states no component frame, so the pair is east and north
+    /// unless `component_frame` says otherwise. Whether the two are a u/v
+    /// pair is read from their `standard_name`s and reported in `pairing`, as
+    /// `Session::vector_pairing` reads it; a pair that is not one is still
+    /// drawn.
+    ///
+    /// The two slices are read through the memo without moving its pin:
+    /// arrows are drawn over the map on screen, which may be a combined one.
+    pub(crate) fn project_vectors(
+        &self,
+        u: &fieldglass::SliceRequest,
+        v: &fieldglass::SliceRequest,
+        over: Option<&fieldglass::SliceRequest>,
+        options: RenderOptions,
+        spacing: Option<u32>,
+        component_frame: Option<fieldglass::ComponentFrame>,
+    ) -> Result<ProjectedVectors, RenderError> {
+        let read = |s: &fieldglass::SliceRequest| {
+            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &s.slice_indices);
+            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &s.slice_indices)
+        };
+        let (su, sv) = (read(u)?, read(v)?);
+        // Two grids are the more basic mismatch, so they are named first, as
+        // the GRIB handles name them.
+        fieldglass::aligned(&su.placed.source(), &sv.placed.source()).into_refusal()?;
+        // The map's own grid is asked of its placement alone: the arrows read
+        // none of its values.
+        if let Some(over) = over {
+            let placed = self.place(over.variable, over.y_dim, over.x_dim)?;
+            fieldglass::aligned(&placed.source(), &su.placed.source()).into_refusal()?;
+        }
+        // Each variable's frame is the one its `standard_name` states: along
+        // the grid's axes for `x_wind` and its kind, east and north for
+        // `eastward_wind` (#1048). A pair that states two is refused, as a
+        // GRIB pair whose flags differ is (#805).
+        let variables = self.session.variables();
+        let stated = |index: u32| {
+            variables
+                .iter()
+                .find(|var| var.index == index)
+                .and_then(|var| var.standard_name.as_deref())
+                .and_then(fieldglass::ComponentFrame::of_standard_name)
+        };
+        let component_frame =
+            fieldglass::component_frame(stated(u.variable), stated(v.variable), component_frame)
+                .into_refusal()?;
+        let pairing = self
+            .session
+            .vector_pairing(u.variable, v.variable)
+            .into_refusal()?;
+        project_vectors_impl(
+            &self.warps,
+            (&su.placed, su.values.as_slice()),
+            (&sv.placed, sv.values.as_slice()),
+            &options,
+            spacing,
+            component_frame,
+        )
+        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing))
     }
 
     /// Sample the field under one output pixel.
@@ -3244,10 +3443,7 @@ impl ZarrStore {
         slice_indices: &[u32],
     ) -> Result<std::sync::Arc<ZarrSlice>, RenderError> {
         let key = Self::slice_key(variable_index, y_dim, x_dim, slice_indices);
-        self.slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .unpin_unless(&key);
+        PinnedLru::locked(&self.slices).unpin_unless(&key);
         self.slice_keyed(key, variable_index, y_dim, x_dim, slice_indices)
     }
 
@@ -3271,12 +3467,7 @@ impl ZarrStore {
         x_dim: u32,
         slice_indices: &[u32],
     ) -> Result<std::sync::Arc<ZarrSlice>, RenderError> {
-        if let Some(hit) = self
-            .slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .get(&key)
-        {
+        if let Some(hit) = PinnedLru::locked(&self.slices).get(&key) {
             return Ok(hit);
         }
         let values = self
@@ -3289,7 +3480,7 @@ impl ZarrStore {
         #[cfg(test)]
         self.decodes
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut kept = self.slices.lock().expect("slice memo mutex poisoned");
+        let mut kept = PinnedLru::locked(&self.slices);
         let slice = std::sync::Arc::new(ZarrSlice::new(values, &placement, named, &kept));
         kept.insert(key, std::sync::Arc::clone(&slice));
         Ok(slice)
@@ -3320,10 +3511,7 @@ impl ZarrStore {
         let op = fieldglass::op_from_wire(op).into_refusal()?;
         let key_a = Self::slice_key(variable_index_a, y_dim, x_dim, slice_indices_a);
         let key_b = Self::slice_key(variable_index_b, y_dim, x_dim, slice_indices_b);
-        self.slices
-            .lock()
-            .expect("slice memo mutex poisoned")
-            .pin(&key_a, &key_b);
+        PinnedLru::locked(&self.slices).pin(&key_a, &key_b);
         let combined = (|| -> Result<CombinedSlices, RenderError> {
             let a = self.slice_keyed(key_a, variable_index_a, y_dim, x_dim, slice_indices_a)?;
             let b = self.slice_keyed(key_b, variable_index_b, y_dim, x_dim, slice_indices_b)?;
@@ -3332,10 +3520,7 @@ impl ZarrStore {
         })();
         if combined.is_err() {
             // A refused pair is not on screen: leave nothing pinned.
-            self.slices
-                .lock()
-                .expect("slice memo mutex poisoned")
-                .unpin();
+            PinnedLru::locked(&self.slices).unpin();
         }
         combined
     }
@@ -3797,12 +3982,62 @@ fn render_over(
     };
 
     let range = range.counted(&counts, u64::from(width) * u64::from(height));
+    // A present pixel the palette paints as missing: not finite, or, under
+    // log10, at or below zero, which has no logarithm.
+    let log = resolved.scale.is_logarithmic();
+    let mut masked_pixels = 0usize;
+    let mut non_positive_pixels = 0usize;
+    for (&v, &m) in values.iter().zip(&mask) {
+        if m == 0 {
+            continue;
+        }
+        if !v.is_finite() {
+            masked_pixels += 1;
+        } else if log && v <= 0.0 {
+            masked_pixels += 1;
+            non_positive_pixels += 1;
+        }
+    }
+    // A pixel the mask leaves out is masked or off the grid's domain, which
+    // the mask does not tell apart; only a field with a cell that has no
+    // value has the first. In the source view every pixel is a cell. A warp
+    // reads the domain the memo keeps, made once for the warp's key (beside
+    // its plan, or on its own for a warp over the plan budget), so a repaint
+    // pays one pass over the mask. With no memo, `renderDisplayGrid`'s path,
+    // which the extension never calls, the same projection of a field with a
+    // value in every cell gives it on every draw.
+    if raw.iter().any(|v| !v.is_some_and(f64::is_finite)) {
+        if resolved.paints_the_source() {
+            masked_pixels += mask.iter().filter(|&&m| m == 0).count();
+        } else {
+            let kept = match warps {
+                Some((memo, geometry)) => memo.no_data_pixels(geometry, source, &engine, &mask)?,
+                None => None,
+            };
+            masked_pixels += match kept {
+                Some(count) => count,
+                None => {
+                    let full = vec![Some(0.0); raw.len()];
+                    fieldglass::render::project(source, &full, &engine)?
+                        .mask
+                        .iter()
+                        .zip(&mask)
+                        .filter(|&(&d, &m)| d != 0 && m == 0)
+                        .count()
+                }
+            };
+        }
+    }
+    // Exact up to 2^53 pixels, far past any raster this addon can hold.
+    let (masked_pixels, non_positive_pixels) = (masked_pixels as f64, non_positive_pixels as f64);
     Ok(RenderedGrid {
         rgba: rgba.into(),
         width: width as i32,
         height: height as i32,
         used_min: range.used_min,
         used_max: range.used_max,
+        masked_pixels,
+        non_positive_pixels,
         range: serde_json::to_value(&range).expect("a color range serializes"),
         used_lat_min,
         used_lat_max,
@@ -5275,7 +5510,7 @@ mod zarr_handle_tests {
             let directory =
                 ZarrStore::from_directory(format!("{fixtures}/stores/{store}")).expect("opens");
             assert_eq!(
-                format!("{:?}", handle.zarr_store().variables()),
+                format!("{:?}", handle.with_zarr_store(|z| z.variables())),
                 format!("{:?}", directory.variables()),
                 "{zipped}"
             );
@@ -5602,6 +5837,162 @@ mod netcdf_slice_tests {
         handle
             .slice(v, y, x, &[0, 0, 9999, 9999])
             .expect("a drawn axis's entry is ignored");
+    }
+
+    /// A render says how many of its pixels show no data because the field
+    /// has no value there (#1064), the count a color bar's no-data swatch
+    /// keys on. In the source view, a pixel a cell, that is ERSST's land; a
+    /// warp counts some, never the pixels off the grid or off a projection's
+    /// disc, so a field with every cell present counts none; a window over
+    /// open ocean counts none and one over land some; and under log10 a cell
+    /// at or below zero, painted as missing, counts too.
+    #[test]
+    fn a_render_counts_the_pixels_that_show_no_data() {
+        let ersst = handle(ERSST);
+        let sst = listed(&ersst, "sst");
+        let v = sst.variable_index as u32;
+        let indices = vec![0; sst.dims.len()];
+        let (y, x) = (2, 3);
+        let slice = ersst.slice(v, y, x, &indices).expect("the slice decodes");
+        let land = slice.values.iter().filter(|c| c.is_none()).count();
+        let frozen = slice
+            .values
+            .iter()
+            .filter(|c| c.is_some_and(|t| t <= 0.0))
+            .count();
+        assert!(
+            land > 0 && frozen > 0,
+            "ERSST masks its land and has sea ice"
+        );
+        let render = |o: RenderOptions| {
+            ersst
+                .render_slice(v, y, x, indices.clone(), o)
+                .expect("renders")
+        };
+        assert_eq!(render(opts("source")).masked_pixels, land as f64);
+        // Mollweide is equal-area and its disc fills π/4 of its raster, so
+        // the land is π/4 of the raster times its share of the globe's area:
+        // ERSST's 2° rows run from 88°S to 88°N, a row's cells weighted by
+        // the cosine of its latitude. The pixels off the disc, the other
+        // fifth of the raster, are not counted.
+        assert_eq!(slice.values.len(), 89 * 180, "ERSST is 89 rows of 180");
+        let ni = 180;
+        let (mut land_area, mut area) = (0.0, 0.0);
+        for (k, cell) in slice.values.iter().enumerate() {
+            let weight = (-88.0 + 2.0 * (k / ni) as f64).to_radians().cos();
+            area += weight;
+            if cell.is_none() {
+                land_area += weight;
+            }
+        }
+        let r = render(opts("mollweide"));
+        let share = r.masked_pixels / (f64::from(r.width) * f64::from(r.height));
+        let expected = std::f64::consts::FRAC_PI_4 * land_area / area;
+        assert!(
+            (share - expected).abs() < 0.03,
+            "mollweide: {share} of the raster shows no data, not {expected}"
+        );
+        let r = render(opts("equirectangular"));
+        assert!(r.masked_pixels > 0.0, "equirectangular");
+        let window = |lat: (f64, f64), lon: (f64, f64)| RenderOptions {
+            bounds_lat_min: Some(lat.0),
+            bounds_lat_max: Some(lat.1),
+            bounds_lon_min: Some(lon.0),
+            bounds_lon_max: Some(lon.1),
+            ..opts("equirectangular")
+        };
+        assert_eq!(
+            render(window((-30.0, -10.0), (210.0, 240.0))).masked_pixels,
+            0.0,
+            "the open South Pacific"
+        );
+        assert!(
+            render(window((0.0, 20.0), (10.0, 30.0))).masked_pixels > 0.0,
+            "Africa"
+        );
+        let log = render(RenderOptions {
+            scale_mode: Some("log10".to_string()),
+            range_min: Some(1.0),
+            ..opts("source")
+        });
+        assert_eq!(log.masked_pixels, (land + frozen) as f64, "log10");
+        assert_eq!(log.non_positive_pixels, frozen as f64, "log10: the sea ice");
+        assert_eq!(render(opts("source")).non_positive_pixels, 0.0, "linear");
+
+        let full = handle(DIMSCALE);
+        let t = listed(&full, "temperature");
+        let r = full
+            .render_slice(
+                t.variable_index as u32,
+                1,
+                2,
+                vec![0; t.dims.len()],
+                opts("mollweide"),
+            )
+            .expect("renders");
+        assert_eq!(
+            r.masked_pixels, 0.0,
+            "every cell present: the disc's edge counts none"
+        );
+    }
+
+    /// Under log10 a cell whose value is not a number shows no data, and is
+    /// not one of the values at or below zero the swatch names apart: only
+    /// the zero is (#1064).
+    #[test]
+    fn under_log10_a_nan_is_no_data_and_not_at_or_below_zero() {
+        let geometry = std::sync::Arc::new(test_geometry(serde_json::json!({
+            "kind": "latlon",
+            "ni": 4,
+            "nj": 2,
+            "lat_first": 45.0,
+            "lon_first": 0.0,
+            "lat_last": -45.0,
+            "lon_last": 270.0,
+        })));
+        let source = fieldglass::Source {
+            geometry: Ok(geometry.as_ref()),
+            ni: 4,
+            nj: 2,
+            scan: Scan::north_down(),
+            family: "latlon",
+            points_per_row: None,
+        };
+        let raw = [
+            Some(f64::NAN),
+            Some(0.0),
+            Some(5.0),
+            Some(10.0),
+            Some(2.0),
+            Some(3.0),
+            Some(4.0),
+            Some(6.0),
+        ];
+        let memo = fieldglass::WarpMemo::new();
+        for projection in ["source", "equirectangular"] {
+            let options = RenderOptions {
+                scale_mode: Some("log10".to_string()),
+                range_min: Some(1.0),
+                ..opts(projection)
+            };
+            for warps in [None, Some((&memo, &geometry))] {
+                let r = render_over(warps, &source, &raw, &options, Some((0.0, 10.0)))
+                    .expect("renders");
+                let what = format!("{projection}, memo {}", warps.is_some());
+                let share = |n: f64| n / f64::from(r.width * r.height);
+                // A cell's share of the raster: one of eight.
+                assert!(
+                    (share(r.non_positive_pixels) - 0.125).abs() < 0.02,
+                    "{what}: the zero alone is at or below zero, {}",
+                    r.non_positive_pixels
+                );
+                assert!(
+                    (share(r.masked_pixels) - 0.25).abs() < 0.02,
+                    "{what}: the NaN and the zero show no data, {}",
+                    r.masked_pixels
+                );
+            }
+        }
     }
 
     /// A slice refusal names the variable in double quotes, as the shared
@@ -10361,22 +10752,22 @@ mod paired_field_tests {
     #[test]
     fn project_vectors_refuses_a_v_that_does_not_line_up() {
         let g2 = grib2();
-        g2.project_vectors(0, 1, opts("source"), None, None)
+        g2.project_vectors(0, 1, None, opts("source"), None, None)
             .expect("the same grid in two orders");
         assert_scan_refusal(
-            g2.project_vectors(0, 3, opts("source"), None, None),
+            g2.project_vectors(0, 3, None, opts("source"), None, None),
             "jPositive",
         );
         assert_scan_refusal(
-            g2.project_vectors(0, 2, opts("source"), None, None),
+            g2.project_vectors(0, 2, None, opts("source"), None, None),
             "iNegative",
         );
 
         let g1 = grib1();
-        g1.project_vectors(0, 1, opts("source"), None, None)
+        g1.project_vectors(0, 1, None, opts("source"), None, None)
             .expect("the same grid in two orders");
         assert_scan_refusal(
-            g1.project_vectors(0, 3, opts("source"), None, None),
+            g1.project_vectors(0, 3, None, opts("source"), None, None),
             "jPositive",
         );
     }
@@ -10466,21 +10857,21 @@ mod component_frame_tests {
             Some(fieldglass::ComponentFrame::GridRelative),
             Some(fieldglass::ComponentFrame::EarthRelative),
         ] {
-            assert_frame_refusal(h.project_vectors(0, 1, opts("source"), Some(8), explicit));
-            assert_frame_refusal(h.project_vectors(1, 0, opts("source"), Some(8), explicit));
+            assert_frame_refusal(h.project_vectors(0, 1, None, opts("source"), Some(8), explicit));
+            assert_frame_refusal(h.project_vectors(1, 0, None, opts("source"), Some(8), explicit));
         }
         // Agreeing pairs, either frame, still draw.
-        h.project_vectors(0, 2, opts("source"), Some(8), None)
+        h.project_vectors(0, 2, None, opts("source"), Some(8), None)
             .expect("both grid-relative");
-        h.project_vectors(1, 1, opts("source"), Some(8), None)
+        h.project_vectors(1, 1, None, opts("source"), Some(8), None)
             .expect("both earth-relative");
 
         // The GRIB1 fixture is 8 × 5, so every cell is sampled; an agreeing
         // pair is drawn, not just accepted.
         let g1 = Grib1File::from_vec(frames(GRIB1, grib1_flags_octet(GRIB1))).expect("opens");
-        assert_frame_refusal(g1.project_vectors(0, 1, opts("source"), Some(1), None));
+        assert_frame_refusal(g1.project_vectors(0, 1, None, opts("source"), Some(1), None));
         let drawn = g1
-            .project_vectors(0, 2, opts("source"), Some(1), None)
+            .project_vectors(0, 2, None, opts("source"), Some(1), None)
             .expect("both grid-relative");
         assert!(!drawn.xy.is_empty(), "the agreeing GRIB1 pair draws arrows");
     }
@@ -10498,7 +10889,7 @@ mod component_frame_tests {
         let h = Grib2File::from_vec([lambert, LATLON.to_vec()].concat()).expect("opens");
         let frame = |i| h.stream.session.message(i).unwrap().uv_relative_to_grid;
         assert_eq!((frame(0), frame(1)), (Some(true), Some(false)));
-        let Err(e) = h.project_vectors(0, 1, opts("source"), Some(8), None) else {
+        let Err(e) = h.project_vectors(0, 1, None, opts("source"), Some(8), None) else {
             panic!("a Lambert u and a lat/lon v were paired");
         };
         assert!(
@@ -10518,7 +10909,7 @@ mod component_frame_tests {
         let g1 = Grib1File::from_vec([small, large].concat()).expect("opens");
         let frame = |i| g1.stream.session.message(i).unwrap().uv_relative_to_grid;
         assert_eq!((frame(0), frame(1)), (Some(true), Some(false)));
-        let Err(e) = g1.project_vectors(0, 1, opts("source"), Some(8), None) else {
+        let Err(e) = g1.project_vectors(0, 1, None, opts("source"), Some(8), None) else {
             panic!("two GRIB1 grids were paired");
         };
         assert!(
@@ -10535,12 +10926,13 @@ mod component_frame_tests {
     fn an_omitted_frame_is_the_pairs_own() {
         let h = Grib2File::from_vec(frames(HRRR, lambert_flags_octet(HRRR))).expect("opens");
         let derived = h
-            .project_vectors(0, 2, opts("source"), Some(8), None)
+            .project_vectors(0, 2, None, opts("source"), Some(8), None)
             .unwrap();
         let grid = h
             .project_vectors(
                 0,
                 2,
+                None,
                 opts("source"),
                 Some(8),
                 Some(fieldglass::ComponentFrame::GridRelative),
@@ -10550,6 +10942,7 @@ mod component_frame_tests {
             .project_vectors(
                 0,
                 2,
+                None,
                 opts("source"),
                 Some(8),
                 Some(fieldglass::ComponentFrame::EarthRelative),
@@ -10600,7 +10993,7 @@ mod vector_pairing_tests {
             (0, 0, "not_a_pair"),
         ] {
             let arrows = h
-                .project_vectors(u, v, opts("source"), Some(8), None)
+                .project_vectors(u, v, None, opts("source"), Some(8), None)
                 .expect("draws");
             assert_eq!(arrows.pairing, pairing, "#{u} with #{v}");
             assert!(!arrows.xy.is_empty(), "#{u} with #{v} still draws");
@@ -10610,14 +11003,14 @@ mod vector_pairing_tests {
         let unnamed =
             Grib2File::from_vec([gfs_as(2, 250), gfs_as(2, 251)].concat()).expect("opens");
         let arrows = unnamed
-            .project_vectors(0, 1, opts("source"), Some(8), None)
+            .project_vectors(0, 1, None, opts("source"), Some(8), None)
             .expect("draws");
         assert_eq!(arrows.pairing, "unknown");
 
         // CMC's wind speed against itself, as `samples/0.6.0/cmc_pair.grib`.
         let g1 = Grib1File::from_vec([CMC, CMC].concat()).expect("opens");
         let arrows = g1
-            .project_vectors(0, 1, opts("source"), Some(8), None)
+            .project_vectors(0, 1, None, opts("source"), Some(8), None)
             .expect("draws");
         assert_eq!(arrows.pairing, "not_a_pair");
         assert!(!arrows.xy.is_empty(), "a pair that is not one still draws");
@@ -10759,7 +11152,7 @@ mod nothing_computed_tests {
     fn vectors_that_draw_no_arrow_report_no_reference_speed() {
         let h = hrrr();
         let none = h
-            .project_vectors(0, 0, off_the_grid(), Some(8), None)
+            .project_vectors(0, 0, None, off_the_grid(), Some(8), None)
             .expect("projects");
         assert_eq!(none.seg_lengths.len(), 0, "no arrow is on the window");
         assert_eq!(none.reference_speed, None);
@@ -10769,7 +11162,7 @@ mod nothing_computed_tests {
         );
 
         let some = h
-            .project_vectors(0, 0, opts("source"), Some(8), None)
+            .project_vectors(0, 0, None, opts("source"), Some(8), None)
             .expect("projects");
         assert!(!some.seg_lengths.is_empty());
         assert!(some.reference_speed.is_some_and(|s| s > 0.0));

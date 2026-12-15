@@ -123,6 +123,11 @@ const COMPARED: &[Op] = &[
     // `renderDisplayGrid` in the source projection.
     Op::DecodeDisplay,
     Op::RenderDisplay,
+    // A view read from a document or a PNG, and written into one (#1528):
+    // `readView`, `viewInPng` and `pngWithView`, compared whole.
+    Op::ReadView,
+    Op::ViewInPng,
+    Op::PngWithView,
 ];
 
 /// The ops this host answers with the API's own DTO, so the recording is
@@ -133,6 +138,9 @@ const UNPROJECTED: &[Op] = &[
     Op::VectorMismatch,
     Op::FindMessages,
     Op::Variable,
+    Op::ReadView,
+    Op::ViewInPng,
+    Op::PngWithView,
 ];
 
 /// The ops whose recorded keys this host answers every one of, each with the
@@ -331,6 +339,23 @@ fn observe(case: &Case) -> Option<Value> {
         return Some(observed.unwrap_or_else(|e| refusal(&e)));
     }
 
+    // A view document or a PNG (#1528): the module's own functions, with no
+    // handle opened.
+    let view = match case.op {
+        Op::ReadView => Some(crate::view_of_text(&String::from_utf8_lossy(bytes))),
+        Op::ViewInPng => Some(crate::view_of_png(bytes).map(|view| json!({ "view": view }))),
+        Op::PngWithView => {
+            let sent = case.args.view.clone().unwrap_or(Value::Null);
+            Some(crate::with_view(bytes, &sent).and_then(|png| {
+                Ok(json!({ "length": png.len(), "view": crate::view_of_png(&png)? }))
+            }))
+        }
+        _ => None,
+    };
+    if let Some(observed) = view {
+        return Some(observed.unwrap_or_else(|e| refusal(&e)));
+    }
+
     let handle = match crate::Handle::from_vec(bytes.to_vec()) {
         Ok(handle) => handle,
         Err(e) => return Some(refusal(&e)),
@@ -469,6 +494,18 @@ fn refusal(e: &RenderError) -> Value {
             // The suite records an `ambiguous_variable`'s candidates (#1071).
             if let fieldglass::Error::AmbiguousVariable { candidates, .. } = api {
                 error["candidates"] = json!(candidates);
+            }
+            // The fields of a refused color range (#1193).
+            if let Some(refusal) = api.range_refusal() {
+                error["rangeRefusal"] = json!(refusal);
+            }
+            // And whether a newer Fieldglass wrote a refused view (#1528), as
+            // the thrown error's `newerVersion` and `newerWriter` carry it.
+            if let fieldglass::Error::InvalidView { .. } = api
+                && let Ok(wire) = serde_json::to_value(api)
+            {
+                error["newerVersion"] = wire["newerVersion"].clone();
+                error["newerWriter"] = wire["newerWriter"].clone();
             }
             json!({ "error": error })
         }

@@ -19,7 +19,9 @@
 //! after division by a Laplacian operator `(n·(n+1))^P` — a faithful port of
 //! eccodes' `DataComplexPacking::unpack_real` (see [`decode_spectral_complex`]).
 
-use crate::code_table::{BIFOURIER_SUB_TRUNCATION, BIFOURIER_TRUNCATION, CodeTable, PRECISION};
+use crate::code_table::{
+    BIFOURIER_SUB_TRUNCATION, BIFOURIER_TRUNCATION, CodeTable, PRECISION, Tables,
+};
 use crate::drs::DataRepresentationSection;
 use crate::drs::{
     BiFourierPackingTemplate, SpectralComplexPackingTemplate, SpectralSimplePackingTemplate,
@@ -187,9 +189,10 @@ pub(crate) fn spectral_counts_disagree(
 /// Decode a `spectral_simple` (template 5.50) data section into coefficients.
 ///
 /// `ds_payload` is §7 with its section header already stripped. `j`/`k`/`m`
-/// come from §3.50; only a triangular truncation (`j == k == m`) is defined for
-/// the coefficient count and traversal, so anything else is refused rather than
-/// decoded wrong.
+/// come from §3.50. WMO also defines rhomboidal and trapezoidal truncations,
+/// but only a triangular one (`j == k == m`) is decoded here: another changes
+/// the coefficient count and traversal, so it is refused as
+/// [`FieldglassError::UnsupportedSection`] rather than decoded wrong.
 pub(crate) fn decode_spectral_simple(
     ds_payload: &[u8],
     t: &SpectralSimplePackingTemplate,
@@ -199,8 +202,8 @@ pub(crate) fn decode_spectral_simple(
 ) -> Result<SpectralCoefficients, FieldglassError> {
     if j != k || j != m {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "spectral truncation J={j} K={k} M={m} is not triangular \
-             (only J = K = M is defined for spherical-harmonic packing)"
+            "spectral truncation J={j} K={k} M={m} is not triangular, and only a \
+             triangular truncation (J = K = M) is decoded"
         )));
     }
     if t.bits_per_value > 32 {
@@ -312,16 +315,18 @@ pub(crate) fn decode_spectral_complex(
     j: u32,
     k: u32,
     m: u32,
+    tables: Tables,
 ) -> Result<SpectralCoefficients, FieldglassError> {
     if j != k || j != m {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "spectral truncation J={j} K={k} M={m} is not triangular \
-             (only J = K = M is defined for spherical-harmonic packing)"
+            "spectral truncation J={j} K={k} M={m} is not triangular, and only a \
+             triangular truncation (J = K = M) is decoded"
         )));
     }
     if t.js != t.ks || t.js != t.ms {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "spectral_complex sub-truncation JS={} KS={} MS={} is not triangular",
+            "spectral_complex sub-truncation JS={} KS={} MS={} is not triangular, and \
+             only a triangular sub-truncation is decoded",
             t.js, t.ks, t.ms
         )));
     }
@@ -350,6 +355,7 @@ pub(crate) fn decode_spectral_complex(
                 "spectral_complex",
                 Some("unpackedSubsetPrecision"),
                 other,
+                tables,
             ));
         }
     }
@@ -544,10 +550,14 @@ fn bifourier_max_count(bif_i: u32, bif_j: u32) -> Result<usize, FieldglassError>
 /// Refuse a bi-Fourier truncation shape that is not in `table`: Code Table
 /// 3.25 for the §3 truncation, 5.25 for the §5 sub-truncation. Both define
 /// the same three shapes; only 3.25 has a local-use range (#1061).
-fn check_truncation_type(kind: u8, table: &CodeTable) -> Result<(), FieldglassError> {
+fn check_truncation_type(
+    kind: u8,
+    table: &CodeTable,
+    tables: Tables,
+) -> Result<(), FieldglassError> {
     match kind {
         TRUNC_RECTANGLE | TRUNC_ELLIPSE | TRUNC_DIAMOND => Ok(()),
-        other => Err(table.refuse("bifourier_complex", None, other)),
+        other => Err(table.refuse("bifourier_complex", None, other, tables)),
     }
 }
 
@@ -595,7 +605,7 @@ fn bifourier_truncation(
     ni: usize,
     nj: usize,
 ) -> Result<(Vec<i64>, Vec<i64>), FieldglassError> {
-    check_truncation_type(kind, &BIFOURIER_SUB_TRUNCATION)?;
+    check_truncation_type(kind, &BIFOURIER_SUB_TRUNCATION, Tables::KNOWN)?;
     let it = (0..=nj).map(|j| bifourier_limit(kind, ni, nj, j)).collect();
     let jt = (0..=ni).map(|i| bifourier_limit(kind, nj, ni, i)).collect();
     Ok((it, jt))
@@ -609,7 +619,7 @@ fn bifourier_truncation(
 /// walk `nj+1` rows and allocate nothing. `ni`/`nj` must already be bounded by
 /// [`bifourier_max_count`], which also bounds the sum.
 fn bifourier_count(kind: u8, ni: usize, nj: usize) -> Result<usize, FieldglassError> {
-    check_truncation_type(kind, &BIFOURIER_TRUNCATION)?;
+    check_truncation_type(kind, &BIFOURIER_TRUNCATION, Tables::KNOWN)?;
     if kind == TRUNC_RECTANGLE {
         return Ok(4 * (ni + 1) * (nj + 1));
     }
@@ -636,6 +646,7 @@ pub(crate) fn decode_bifourier(
     t: &BiFourierPackingTemplate,
     gds: &BiFourierTemplate,
     number_of_values: usize,
+    tables: Tables,
 ) -> Result<BiFourierCoefficients, FieldglassError> {
     // The unpacked subset is raw big-endian IEEE floats: precision 1 = 32-bit
     // (4 bytes), 2 = 64-bit (8 bytes). ECMWF/ALADIN bi-Fourier fields use 64-bit
@@ -656,6 +667,7 @@ pub(crate) fn decode_bifourier(
                 "bifourier_complex",
                 Some("unpackedSubsetPrecision"),
                 other,
+                tables,
             ));
         }
     };
@@ -679,9 +691,12 @@ pub(crate) fn decode_bifourier(
     let keepaxes = t.packing_mode_for_axes != 0;
 
     // size_bif must match §5. Count it before building any layout: a 145-byte
-    // message can declare a truncation whose layout is 134 MB (#849).
+    // message can declare a truncation whose layout is 134 MB (#849). The
+    // shape is classed against the message's tables edition first, so the
+    // counting below only ever meets one of the three it defines.
+    check_truncation_type(gds.truncation_type, &BIFOURIER_TRUNCATION, tables)?;
     let size_bif = bifourier_count(gds.truncation_type, bif_i, bif_j)?;
-    check_truncation_type(t.sub_truncation_type, &BIFOURIER_SUB_TRUNCATION)?;
+    check_truncation_type(t.sub_truncation_type, &BIFOURIER_SUB_TRUNCATION, tables)?;
     if size_bif != number_of_values {
         return Err(FieldglassError::Parse(format!(
             "bifourier_complex: truncation reconstructs {size_bif} coefficients but §5 declares \
@@ -825,6 +840,28 @@ pub(crate) fn decode_bifourier(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::decode_spectral_complex`] in the tables edition this build
+    /// knows.
+    fn decode_spectral_complex(
+        ds_payload: &[u8],
+        t: &SpectralComplexPackingTemplate,
+        j: u32,
+        k: u32,
+        m: u32,
+    ) -> Result<SpectralCoefficients, FieldglassError> {
+        super::decode_spectral_complex(ds_payload, t, j, k, m, Tables::KNOWN)
+    }
+
+    /// [`super::decode_bifourier`] in the tables edition this build knows.
+    fn decode_bifourier(
+        ds_payload: &[u8],
+        t: &BiFourierPackingTemplate,
+        gds: &BiFourierTemplate,
+        number_of_values: usize,
+    ) -> Result<BiFourierCoefficients, FieldglassError> {
+        super::decode_bifourier(ds_payload, t, gds, number_of_values, Tables::KNOWN)
+    }
 
     fn template(r: f32, e: i16, d: i16, bits: u8, real00: f32) -> SpectralSimplePackingTemplate {
         SpectralSimplePackingTemplate {
@@ -1184,6 +1221,56 @@ mod tests {
                 "type {kind}: {err:?}"
             );
         }
+    }
+
+    /// A truncation type (Code Table 3.25 in §3, 5.25 in §5) reserved in
+    /// version 35 is not read here in a message that follows a newer edition
+    /// (#1061).
+    #[test]
+    fn bifourier_reserved_types_are_unread_in_a_newer_edition() {
+        let newer = Tables::of(36);
+        let unread = |r: Result<BiFourierCoefficients, FieldglassError>| matches!(r, Err(FieldglassError::UnsupportedSection(m)) if m.contains("version 36"));
+        let t = bf_template(TRUNC_RECTANGLE, 1, 0, 2, 1);
+        let grid = bf_gds(2, 2, 42);
+        assert!(unread(super::decode_bifourier(
+            &[0u8; 512],
+            &t,
+            &grid,
+            36,
+            newer
+        )));
+        let sub = bf_template(42, 1, 0, 2, 1);
+        let grid = bf_gds(2, 2, TRUNC_RECTANGLE);
+        assert!(unread(super::decode_bifourier(
+            &[0u8; 512],
+            &sub,
+            &grid,
+            36,
+            newer
+        )));
+        // Missing is damage whatever the edition.
+        let missing = bf_template(255, 1, 0, 2, 1);
+        assert!(matches!(
+            super::decode_bifourier(&[0u8; 512], &missing, &grid, 36, newer),
+            Err(FieldglassError::Parse(_))
+        ));
+    }
+
+    /// §5.51's `unpackedSubsetPrecision` reserved in version 35 is not read
+    /// here under a newer edition, and damage under version 35.
+    #[test]
+    fn complex_reserved_precision_follows_the_edition() {
+        let mut t = complex_template(0.0, 0, 0, 16, 2_000_000, 1);
+        t.unpacked_subset_precision = 0;
+        let decode = |tables| super::decode_spectral_complex(&[0u8; 64], &t, 3, 3, 3, tables);
+        assert!(matches!(
+            decode(Tables::of(36)),
+            Err(FieldglassError::UnsupportedSection(_))
+        ));
+        assert!(matches!(
+            decode(Tables::of(35)),
+            Err(FieldglassError::Parse(_))
+        ));
     }
 
     /// The §3 truncation type is Code Table 3.25: reserved values and missing

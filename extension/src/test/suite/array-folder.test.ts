@@ -79,7 +79,7 @@ suite("A Zarr array opened from its own folder is named by it (#1468)", function
         const state = await panel.drive([]);
         assert.strictEqual(state.title, ready.titleLine);
         assert.ok(state.title === name || state.title.startsWith(`${name} (`), `the heading: "${state.title}"`);
-        assert.strictEqual(state.subtitle, name, "the line under the heading");
+        assert.strictEqual(state.breadcrumb, `${name} › ${name}`, "the breadcrumb: the store, then its array");
         assert.deepStrictEqual(state.sliceVariables, [name], "the Variable picker lists the array");
         assert.strictEqual(state.sliceVariable, name);
         assert.ok(!/Variable 0/.test(state.text), "nothing falls back to a placeholder");

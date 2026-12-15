@@ -210,6 +210,7 @@ suite("Vector arrows", () => {
     for (const id of [
       "vector-fieldset",
       "overlay-vectors",
+      "vector-field-u",
       "vector-field-v",
       "vector-spacing",
       "color-vectors",
@@ -223,13 +224,14 @@ suite("Vector arrows", () => {
     assert.match(paired, /class="picker-note" id="vector-note" hidden>[^<]*rotated to true north/, "but hidden");
     for (const wiring of [
       /type: 'vectorRequest'/,
-      /gridRelative: UV_GRID_RELATIVE/,
+      // The pair is the page's, U as well as V (#1048); the frame is the pair's own.
+      /messageIndexU: u,/,
       /else if \(msg\.type === 'vectorResult'\) handleVectorResult\(msg\);/,
       /strokeRuns\(lastVectors\.xy \|\| \[\], lastVectors\.segLengths \|\| \[\]\);/,
       /lastVectors && lastVectors\.referenceSpeed/,
       /function composeVectorScale\(/,
       /function composeRangeText\(/,
-      /colorbar\.hidden = !hasRange \|\| !!text;/,
+      /colorbar\.hidden = !hasRange \|\| contoursOnlyOn\(\);/,
     ]) {
       assert.ok(wiring.test(paired), `the panel script wires ${wiring}`);
     }
@@ -246,6 +248,8 @@ suite("Vector arrows", () => {
     const noArrows = html(
       {
         ...meta(true),
+        // The reason names the grid's own family (#1057).
+        grid: { label: "space_view" },
         supports: { contours: false, vectors: false, longCsv: false, zonalMean: false, bilinear: true },
       } as PanelField,
       fields,

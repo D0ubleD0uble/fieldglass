@@ -199,6 +199,37 @@ pub enum Error {
         /// [`crate::Session::variables`] lists them.
         candidates: Vec<String>,
     },
+    /// The host canceled the call before it finished (#1527).
+    ///
+    /// Not a failure of the file: the same call made again, uncanceled, can
+    /// succeed. Only a host that runs calls under a cancel flag, such as the
+    /// Node addon's off-thread calls, can produce this.
+    Canceled,
+    /// A view document (#1528) this build does not read: not JSON, not an
+    /// object, a version it does not read, or a value it refuses, such as a
+    /// name no list holds or a latitude past a pole. Also a PNG view chunk
+    /// that holds such a document, or a PNG with two view chunks.
+    ///
+    /// The document is refused whole rather than read in part, since a view
+    /// read in part would draw something its writer did not ask for.
+    #[non_exhaustive]
+    InvalidView {
+        /// What is wrong with it, in prose.
+        detail: String,
+        /// The version the document states, when that is newer than this
+        /// build reads: a newer Fieldglass wrote it, and updating reads it.
+        /// `null` for every other refusal.
+        #[serde(default, rename = "newerVersion")]
+        newer_version: Option<u32>,
+        /// The Fieldglass version the document says wrote it, when the
+        /// document is of a version this build reads but is refused for a
+        /// name, kind or variant this build does not know, and that writer
+        /// is newer than this build: the newer one may have added it, and
+        /// updating may read it. `null` for every other refusal, a value out
+        /// of range among them.
+        #[serde(default, rename = "newerWriter")]
+        newer_writer: Option<String>,
+    },
 }
 
 /// Where an error happened, as the hosts carry it (#1072).
@@ -454,6 +485,29 @@ impl Error {
         }
     }
 
+    /// [`Self::InvalidView`] with `detail`.
+    pub fn invalid_view(detail: impl Into<String>) -> Self {
+        Self::InvalidView {
+            detail: detail.into(),
+            newer_version: None,
+            newer_writer: None,
+        }
+    }
+
+    /// [`Self::InvalidView`] for a document of `version`, newer than the
+    /// version `reads`, the one this build reads.
+    #[must_use]
+    pub fn newer_view(version: u32, reads: u32) -> Self {
+        Self::InvalidView {
+            detail: format!(
+                "the view is version {version}, written by a newer Fieldglass; this build reads \
+                 version {reads}"
+            ),
+            newer_version: Some(version),
+            newer_writer: None,
+        }
+    }
+
     /// The refused color range this error carries, if it is one (#1155).
     pub fn range_refusal(&self) -> Option<&crate::api::RangeRefusal> {
         match self {
@@ -525,6 +579,14 @@ impl Error {
             Self::AmbiguousVariable { .. } => {
                 Some("ask for one of the candidates by its whole name".to_string())
             }
+            Self::InvalidView {
+                newer_version: Some(_),
+                ..
+            }
+            | Self::InvalidView {
+                newer_writer: Some(_),
+                ..
+            } => Some("update Fieldglass to read it".to_string()),
             _ => None,
         }
     }
@@ -544,6 +606,8 @@ impl Error {
             Self::NotFetched { .. } => "not_fetched",
             Self::NoSuchVariable { .. } => "no_such_variable",
             Self::AmbiguousVariable { .. } => "ambiguous_variable",
+            Self::Canceled => "canceled",
+            Self::InvalidView { .. } => "invalid_view",
         }
     }
 
@@ -638,6 +702,8 @@ impl std::fmt::Display for Error {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::Canceled => "canceled".to_string(),
+            Self::InvalidView { detail, .. } => format!("not a view this build reads: {detail}"),
         };
         f.write_str(&text)
     }
@@ -702,6 +768,7 @@ impl From<FieldglassError> for Error {
                 location,
             },
             FieldglassError::NotFetched { keys, .. } => Self::NotFetched { keys, location },
+            FieldglassError::Canceled => Self::Canceled,
             refused @ FieldglassError::Array(
                 fieldglass_core::array::ArrayError::VariableTooLarge { .. }
                 | fieldglass_core::array::ArrayError::FieldTooLarge { .. }
@@ -780,6 +847,8 @@ mod tests {
             Error::not_fetched(vec!["t/0.0".into()]),
             Error::no_such_variable("t2m"),
             Error::ambiguous_variable("t2m", vec!["a/t2m".into(), "b/t2m".into()]),
+            Error::Canceled,
+            Error::invalid_view("x"),
         ];
         for e in &all {
             match e {
@@ -793,7 +862,9 @@ mod tests {
                 | Error::InvalidOption { .. }
                 | Error::NotFetched { .. }
                 | Error::NoSuchVariable { .. }
-                | Error::AmbiguousVariable { .. } => {}
+                | Error::AmbiguousVariable { .. }
+                | Error::Canceled
+                | Error::InvalidView { .. } => {}
             }
         }
         all

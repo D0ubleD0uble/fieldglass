@@ -523,6 +523,17 @@ jobs:
           crates/fieldglass-wasm/pack.sh
           node crates/fieldglass-wasm/tests/node/package.mjs
 
+      # The baseline Node build from "Build the browser bundles" above. `pack.sh`
+      # rebuilds only the two web builds, so `pkg/nodejs` is untouched by it.
+      # The `range-hosts` job runs `range_hosts.mjs` against it (#1193).
+      - name: Upload the Node build of the browser module
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-nodejs
+          path: crates/fieldglass-wasm/pkg/nodejs
+          if-no-files-found: error
+          retention-days: 1
+
   build-extension:
     name: Build extension
     runs-on: ubuntu-24.04
@@ -565,6 +576,16 @@ jobs:
       - name: Verify native artifact exists
         run: test -f extension/bin/fieldglass.linux-x64-gnu.node
 
+      # The release addon this job just built, for the `range-hosts` job (#1193).
+      # Before the Electron tests, so the artifact exists when they fail.
+      - name: Upload the native addon
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napi-addon
+          path: extension/bin/fieldglass.linux-x64-gnu.node
+          if-no-files-found: error
+          retention-days: 1
+
       # `extension/src/native.ts` declares the native module's shapes by hand and
       # napi-rs generates the same shapes into `extension/bin/index.d.ts`. Two
       # statements of one interface, and nothing compared them: #659 added four
@@ -590,3 +611,53 @@ jobs:
       - name: Run extension tests (mocha + @vscode/test-electron, under xvfb)
         run: xvfb-run -a npm test
         working-directory: extension
+
+  # Do the two hosts report the same color range for the same field (#1193)?
+  # `range_hosts.mjs` needs the Node addon and the browser module's Node build,
+  # which two different jobs build on pinned toolchains, so this job takes
+  # both as artifacts rather than building a third copy. A missing artifact
+  # fails the download, and the script exits non-zero when a path is missing,
+  # so nothing here can skip and pass.
+  range-hosts:
+    name: Color range agrees across hosts
+    runs-on: ubuntu-24.04
+    needs: [build-extension, wasm]
+    # Without a status function the job runs only if both needs succeeded.
+    # This runs it whenever they finished, so an unrelated Electron failure
+    # doesn't skip it; a build that failed before its upload fails the download.
+    if: ${{ !cancelled() }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Download the native addon
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: napi-addon
+          path: artifacts/napi-addon
+
+      - name: Download the Node build of the browser module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm-nodejs
+          path: artifacts/wasm-nodejs
+
+      - name: Color range through both hosts
+        run: |
+          node crates/fieldglass-wasm/tests/node/range_hosts.mjs \
+            --addon artifacts/napi-addon/fieldglass.linux-x64-gnu.node \
+            --pkg artifacts/wasm-nodejs
+
+      # Every present cell of four committed fixtures (5.3, 5.40 and 5.42,
+      # with masks and decimal scaling), addon against wasm (#1193).
+      - name: Decoded values through both hosts
+        run: |
+          node crates/fieldglass-wasm/tests/node/parity.mjs \
+            --addon artifacts/napi-addon/fieldglass.linux-x64-gnu.node \
+            --pkg artifacts/wasm-nodejs

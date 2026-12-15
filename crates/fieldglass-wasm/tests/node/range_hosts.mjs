@@ -15,11 +15,11 @@
 // fields as the browser's `contours`.
 //
 // Committed fixtures only, so it needs no sample corpus. It needs the built
-// addon, which the CI job that builds the browser bundle does not build, so it
-// is a local check like `parity.mjs`; the CI gate for the same agreement is the
-// conformance suite, whose `render`, `renderDisplay`, `palette` and
-// `paletteDisplay` cases record the range and which both hosts' runners
-// replay. It fails loudly when the addon or the bundle is missing.
+// addon and the wasm build, and it fails loudly when either is missing. CI runs
+// it in the `range-hosts` job, which takes the release addon from
+// `build-extension` and `pkg/nodejs` from `wasm` as artifacts (#1193). The
+// conformance suite's `render`, `renderDisplay`, `palette` and `paletteDisplay`
+// cases, which both hosts' runners replay, record the range as well.
 
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
@@ -176,7 +176,10 @@ for (const file of [
   // addon's used to arrive as prose alone).
   const { node, browser } = spellings({ min: hi, max: lo });
   const ne = thrown(() => nodeHandle.projectContours(0, node));
-  const be = thrown(() => handle.contours(field, new Float64Array([]), browser));
+  // `contours` takes only the range half of the options and refuses any other
+  // key, `colormap` included, as an unknown option with no `rangeRefusal`.
+  const { min, max, center, scale } = browser;
+  const be = thrown(() => handle.contours(field, new Float64Array([]), { min, max, center, scale }));
   same(`${label} contours: refused alike`, ne && { code: ne.code, rangeRefusal: ne.rangeRefusal }, be && {
     code: be.code,
     rangeRefusal: be.rangeRefusal,

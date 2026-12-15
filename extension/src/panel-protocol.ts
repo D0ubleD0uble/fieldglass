@@ -36,8 +36,8 @@
 
 import type * as vscode from "vscode";
 
-import type { AxisValues, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
-import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome } from "./provider";
+import type { AxisValues, ComponentFrame, GridField, GridTarget, Handle, LineResult, PaletteSubject, ProbeResult, RenderOptions, VectorMismatch, VectorPairing } from "./native";
+import type { GridErrorMessage, GridReadyMessage, OverlayLayerPayload, PngExportOutcome, ViewOutcome } from "./provider";
 import type { SliceSpec } from "./render-panel";
 
 // ---------------------------------------------------------------------------
@@ -90,14 +90,18 @@ export interface OverlayRequest extends FromPage {
 }
 
 /** `vectorRequest` posted by the render panel when the arrows are on: which
- *  message is the v component, how far apart to draw them, and whether the
- *  file states its components along the grid's axes (#241). */
+ *  messages are the u and v components, or on a slice panel which variables,
+ *  and how far apart to draw them (#241). The pair is the user's, whatever
+ *  the map colors (#1048); `slice` is the slice the map draws, which a slice
+ *  panel holds the two variables at. A request with no u, as a page from
+ *  before #1048 sends, takes the field the map draws as u. The frame the
+ *  components are in is the pair's own, which the file states. */
 export interface VectorRequest extends FromPage {
   type: "vectorRequest";
   seq?: number;
+  messageIndexU?: unknown;
   messageIndexV?: unknown;
   spacing?: unknown;
-  gridRelative?: unknown;
   options?: Partial<RenderOptions>;
   slice?: SliceSpec;
 }
@@ -189,6 +193,16 @@ export interface ExportPngRequest extends FromPage {
   type: "exportPng";
   dataUrl?: unknown;
   defaultName?: unknown;
+  /** The view drawn, as a ViewSpec, which the PNG carries (#1528). */
+  view?: unknown;
+}
+
+/** `copyView` and `saveView` (#1528): the view on screen as a ViewSpec, to
+ *  put on the clipboard as JSON or to save as a `.fgview.json` file. The
+ *  host writes it through `writeView`, which refuses one a reader would. */
+export interface ViewRequest extends FromPage {
+  type: "copyView" | "saveView";
+  view?: unknown;
 }
 
 /** A request that reads the panel's field and is answered from its handle. */
@@ -208,6 +222,7 @@ export type PanelRequest =
   | PickMessageRequest
   | ExportCsvRequest
   | ExportPngRequest
+  | ViewRequest
   | CancelRequest;
 
 // Keyed by every request type, so a type added to `PanelRequest` and left out
@@ -226,6 +241,8 @@ const REQUEST_TYPE_SET = {
   exportCsv: true,
   exportSliceCsv: true,
   exportPng: true,
+  copyView: true,
+  saveView: true,
   cancel: true,
 } as const satisfies Record<PanelRequest["type"], true>;
 
@@ -289,7 +306,12 @@ export interface ContourErrorReply extends MaybeHandleGone, MaybeCanceled {
 }
 
 /** `vectorResult`: the arrows of a u/v pair (#241), or why there are none.
- *  `messageIndex` is the u component's. */
+ *  `messageIndex` is the field the map draws, a message or a variable, which
+ *  the arrows are drawn over; `pair` is the arrows' own u and v (#1048), and
+ *  `units` u's, which the arrow key's speed is in (`null` when u states
+ *  none), with `unitsV` v's beside them so a pair in two units can say so.
+ *  `componentFrame` is the frame the arrows were drawn in, the pair's own,
+ *  which the row's note about rotating to true north follows. */
 export type VectorResultReply =
   | {
     type: "vectorResult";
@@ -300,7 +322,11 @@ export type VectorResultReply =
     referenceSpeed: number | null;
     referenceLength: number | null;
     pairing: VectorPairing;
+    pair: [number, number];
     pairNames: [string, string];
+    units: string | null;
+    unitsV: string | null;
+    componentFrame: ComponentFrame;
     mismatch: VectorMismatch | null;
   }
   | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone & MaybeCanceled);
@@ -323,7 +349,7 @@ export interface ZonalResultReply extends MaybeHandleGone, MaybeCanceled {
 }
 
 /** `lineResult`: the line through a probed cell (#172), or `null`. */
-export interface LineResultReply extends MaybeHandleGone {
+export interface LineResultReply extends MaybeHandleGone, MaybeCanceled {
   type: "lineResult";
   seq?: number;
   messageIndex: number;
@@ -345,6 +371,13 @@ export interface ExportPngDoneReply {
   outcome: PngExportOutcome;
 }
 
+/** `viewDone`: how a Copy View or Save View ended (#1528), for the page's
+ *  status line. */
+export interface ViewDoneReply {
+  type: "viewDone";
+  outcome: ViewOutcome;
+}
+
 /** Everything the provider posts to a render panel's page. */
 export type PanelReply =
   | GridReadyMessage
@@ -358,7 +391,8 @@ export type PanelReply =
   | ZonalResultReply
   | LineResultReply
   | AxisResultReply
-  | ExportPngDoneReply;
+  | ExportPngDoneReply
+  | ViewDoneReply;
 
 /** The answer to `req` when its field cannot be read: `reason` says why, as
  *  an error or, for the kinds whose empty answer is an ordinary state (a

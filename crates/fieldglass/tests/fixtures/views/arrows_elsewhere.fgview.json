@@ -1,0 +1,53 @@
+{
+  "version": 2,
+  "fieldglass": "0.7.0",
+  "source": {
+    "kind": "file",
+    "uri": "./wind_1048.nc"
+  },
+  "selection": {
+    "kind": "variable",
+    "variable": "t2m",
+    "y": "lat",
+    "x": "lon",
+    "indices": {
+      "lat": 0,
+      "lon": 0,
+      "time": 1
+    }
+  },
+  "overlays": {
+    "layers": {},
+    "graticuleSpacing": null,
+    "contours": null,
+    "vectors": {
+      "on": true,
+      "u": {
+        "kind": "variable",
+        "variable": "u10",
+        "y": "lat",
+        "x": "lon",
+        "indices": {
+          "lat": 0,
+          "lon": 0,
+          "time": 0
+        }
+      },
+      "v": {
+        "kind": "variable",
+        "variable": "v10",
+        "y": "lat",
+        "x": "lon",
+        "indices": {
+          "lat": 0,
+          "lon": 0,
+          "time": 1
+        }
+      },
+      "picked": false,
+      "spacing": null,
+      "color": "#202020",
+      "width": null
+    }
+  }
+}

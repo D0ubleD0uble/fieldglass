@@ -257,6 +257,12 @@ fn every_error_code_is_both_listed_and_reachable() {
     // suite gains a store subject, the entry goes and a case covers it.
     const CODES_NEEDING_A_STORE: [&str; 1] = ["not_fetched"];
     seen.extend(CODES_NEEDING_A_STORE.map(str::to_string));
+    // `canceled` needs a call run under a cancel flag that another thread
+    // sets, which no suite case does: a case is one call, run to its end.
+    // It is proved reachable through `Session` by `tests/cancel.rs`, and
+    // through the addon by `fieldglass-napi`'s `off_thread.rs` tests (#1527).
+    const CODES_NEEDING_A_CANCEL: [&str; 1] = ["canceled"];
+    seen.extend(CODES_NEEDING_A_CANCEL.map(str::to_string));
     seen.sort();
     seen.dedup();
     assert_eq!(
@@ -351,6 +357,11 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // A decode options object no host can read (#1073): refused with the
     // code, on every host.
     "error/invalid_option_dtype",
+    // An inverted color range, refused with its `rangeRefusal` by the three
+    // operations that take one (#1193).
+    "error/invalid_option_range/contours",
+    "error/invalid_option_range/palette",
+    "error/invalid_option_range/render",
     // A colormap table sent beside a colormap name (#236): refused rather than
     // choosing one, by every host.
     "error/invalid_option_table_and_name",
@@ -435,6 +446,25 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "uv_mismatch_grib1/vector_mismatch/past_the_end",
     "uv_mismatch_grib2/vector_mismatch/past_the_end",
     "uv_mismatch_grib2/vector_mismatch/u_past_the_end",
+    // A view document or PNG each host must refuse alike (#1528): newer,
+    // version 1, a name no list holds, an identity that does not say which
+    // field, a newer writer's name, a cut document, a cut or foreign PNG, a
+    // view chunk damaged, doubled, compressed or not UTF-8, and a view
+    // refused on its way into a PNG.
+    "view/error/png/bad_crc",
+    "view/error/png/compressed",
+    "view/error/png/not_a_png",
+    "view/error/png/not_utf8",
+    "view/error/png/truncated",
+    "view/error/png/two_views",
+    "view/error/png/write_refused",
+    "view/error/read/arrows_elsewhere",
+    "view/error/read/newer",
+    "view/error/read/newer_writer",
+    "view/error/read/not_json",
+    "view/error/read/record_v1",
+    "view/error/read/short_identity",
+    "view/error/read/unknown_target",
 ];
 
 /// A case that stopped exercising its operation records a failure instead, and

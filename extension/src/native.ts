@@ -26,12 +26,13 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, ComponentFrame, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical, ViewSpec } from "./api.generated";
 
 export type {
   Addressing,
   AxisValues,
   ColorRange,
+  ComponentFrame,
   Georef,
   GridSupport,
   Identification,
@@ -262,13 +263,16 @@ export interface ParsedColorTable {
  *  speed, since arrows are one on-screen length per speed (#1159); `null`
  *  when no arrow is drawn. `pairing` says whether the two messages are a u/v pair at all, by
  *  the parameter each names (#1049), or `"unknown"` when a parameter has no
- *  name to read (#1142); the arrows are drawn either way. */
+ *  name to read (#1142); the arrows are drawn either way. `componentFrame`
+ *  is the frame they were drawn in: the one the pair states, a message by its
+ *  flag and a variable by its `standard_name`, or the one asked for (#1048). */
 export interface ProjectedVectors {
   xy: Float64Array;
   segLengths: Uint32Array;
   referenceSpeed: number | null;
   referenceLength: number | null;
   pairing: VectorPairing;
+  componentFrame: ComponentFrame;
 }
 
 export interface RenderedGrid {
@@ -279,6 +283,16 @@ export interface RenderedGrid {
    *  automatic and no cell had a value, so there is none to show (#871). */
   usedMin: number | null;
   usedMax: number | null;
+  /** How many pixels of `rgba` show the no-data color because the field has
+   *  no value there (#1064): masked, not finite, or at or below zero under
+   *  log10. Pixels off the grid or a projection's disc are not counted. The
+   *  color bar's no-data swatch shows only when this is above zero. */
+  maskedPixels: number;
+  /** Of `maskedPixels`, those whose cell has a value at or below zero under
+   *  a log10 scale, which has no logarithm (#1064). The swatch then reads
+   *  "No data or ≤ 0", so zero rainfall does not read as missing. Always 0 on
+   *  a linear scale. */
+  nonPositivePixels: number;
   /** The whole range result (#1155): which ends were given, the center, and
    *  how many present cells were below and above the range. */
   range: ColorRange;
@@ -484,14 +498,18 @@ export interface ContourSpacing {
   interval?: number;
 }
 
-/** Two messages drawn as arrows (#241). `u` eastward and `v` northward, or
- *  along the grid's own axes, as each message's `MessageInfo.uvRelativeToGrid`
- *  reports; `componentFrame` overrides the frame the pair states, and left out
- *  the pair's own is used. Any other name, and the `gridRelative` boolean it
- *  replaced, throws `invalid_option` (#1075). */
+/** Two fields drawn as arrows (#241): two messages, or two slices of a NetCDF
+ *  or Zarr file (#1048). `u` eastward and `v` northward, or along the grid's
+ *  own axes, as each message's `MessageInfo.uvRelativeToGrid` reports (a
+ *  variable states neither, so east and north); `componentFrame` overrides
+ *  the frame the pair states, and left out the pair's own is used. Any other
+ *  name, and the `gridRelative` boolean it replaced, throws `invalid_option`
+ *  (#1075). `over` is the field the map colors, `a` for a combined map:
+ *  given, a `u` on another grid is refused as a combine is (#1048). */
 export interface VectorPair {
-  u: number;
-  v: number;
+  u: GridField;
+  v: GridField;
+  over?: GridField;
   spacing?: number;
   componentFrame?: "earth_relative" | "grid_relative";
 }
@@ -630,9 +648,10 @@ export interface Handle {
   /** Contour isolines of the target, projected onto its render raster (#238).
    *  A combined target is contoured as the combined map (#329). */
   projectContours(target: GridTarget, options: RenderOptions, spacing?: ContourSpacing | null): ProjectedOverlay;
-  /** Arrows for a vector field built from two messages (#241). One arrow is one
-   *  run of five vertices. Throws when the two are not on the same grid (#793)
-   *  or state different component frames (#805). */
+  /** Arrows for a vector field built from two messages or two slices (#241,
+   *  #1048). One arrow is one run of five vertices. Throws when the two are
+   *  not on the same grid (#793), when `u` is not on `over`'s grid (#1048), or
+   *  when they state different component frames (#805). */
   projectVectors(pair: VectorPair, options: RenderOptions): ProjectedVectors;
   /** The field under a rendered pixel (#172): `px`/`py` are output-raster
    *  pixels (post-flip). `null` off the raster or off the globe. A combined
@@ -655,6 +674,12 @@ export interface Handle {
   /** Patch one GRIB1 message's PDS `P1` octet and return the whole edited
    *  file. Throws for any other container. */
   setP1(index: number, value: number): Uint8Array;
+  /** Run one of the long calls above on a libuv pool thread (#1527), with the
+   *  arguments that call takes; the promise settles as it returns or throws.
+   *  An abort of `signal` stops the work at its next row or chunk, but work
+   *  that has started still settles: the caller rejects on the abort itself.
+   *  Internal: `AsyncOffThread` is its one caller. */
+  runOffThread(method: string, args: unknown[], signal?: AbortSignal | null): Promise<unknown>;
 }
 
 /** A message decoded to draw, from {@link Handle.decodeDisplay} (#1082).
@@ -711,6 +736,19 @@ export interface FieldglassNative {
   /** A unit string typeset for display (ADR-0007), as the panel shows a
    *  variable's units; blank comes back empty. */
   typesetUnits(units: string): string;
+  /** Read a `.fgview.json` document (#1528), every key present. Throws
+   *  with `code: "invalid_view"` for one this build does not read, with
+   *  `newerVersion` set when it is of a newer version, and `newerWriter`
+   *  when a newer Fieldglass wrote one of this version that is refused. */
+  readView(text: string): ViewSpec;
+  /** `view` as the text of a `.fgview.json` file, which `readView` reads
+   *  back to the same view. Throws `invalid_view` for one it would refuse. */
+  writeView(view: ViewSpec): string;
+  /** `png` carrying `view` in an `iTXt` chunk keyed `fieldglass:view`,
+   *  replacing one it carries already. */
+  pngWithView(png: Uint8Array, view: ViewSpec): Uint8Array;
+  /** The view a PNG carries, or `null` for none. */
+  viewInPng(png: Uint8Array): ViewSpec | null;
 }
 
 let cached: FieldglassNative | undefined;

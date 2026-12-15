@@ -361,6 +361,7 @@ class TheRepoItselfPasses(unittest.TestCase):
                 "bits",
                 "byte_shuffle",
                 "bytes",
+                "cancel",
                 "center_tables",
                 "cf",
                 "detect",

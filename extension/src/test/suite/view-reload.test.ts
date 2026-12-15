@@ -14,6 +14,7 @@
 // and every control as it was.
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -417,19 +418,66 @@ suite("Views survive a window reload (#1065)", function () {
     }
   });
 
+  test("a variable's panel whose view names no variable asks for one, not drawing the first (#1528)", async () => {
+    const p = await provider();
+    const file = path.join(dir, "four.nc");
+    fs.writeFileSync(file, fourDimensionFile());
+    const source = { kind: "file", uri: vscode.Uri.file(file).toString() };
+    const cases: Array<[unknown, RegExp]> = [
+      [{ version: 1, source }, /^This view names no variable, so nothing was drawn\. Pick a variable to draw\./],
+      [
+        { version: 1, source, selection: { kind: "message", index: 0, key: { edition: "grib2" } } },
+        /^This view names a GRIB message, not a variable, so nothing was drawn\. Pick a variable to draw\./,
+      ],
+    ];
+    for (const [state, says] of cases) {
+      const back = await reopen(p, state);
+      try {
+        const answer = await back.waitSent(drawnOrRefused, 0, "the restored panel's answer");
+        assert.strictEqual(answer.type, "gridError", JSON.stringify(state));
+        assert.match(String(answer.error), says);
+        assert.strictEqual(answer.pickVariable, true);
+        assert.strictEqual(back.sent.filter(isType("gridReady")).length, 0, "nothing drawn");
+      } finally {
+        back.dispose();
+      }
+    }
+  });
+
   test("a view that can't be opened again says why on the panel, never leaving it blank", async () => {
     const p = await provider();
+    // A FIFO the view names: reading it would wait for a writer for good.
+    const fifo = () => {
+      const at = path.join(dir, "pipe.grib2");
+      if (!fs.existsSync(at)) execFileSync("mkfifo", [at]);
+      return at;
+    };
     const cases: Array<[unknown, RegExp]> = [
       [{ version: 1, source: { kind: "file", uri: vscode.Uri.file(path.join(dir, "missing.grib2")).toString() } }, /missing\.grib2 could not be read again/],
       [{ version: 2, source: { kind: "file", uri: "file:///x.grib2" } }, /newer version of Fieldglass \(view version 2; this one reads 1\)/],
       [{ version: 1, source: { kind: "kernel", notebook: "a.ipynb" } }, /source of kind "kernel"/],
       [{ version: 1 }, /does not say which file it drew/],
       // A saved view is data: one naming a web address is not fetched.
-      [{ version: 1, source: { kind: "file", uri: "https://example.com/t.grib2" } }, /names a file at "https:\/\/example\.com\/t\.grib2", and Fieldglass opens a view again only from file: or vscode-remote:/],
+      [{ version: 1, source: { kind: "file", uri: "https://example.com/t.grib2" } }, /names a file at "https:\/\/example\.com\/t\.grib2", and Fieldglass opens a view again only from file:\./],
+      // Nor one on another host's share (#1528), or one from a remote
+      // window's own scheme, which the extension sees as file:.
+      [{ version: 1, source: { kind: "file", uri: "file://server/share/t.grib2" } }, /names a file on the host "server", and Fieldglass opens a view again only from a file on this machine/],
+      [{ version: 1, source: { kind: "file", uri: "vscode-remote://ssh-remote%2Bhost/t.grib2" } }, /only from file:\./],
       // A store is opened by its path, which only a file URI has.
       [{ version: 1, source: { kind: "store", uri: "vscode-remote://ssh-remote%2Bhost/data/t.zarr" } }, /names a Zarr store at .*only from file:\./],
       [{ version: "1" }, /could not be read/],
       [undefined, /saved no view/],
+      // A URI that does not parse is said, not thrown (#1528).
+      [{ version: 1, source: { kind: "file", uri: "not a scheme:x" } }, /names its file as "not a scheme:x", which is not a URI/],
+      // Only a regular file: a folder, a FIFO or a device is not read (#1528).
+      [{ version: 1, source: { kind: "file", uri: vscode.Uri.file(dir).toString() } }, /which is not a regular file/],
+      [{ version: 1, source: { kind: "store", uri: vscode.Uri.file(path.join(extensionPath(), "package.json")).toString() } }, /as a Zarr store, and it is not a folder/],
+      ...(process.platform === "win32"
+        ? []
+        : ([
+          [{ version: 1, source: { kind: "file", uri: vscode.Uri.file(fifo()).toString() } }, /which is not a regular file/],
+          [{ version: 1, source: { kind: "file", uri: "file:///dev/zero" } }, /zero, which is not a regular file/],
+        ] as Array<[unknown, RegExp]>)),
     ];
     for (const [state, reason] of cases) {
       const panel = vscode.window.createWebviewPanel("fieldglass.render", "Fieldglass", vscode.ViewColumn.Beside, {});

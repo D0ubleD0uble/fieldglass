@@ -902,3 +902,37 @@ file places against those CLAT and CLON, to within one 16-bit step.
 
 The positions and values are synthetic. The GRIB2 headers kept are DWD's
 data: CC BY 4.0, "Source: Deutscher Wetterdienst". Modified as described.
+
+## Saved views and PNGs that carry one (#1528)
+
+`views/` holds view documents and PNGs, written by
+`tools/build_view_fixtures.py` from nothing but the script. They are the
+collection of saved views the ViewSpec is held to (ADR-0023): a later view
+version adds files here and never edits one. `tests/view_spec.rs` pins each
+by the SHA-256 below, and the script writes only files that are missing. The message identities are the
+fingerprints the library gives `gfs_0p25_rh_2mb.grib2`'s message (GRIB2) and
+`fieldglass-grib1`'s `cmc_wind_300_2010052400_p012.grib` (GRIB1), so a view
+names a real message. The PNGs are a 2×2 RGB image; `with_view.png` carries
+`message.fgview.json` in an uncompressed `iTXt` chunk keyed
+`fieldglass:view`, which Pillow reads back when the script runs.
+
+| File | What it is | Bytes | SHA-256 |
+|---|---|---|---|
+| `message.fgview.json` | Every group, a GRIB2 message, a GRIB1 Field B | 2583 | `ecc0afbc4c3508fec4dc117fbcf99a40c01b028550baae1b6214a2db761d47cf` |
+| `variable.fgview.json` | A store, a variable and its steps, a manual window | 1150 | `8f403e56f36f462ef56a73c3704d823c81f622907683b3395e5461ff923543ce` |
+| `minimal.fgview.json` | A version, a source and a selection | 221 | `6d3540bc7d86dd55e93ec1caacc93b90118bf57e1a67e36f93f2ecb56c3670a4` |
+| `extra_keys.fgview.json` | `message` with keys a reader ignores | 2640 | `d38d178f31ecf9cd8afa9c8313400d9acc454e19258747549e6e634ac4263096` |
+| `newer.fgview.json` | Version 3 | 67 | `3e31bdd61524a01eff3689ceb60eb1d1af9caf1cb3eea615bcc858b625fb66ed` |
+| `record_v1.fgview.json` | The extension's own version 1 record | 1039 | `e8498b1b04756254ad6b6ab7ac77e64f8740d3881d959bd5583471c0cfcc69b0` |
+| `unknown_target.fgview.json` | A projection no list holds | 1001 | `22ae8adf6b190f2f8b8827cd0ee5d8fb2df7dfda373692acb1bc6a3c329019e0` |
+| `short_identity.fgview.json` | An identity with no level or time | 203 | `de33b7964f1a3647e26dbb7484fcf06165f77babf4df369e6196aae4ccbc12ba` |
+| `no_view.png` | A PNG with no view | 75 | `3d27b4ed2fdfdb12b533f2ddf6e113f5f6ad516b1acd9ebb3ed1de5476ec51c6` |
+| `with_view.png` | The same PNG carrying `message.fgview.json` | 1777 | `6fd0f79033adaea6dbcc612bccfc379fe9404c6597d5fce5449b502e21ec36bc` |
+| `newer_writer.fgview.json` | Version 2 with a scale mode no list holds, written by Fieldglass 99.0.0 | 998 | `5ddbf23c93f9ffd92e7d9df7b247010e1009687722bfa4f1b414f76db2f8ad6b` |
+| `view_bad_crc.png` | `with_view.png` with its view chunk's CRC wrong | 1777 | `e3db7f9a5daeb42c5d608f6191516fcc17bff24aaf6f347e13adc326241abb9c` |
+| `two_views.png` | `with_view.png` with a second view chunk | 3479 | `93bcd5b1435c26730e982c0feec23a0fce5ad8d47bc1a646d62e2e0c84656a3f` |
+| `compressed_view.png` | `no_view.png` with a zlib-compressed view chunk | 890 | `069370fc97d3a64a057ae7208a33d9676ca79f6284cda37dc1d44d8f8155ffdd` |
+| `view_not_utf8.png` | `no_view.png` with a view chunk whose text is not UTF-8 | 109 | `d580405d8ebd92c136078866c4cff797283bd9e290b5f40d9d27f22d6282509e` |
+
+Written for this project; no third-party data beyond the identities above,
+which are numbers read from the two GRIB files.

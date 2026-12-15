@@ -249,3 +249,65 @@ fn lay_out(spec: Spec, ifds: &[Vec<E>], sort: bool) -> Built {
     }
     b
 }
+
+/// The least of `runs` timings each of `small` and `big`, taken alternately
+/// (small, big, small, big, ...), so a burst of load on the machine falls on
+/// both sides and not on one. The least is the run a busy runner, or a
+/// coverage build, disturbed least.
+/// If the least big run so far, after the second round or any later one, is
+/// already over `give_up` times the least small run (taken as at least 2 ms),
+/// the rounds stop there:
+/// the caller's assertion fails on those timings at once, instead of the
+/// remaining rounds running a regression that takes minutes each, which under
+/// a slow coverage job would end in the job's timeout and not in the
+/// assertion.
+pub(crate) fn alternating<S, B>(
+    runs: u32,
+    give_up: u32,
+    mut small: impl FnMut() -> S,
+    mut big: impl FnMut() -> B,
+) -> (std::time::Duration, std::time::Duration) {
+    use std::time::{Duration, Instant};
+    let (mut least_small, mut least_big) = (Duration::MAX, Duration::MAX);
+    for round in 1..=runs {
+        let start = Instant::now();
+        std::hint::black_box(small());
+        least_small = least_small.min(start.elapsed());
+        let start = Instant::now();
+        std::hint::black_box(big());
+        least_big = least_big.min(start.elapsed());
+        if round >= 2 && least_big > least_small.max(Duration::from_millis(2)) * give_up {
+            break;
+        }
+    }
+    (least_small, least_big)
+}
+
+/// Work that grows `k` times in size must not cost much more than `k` times
+/// the time: a linear cost gives a ratio near `k`, a sort a little over it,
+/// and a quadratic one near `k * k`, so the ceiling is three times `k`. With
+/// `k` of 8 that is 24 against 64. The ratio is of two timings from this run
+/// on this machine, so a slow or instrumented runner moves both. The 2 ms
+/// floor on the small timing keeps a case too quick to measure from making
+/// the ratio noise; it raises the ceiling when it applies, and the failure
+/// message prints the ceiling that was used.
+#[track_caller]
+pub(crate) fn assert_scales_linearly(
+    what: &str,
+    k: u32,
+    small: std::time::Duration,
+    big: std::time::Duration,
+) {
+    let floor = std::time::Duration::from_millis(2);
+    let ceiling = small.max(floor) * (3 * k);
+    println!(
+        "margin {}: {:.2}",
+        what,
+        ceiling.as_secs_f64() / big.as_secs_f64()
+    );
+    assert!(
+        big <= ceiling,
+        "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
+         {ceiling:?} that three times a linear cost allows"
+    );
+}

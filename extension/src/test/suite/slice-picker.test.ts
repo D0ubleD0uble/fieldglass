@@ -44,6 +44,8 @@ const UNPLACED_SLICE: UnavailableGroup[] = [
       { key: "projection", label: "Projection" },
       { key: "resampling", label: "Resampling" },
       { key: "overlay", label: "Overlay" },
+      // A slice panel of two variables or more has a Vectors row (#1048).
+      { key: "arrows", label: "Vectors" },
       { key: "zonal", label: "Zonal average" },
       { key: "longCsv", label: "Export CSV (long layout)" },
     ],
@@ -265,7 +267,7 @@ suite("Slice panel projection picker", () => {
     // the structural reasons (#1036).
     assert.deepStrictEqual(projectionReason(false, "unsupported", "unsupported(3.4)"), {
       kind: "notYet",
-      reason: "not yet supported for unsupported(3.4) grids.",
+      reason: "not yet supported for grid template 3.4.",
     });
     assert.deepStrictEqual(projectionReason(false, "unsupported", null), {
       kind: "notYet",

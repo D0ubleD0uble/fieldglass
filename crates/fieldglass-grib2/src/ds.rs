@@ -9,7 +9,7 @@
 //! Section 7 + Template 5.0 decoding formula.
 
 use crate::code_table::{
-    GROUP_SPLITTING, MISSING_VALUE_MANAGEMENT, PRECISION, SPATIAL_DIFFERENCING_ORDER,
+    GROUP_SPLITTING, MISSING_VALUE_MANAGEMENT, PRECISION, SPATIAL_DIFFERENCING_ORDER, Tables,
 };
 use crate::drs::{
     CcsdsPackingTemplate, ComplexPackingTemplate, ComplexSpatialDiffTemplate,
@@ -68,13 +68,19 @@ pub(crate) fn parse_data_section_body(
 ///
 /// `expected_count` is the grid-point count from §3 GDS — the output is
 /// always that length. `bitmap` is the decoded §6 bitmap when present;
-/// pass `None` when §6 indicator was 255 (no bitmap).
+/// pass `None` when §6 indicator was 255 (no bitmap). `tables` is the edition
+/// §1 says the message follows, which decides whether a reserved code-table
+/// value is damage ([`Tables::reserved`]).
 pub(crate) fn decode_values(
     ds_payload: &[u8],
     template: DataRepresentationTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
+    // Each template's own loops check again as they go (#1527); this stops a
+    // canceled read before it unpacks anything.
+    fieldglass_core::cancel::check()?;
     match template {
         DataRepresentationTemplate::Simple(t) => {
             decode_simple_packing(ds_payload, &t, bitmap, expected_count)
@@ -105,13 +111,13 @@ pub(crate) fn decode_values(
             decode_simple_packing(ds_payload, &simple, bitmap, expected_count)
         }
         DataRepresentationTemplate::Complex(t) => {
-            decode_complex_packing(ds_payload, &t, bitmap, expected_count)
+            decode_complex_packing(ds_payload, &t, bitmap, expected_count, tables)
         }
         DataRepresentationTemplate::ComplexSpatialDiff(t) => {
-            decode_complex_spatial_diff(ds_payload, &t, bitmap, expected_count)
+            decode_complex_spatial_diff(ds_payload, &t, bitmap, expected_count, tables)
         }
         DataRepresentationTemplate::Ieee(t) => {
-            decode_ieee_packing(ds_payload, &t, bitmap, expected_count)
+            decode_ieee_packing(ds_payload, &t, bitmap, expected_count, tables)
         }
         DataRepresentationTemplate::Png(t) => {
             decode_png_packing(ds_payload, &t, bitmap, expected_count)
@@ -263,6 +269,7 @@ fn decode_complex_packing(
     t: &ComplexPackingTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     let present_count = check_bitmap_present_count(bitmap, expected_count)?;
 
@@ -271,7 +278,7 @@ fn decode_complex_packing(
     }
 
     let mut reader = BitReader::new(ds_payload);
-    let scaled = decode_complex_groups(&mut reader, ds_payload, 0, t, present_count)?;
+    let scaled = decode_complex_groups(&mut reader, ds_payload, 0, t, present_count, tables)?;
 
     complex_scaled_to_values(t, scaled, bitmap, expected_count)
 }
@@ -345,6 +352,7 @@ fn decode_complex_spatial_diff(
     t: &ComplexSpatialDiffTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     let present_count = check_bitmap_present_count(bitmap, expected_count)?;
 
@@ -357,7 +365,7 @@ fn decode_complex_spatial_diff(
     // which is not read here (#1061). The order is checked with the two
     // fields 5.3 shares with 5.2, so damage in any of them wins.
     let order = t.spatial_diff_order;
-    check_complex_code_tables(&t.complex, Some(order))?;
+    check_complex_code_tables(&t.complex, Some(order), tables)?;
     // Each extra descriptor is read whole via `BitReader::read_bits`, capped at
     // 32 bits; the signed minimum also needs ≥1 magnitude bit. Real files use
     // 1–4 octets, so anything outside that is malformed.
@@ -392,6 +400,7 @@ fn decode_complex_spatial_diff(
         groups_at,
         &t.complex,
         present_count,
+        tables,
     )?;
 
     // Reverse the differencing. Missing slots take no part: the seeds land on
@@ -411,19 +420,22 @@ fn decode_complex_spatial_diff(
 /// spatial-differencing `order` (5.6). Every field is classed before any is
 /// refused, and a damaged one ([`FieldglassError::Parse`]) wins over one in a
 /// local-use range ([`FieldglassError::UnsupportedSection`]), so a section
-/// with both is reported as damaged (#1061).
+/// with both is reported as damaged (#1061). Whether a reserved value is
+/// damage depends on `tables` ([`Tables::reserved`]).
 fn check_complex_code_tables(
     t: &ComplexPackingTemplate,
     order: Option<u8>,
+    tables: Tables,
 ) -> Result<(), FieldglassError> {
+    let packing = "DRS complex packing";
     let refusals = [
         order
             .filter(|o| !matches!(o, 1 | 2))
-            .map(|o| SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, o)),
+            .map(|o| SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, o, tables)),
         (!matches!(t.group_splitting_method, 0 | 1 | 255))
-            .then(|| GROUP_SPLITTING.refuse("DRS complex packing", None, t.group_splitting_method)),
+            .then(|| GROUP_SPLITTING.refuse(packing, None, t.group_splitting_method, tables)),
         (t.missing_value_management > 2).then(|| {
-            MISSING_VALUE_MANAGEMENT.refuse("DRS complex packing", None, t.missing_value_management)
+            MISSING_VALUE_MANAGEMENT.refuse(packing, None, t.missing_value_management, tables)
         }),
     ];
     let mut refusals = refusals.into_iter().flatten();
@@ -492,8 +504,9 @@ fn decode_complex_groups(
     groups_at: usize,
     t: &ComplexPackingTemplate,
     present_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<i64>>, FieldglassError> {
-    check_complex_code_tables(t, None)?;
+    check_complex_code_tables(t, None, tables)?;
     let layout = ComplexGroupLayout {
         num_groups: t.num_groups,
         reference_bits: t.bits_per_value,
@@ -619,6 +632,7 @@ fn decode_ieee_packing(
     t: &IeeePackingTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     if let Some(b) = bitmap
         && b.len() != expected_count
@@ -640,7 +654,7 @@ fn decode_ieee_packing(
                     .to_string(),
             ));
         }
-        other => return Err(PRECISION.refuse("DRS template 5.4", None, other)),
+        other => return Err(PRECISION.refuse("DRS template 5.4", None, other, tables)),
     };
 
     let present_count = match bitmap {
@@ -656,14 +670,19 @@ fn decode_ieee_packing(
     }
 
     let mut decoded = Vec::with_capacity(present_count);
-    for chunk in ds_payload.chunks_exact(width).take(present_count) {
-        let value = match width {
-            4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
-            _ => f64::from_be_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]),
-        };
-        decoded.push(value);
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in ds_payload[..present_count * width].chunks(width * fieldglass_core::cancel::STRIDE)
+    {
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(width) {
+            let value = match width {
+                4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
+                _ => f64::from_be_bytes([
+                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+                ]),
+            };
+            decoded.push(value);
+        }
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -759,13 +778,19 @@ fn decode_png_packing(
         )));
     }
 
+    // The inflate above ran to its end; a cancel during it stops here.
+    fieldglass_core::cancel::check()?;
     let mut decoded = Vec::with_capacity(present_count);
-    for chunk in data.chunks_exact(bytes_per_value) {
-        let mut x: u64 = 0;
-        for &b in chunk {
-            x = (x << 8) | b as u64;
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in data.chunks(bytes_per_value * fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(bytes_per_value) {
+            let mut x: u64 = 0;
+            for &b in chunk {
+                x = (x << 8) | b as u64;
+            }
+            decoded.push(scaling.apply(x as f64));
         }
-        decoded.push(scaling.apply(x as f64));
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -859,8 +884,10 @@ fn decode_ccsds_packing(
     // holds: a truncated or invalid code, or a block size, interval or width
     // CCSDS 121.0-B-3 does not define. So it is damage, not a feature this
     // build lacks (#1061).
-    let aec_error = |e: fieldglass_aec::AecError| {
-        FieldglassError::Parse(format!("CCSDS packing: AEC decode failed: {e}"))
+    let aec_error = |e: fieldglass_aec::AecError| match e {
+        // The sink asked to stop: a cancel, not damage (#1527).
+        fieldglass_aec::AecError::Stopped { .. } => FieldglassError::Canceled,
+        e => FieldglassError::Parse(format!("CCSDS packing: AEC decode failed: {e}")),
     };
     let flags = fieldglass_aec::Flags::from_bits_truncate(t.ccsds_flags)
         .difference(fieldglass_aec::Flags::PAD_RSI);
@@ -930,6 +957,11 @@ struct ScaleSink {
 }
 
 impl fieldglass_aec::Sink for ScaleSink {
+    /// A canceled read stops at the next reference sample interval (#1527).
+    fn stopped(&self) -> bool {
+        fieldglass_core::cancel::is_canceled()
+    }
+
     fn samples(&mut self, block: &[u32]) {
         let take = block.len().min(self.room);
         let (mask, scaling) = (self.mask, self.scaling);
@@ -1424,9 +1456,14 @@ fn decode_jpeg2000_packing(
     // Samples are non-negative unsigned offsets `X` (the encoder stores an
     // unsigned component, and `rust_j2k` level-shifts unsigned components back
     // into `[0, 2^bits-1]`). Read them as such, mirroring eccodes.
+    // The codestream decode above ran to its end; a cancel during it stops
+    // here.
+    fieldglass_core::cancel::check()?;
     let mut decoded = Vec::with_capacity(present_count);
-    for &x in &component.samples {
-        decoded.push(scaling.apply(x as f64));
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in component.samples.chunks(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        decoded.extend(block.iter().map(|&x| scaling.apply(x as f64)));
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -1795,8 +1832,15 @@ fn decode_run_length_packing(
 
     let mut reader = BitReader::new(ds_payload);
     let mut codes = Vec::with_capacity(num_codes);
-    for _ in 0..num_codes {
-        codes.push(reader.read_bits(bits)? as u64);
+    for start in (0..num_codes).step_by(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for _ in start
+            ..start
+                .saturating_add(fieldglass_core::cancel::STRIDE)
+                .min(num_codes)
+        {
+            codes.push(reader.read_bits(bits)? as u64);
+        }
     }
 
     // Count the runs' points before the output is reserved (#1001). The
@@ -1827,7 +1871,10 @@ fn decode_run_length_packing(
 
     let mut decoded: Vec<Option<f64>> = Vec::with_capacity(present_count);
     let mut i = 0;
+    let mut runs = 0usize;
     while i < codes.len() {
+        fieldglass_core::cancel::check_every(runs)?;
+        runs += 1;
         let (v, run, next) = next_run(&codes, i, max, range)?;
         // `v <= max <= number_of_level_values == levels.len() - 1`, so this
         // index is always in range — and bounded by an in-memory length, so it
@@ -1962,8 +2009,15 @@ fn decode_second_order(
 
     // Block 2: group lengths.
     let mut group_lengths: Vec<u32> = Vec::with_capacity(num_groups);
-    for _ in 0..num_groups {
-        group_lengths.push(reader.read_bits(t.width_of_lengths)?);
+    for start in (0..num_groups).step_by(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for _ in start
+            ..start
+                .saturating_add(fieldglass_core::cancel::STRIDE)
+                .min(num_groups)
+        {
+            group_lengths.push(reader.read_bits(t.width_of_lengths)?);
+        }
     }
     reader.align_to_byte();
 
@@ -2203,6 +2257,17 @@ mod tests {
     use super::*;
     use crate::drs::SimplePackingTemplate;
     use crate::section::parse_section_header;
+
+    /// [`super::decode_values`] for a message that follows the tables
+    /// edition this build knows.
+    fn decode_values(
+        ds_payload: &[u8],
+        template: DataRepresentationTemplate,
+        bitmap: Option<&[bool]>,
+        expected_count: usize,
+    ) -> Result<Vec<Option<f64>>, FieldglassError> {
+        super::decode_values(ds_payload, template, bitmap, expected_count, Tables::KNOWN)
+    }
 
     fn simple_template(r: f32, e: i16, d: i16, bits: u8) -> DataRepresentationTemplate {
         DataRepresentationTemplate::Simple(SimplePackingTemplate {
@@ -4084,6 +4149,44 @@ mod reduced_jpeg2000_tests {
         sections_of_bytes(&bytes)
     }
 
+    /// Hold a refusal to ten times a real decode: `refuse` is timed against
+    /// `decode_jpeg2000_packing` on the small committed 16×31 field,
+    /// alternately (decode, refuse, decode, ...) for five runs each, the least
+    /// of each, so a burst of load falls on both and a slow or instrumented
+    /// runner moves both. The refusals stand in for decoding an image of tens
+    /// of millions of samples, which takes seconds where they take
+    /// microseconds. A decode too quick to measure would make the ceiling
+    /// noise, so it is at least 1 ms, and a decode under 1 ms leaves the
+    /// refusal that floor of 10 ms; the failure message prints the ceiling
+    /// that was used.
+    #[track_caller]
+    fn assert_refusal_costs_little(what: &str, mut refuse: impl FnMut()) {
+        let (payload, template) = sections_of("jpeg2000_regular_latlon.grib2");
+        let mut decode = std::time::Duration::MAX;
+        let mut refusal = std::time::Duration::MAX;
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            std::hint::black_box(
+                decode_jpeg2000_packing(&payload, &template, None, 16 * 31).expect("decodes"),
+            );
+            decode = decode.min(start.elapsed());
+            let start = std::time::Instant::now();
+            refuse();
+            refusal = refusal.min(start.elapsed());
+        }
+        let ceiling = decode.max(std::time::Duration::from_millis(1)) * 10;
+        println!(
+            "margin {}: {:.2}",
+            what,
+            ceiling.as_secs_f64() / refusal.as_secs_f64()
+        );
+        assert!(
+            refusal <= ceiling,
+            "{what} took {refusal:?}, over the {ceiling:?} that ten times a real decode \
+             ({decode:?}, at least 1 ms) allows"
+        );
+    }
+
     /// [`sections_of`] over a message already in memory.
     fn sections_of_bytes(bytes: &[u8]) -> (Vec<u8>, Jpeg2000PackingTemplate) {
         let mut offset = 16usize;
@@ -4196,24 +4299,24 @@ mod reduced_jpeg2000_tests {
         assert_eq!(payload.len(), 337);
         assert_eq!(&payload[4..8], b"jP  ", "the premise: a JP2 signature box");
 
-        let start = std::time::Instant::now();
-        let err = decode_jpeg2000_packing(&payload, &template, None, 1).expect_err("not SOC");
-        // Not the codestream 5.40 carries, so damage at every level (#1061).
-        assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
-            "{err:?}"
-        );
-        for reduction in [0u8, 1, 5] {
-            let err =
-                decode_jpeg2000_reduced(&payload, &template, reduction, 1, 1).expect_err("not SOC");
-            // Not a level refusal: no level of this §7 decodes.
+        let refusals = || {
+            let err = decode_jpeg2000_packing(&payload, &template, None, 1).expect_err("not SOC");
+            // Not the codestream 5.40 carries, so damage at every level (#1061).
             assert!(
                 matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
-                "reduction {reduction}: {err:?}"
+                "{err:?}"
             );
-        }
-        let elapsed = start.elapsed();
-        assert!(elapsed.as_millis() < 100, "took {elapsed:?}");
+            for reduction in [0u8, 1, 5] {
+                let err = decode_jpeg2000_reduced(&payload, &template, reduction, 1, 1)
+                    .expect_err("not SOC");
+                // Not a level refusal: no level of this §7 decodes.
+                assert!(
+                    matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
+                    "reduction {reduction}: {err:?}"
+                );
+            }
+        };
+        assert_refusal_costs_little("four refusals", refusals);
 
         // The same bytes from SOC on are the codestream the JP2 wraps, and the
         // SIZ pre-check refuses that one as before.
@@ -4649,17 +4752,15 @@ mod reduced_jpeg2000_tests {
             0,
             "the premise: the probe would decode the whole image"
         );
-        let start = std::time::Instant::now();
-        let err = jpeg2000_prefix_level(&cs, &template, 0).expect_err("over the limit");
+        let probe = || jpeg2000_prefix_level(&cs, &template, 0);
+        let err = probe().expect_err("over the limit");
         assert!(
             matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("sample limit")),
             "{err:?}"
         );
-        assert!(
-            start.elapsed().as_millis() < 100,
-            "took {:?}",
-            start.elapsed()
-        );
+        assert_refusal_costs_little("the refusal", || {
+            let _ = probe();
+        });
     }
 
     /// A COC for component 0 outranks the COD (A.6.2); one for another

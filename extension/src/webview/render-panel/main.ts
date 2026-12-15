@@ -12,18 +12,19 @@
 import { readPageData } from "../page-data";
 import { Channels, firstId } from "./channels";
 import {
-  applyReprojectable,
   axisDecimals,
   axisTickIndices,
-  colorbarLabels,
   composeContourKey,
   composeLineRange,
   composeProbeProvenance,
   composeProbeValue,
   composeRangeText,
+  composeBreadcrumb,
   composeSliceNote,
   composeSubtitle,
+  sliceNoteParts,
   composeVectorMismatchNote,
+  composeVectorUnitsNote,
   composeVectorPairingNote,
   composeVectorScale,
   composeVectorScaleNote,
@@ -36,22 +37,28 @@ import {
   DRAWER_HIDE_TITLE,
   DRAWER_SHOW_TITLE,
   GRID_RELATIVE_NOTE,
+  VECTOR_SEARCH_NOTE,
   INVENTORY_HIDE_TITLE,
   INVENTORY_SHOW_TITLE,
+  EXPORT_FOOTER_H,
   exportCanvasWidth,
+  exportFooter,
   exportColumnHeight,
-  exportLabelBoxes,
   exportMapScale,
   formatAxisValue,
   formatCoordinate,
   formatLatLon,
   formatRangeEnd,
   heldSliceParts,
+  followSliceGrid,
+  holdChoice,
   isMapSlice,
   isWorldProjection,
   joinNotes,
   noteLine,
   layoutAxisLabels,
+  CANCELING_REASON,
+  type LogFloorFrom,
   type MapWindow,
   type PickedMessage,
   MAP_MOST_ASPECT,
@@ -68,6 +75,8 @@ import {
   railTicks,
   rangeEndDecimals,
   readingFigures,
+  reasonNodeId,
+  singleSliceReason,
   unavailableItemsHtml,
   unavailableSummary,
   VECTOR_KEY_LEFT_OFF,
@@ -77,6 +86,17 @@ import {
   type UnavailableGroup,
   zoomMapWindow,
 } from "./shared";
+import {
+  colorbarCaption,
+  colorbarLeastHeight,
+  colorbarRecord,
+  type ColorbarLayout,
+  type ColorbarSpec,
+  type ColorbarStyle,
+  colorbarTicks,
+  layoutColorbar,
+  paintColorbar,
+} from "./colorbar";
 import { toHexColor } from "./theme-color";
 import type { AxisValues, LineResult, ProbeResult, VariableInfo } from "../../native";
 import type {
@@ -84,6 +104,7 @@ import type {
   ContourErrorReply,
   ContourReadyReply,
   ExportPngDoneReply,
+  ViewDoneReply,
   LineResultReply,
   OverlayErrorReply,
   OverlayReadyReply,
@@ -92,21 +113,24 @@ import type {
   ZonalResultReply,
 } from "../../panel-protocol";
 import type { GridErrorMessage, GridReadyMessage, SliceAnswer } from "../../provider";
-import type { GridSupport, LeftOutCause, RangeRefusal } from "../../api.generated";
+import type { GridSupport, LeftOutCause, RangeRefusal, ViewSpec } from "../../api.generated";
 import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 import {
   type DrawerState,
   type InventoryState,
   readFingerprint,
   readViewRecord,
+  recordOfView,
   sameFingerprint,
   type SavedLayer,
   shareableView,
   sliceFromSelection,
   sliceSelection,
   VIEW_RECORD_VERSION,
+  VIEW_SPEC_VERSION,
   type ViewRecord,
   type ViewSelection,
+  viewSpecOf,
 } from "./view-record";
 
 /** The API VS Code gives a webview's page. */
@@ -136,6 +160,8 @@ interface PanelElements {
   "drawer-toggle": HTMLButtonElement;
   "export-csv": HTMLButtonElement;
   "export-png": HTMLButtonElement;
+  "copy-view": HTMLButtonElement;
+  "save-view": HTMLButtonElement;
   "flip-y": HTMLInputElement;
   "graticule-spacing": HTMLInputElement;
   "line-axis": HTMLSelectElement;
@@ -159,6 +185,7 @@ interface PanelElements {
   "slice-y": HTMLSelectElement;
   "unavailable": HTMLDetailsElement;
   "vector-fieldset": HTMLFieldSetElement;
+  "vector-field-u": HTMLSelectElement;
   "vector-field-v": HTMLSelectElement;
   "vector-spacing": HTMLInputElement;
   "width-contours": HTMLInputElement;
@@ -362,7 +389,15 @@ function withoutUndefined(state: ViewRecord): ViewRecord {
 // view the editor saved (#1055), until it saves one of its own. The page
 // restores it as it restores its own: each value only where it fits a
 // control here.
-if (DATA.seed && !api.getState()) api.setState(DATA.seed);
+// A panel opened from a saved view (#1528) starts from that view, a
+// ViewSpec, read into a record against this page's own variables, so a
+// slice's Field B is held at the indices it names.
+if (DATA.seed && !api.getState()) {
+  const seed = DATA.seed as { version?: unknown };
+  api.setState(seed.version === VIEW_SPEC_VERSION
+    ? withoutUndefined(recordOfView(seed as ViewSpec, DATA.slice ? DATA.slice.variables : undefined))
+    : DATA.seed);
+}
 // Save `patch` into the page's own part of its saved view, beside the
 // rest: a key set to undefined is taken out.
 function savePage(patch: NonNullable<ViewRecord['page']>) {
@@ -381,6 +416,10 @@ let lastPayload: GridReadyMessage | null = null;
 // asked for: a difference or a direction is drawn in its own colors, as
 // Rust decides, and the picker follows the colormap each answer names.
 let colormapChosen = false;
+// Why the map is in its colors when the user chose none (#1972), as the
+// note beside the picker says it, which the color bar's caption repeats
+// (#1064); null while the note is empty.
+let paletteNoteShown: string | null = null;
 // Whether setDisplayAspect held the image to a shape other than the
 // raster's, so its pixels are not square on screen (#1321).
 let displayHeld = false;
@@ -442,6 +481,10 @@ let TITLE_LINE = DATA.titleLine;
 // answer for a message picked from its list brings that message's.
 let SUB_BASE = DATA.subBase;
 let SUB_LINE = DATA.subLine;
+// The header's breadcrumb trail before what the page adds (#1057): a
+// GRIB message's file, message, level and times, which a pick from the
+// editor's list replaces; a slice panel's file or store.
+let CRUMB_BASE = DATA.crumbBase;
 // The file or store, which stays on the line under the heading even
 // while no message is drawn (#1038).
 const SOURCE_NAME = DATA.sourceName;
@@ -544,6 +587,10 @@ let messagesOffered = false;
 // the box keeps the last verdict. Enabled until something says no: a
 // ticked box restored with the page must be asked for as log₁₀.
 let logFloor = true;
+// What that verdict was judged on, which its reason names (#1058).
+let logFloorFrom: LogFloorFrom | undefined;
+// Cancel was pressed and the busy line it ends is still up (syncBusy).
+let canceling = false;
 
 function controlFacts() {
   const el = ((id: string) => document.getElementById(id)) as Document['getElementById'];
@@ -577,6 +624,8 @@ function controlFacts() {
     lineAxes: !!SLICE && lineAxes().length > 0,
     animateAxes: !!animate && animate.options.length > 0,
     logFloor: logFloor,
+    logFloorFrom: logFloorFrom,
+    wholeNumbers: WHOLE,
   };
 }
 
@@ -593,14 +642,68 @@ function syncControls() {
     if (s.hidden && !el.hidden && focused && focused !== document.body && el.contains(focused)) focusLost = true;
     if (el.hidden !== s.hidden) el.hidden = s.hidden;
     if (/^(INPUT|BUTTON|SELECT)$/.test(el.tagName) && (el as FormControl).disabled !== s.disabled) (el as FormControl).disabled = s.disabled;
-    if (s.reason !== null) {
-      const label = el.closest('label');
-      for (const t of label ? [el, label] : [el]) {
-        if (t.title !== s.reason) t.title = s.reason;
-      }
-    }
+    showReason(el, s.disabled ? s.reason : null);
   }
   return focusLost;
+}
+
+// A control unavailable for now says why (#1058). The reason is the
+// tooltip of the control and of its label (a disabled control gets no
+// pointer events, so its label shows the tooltip), and the text of a
+// node the control's aria-describedby names, read with the control by
+// a screen reader. The node is hidden: a description is read from a
+// hidden node it names, and the eye gets the tooltip. null takes the
+// reason away and puts the control's own tooltip back. A control with
+// no id names its node with nodeId. The panel's controls are disabled
+// with a reason only through here, so the keyboard path (#1059) can
+// read any reason from the node aria-describedby names.
+function showReason(el: HTMLElement, reason: string | null, nodeId = reasonNodeId(el.id)) {
+  const label = el.closest('label');
+  const targets = label ? [el, label] : [el];
+  const named = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((s) => s && s !== nodeId);
+  let node = document.getElementById(nodeId);
+  if (reason) {
+    for (const t of targets) {
+      // The own tooltip is kept once, the first time a reason covers it.
+      // Code that changes a control's tooltip while it may hold a reason
+      // (as Play/Pause would, were Play given one) must write
+      // data-own-title too while it is there, or the reason
+      // going puts back a stale one.
+      if (!t.hasAttribute('data-own-title')) t.setAttribute('data-own-title', t.getAttribute('title') || '');
+      if (t.title !== reason) t.title = reason;
+    }
+    if (!node) {
+      // Kept apart from the controls, so no row's layout, text or
+      // :last-child rule counts it.
+      let home = document.getElementById('control-reasons');
+      if (!home) {
+        home = document.createElement('div');
+        home.id = 'control-reasons';
+        home.hidden = true;
+        document.body.appendChild(home);
+      }
+      node = document.createElement('span');
+      node.id = nodeId;
+      node.hidden = true;
+      home.appendChild(node);
+    }
+    if (node.textContent !== reason) node.textContent = reason;
+    named.push(nodeId);
+  } else {
+    for (const t of targets) {
+      const own = t.getAttribute('data-own-title');
+      if (own === null) continue;
+      t.removeAttribute('data-own-title');
+      if (own) t.title = own;
+      else t.removeAttribute('title');
+    }
+    if (node) node.textContent = '';
+  }
+  const list = named.join(' ');
+  if ((el.getAttribute('aria-describedby') || '') !== list) {
+    if (list) el.setAttribute('aria-describedby', list);
+    else el.removeAttribute('aria-describedby');
+  }
 }
 
 // Field B's picker (a GRIB message, or a slice panel's steppers) shows
@@ -668,6 +771,7 @@ function buildSliceAxes() {
   requestStepperAxes();
   fillSliceCoordinates();
   buildAnimationControls();
+  explainSingleSteppers(wrap, v);
   fillLineAxes();
   syncCrossSectionMode();
 }
@@ -812,7 +916,23 @@ function buildCompareAxes() {
   // A variable with no dimension to hold still has no steppers, and
   // the row still says which field is B.
   wrap.innerHTML = dimStepperHtml(v, sliceState.yDim, sliceState.xDim, compareIndices, true) || 'Field B';
+  explainSingleSteppers(wrap, v);
   fillSliceCoordinates();
+}
+
+// A stepper for a dimension of length 1 is disabled, and says why like
+// every disabled control (#1058). Its slider and number box share one
+// reason node, named for the container and the dimension.
+function explainSingleSteppers(wrap: HTMLElement, v: VariableInfo) {
+  // The steppers were just rebuilt: no node keeps the old variable's
+  // reasons.
+  const prefix = wrap.id + '-dim-';
+  document.querySelectorAll('#control-reasons > [id^="' + prefix + '"]').forEach((n) => { n.textContent = ''; });
+  wrap.querySelectorAll<HTMLInputElement>('input[data-dim]:disabled').forEach((el) => {
+    const dim = Number(el.dataset.dim);
+    const d = v.dims[dim];
+    if (d) showReason(el, singleSliceReason(d.name), reasonNodeId(wrap.id + '-dim-' + dim));
+  });
 }
 
 function syncCompareIndex(dim: number, value: string) {
@@ -991,6 +1111,14 @@ function drawnProjection() {
 // is written for (#1147).
 function requestedProjection() {
   if (heldProjection !== null && !isCrossSection()) return heldProjection;
+  return (document.getElementById('picker-projection') || {} as { value?: string }).value || 'source';
+}
+
+// The projection a gesture's window is for. The source view held while the
+// picker is on the map a field with no source view was moved to (#2134)
+// is not what that field is drawn in: the picker's map is.
+function gestureProjection() {
+  if (heldProjection !== 'source') return requestedProjection();
   return (document.getElementById('picker-projection') || {} as { value?: string }).value || 'source';
 }
 
@@ -1204,37 +1332,27 @@ function drawAxisRails() {
 }
 
 // Take a slice render's own answer to whether it can be reprojected
-// (#822); see applyReprojectable. A map target the answer takes off the
+// (#822); see applyReprojectable. A choice the answer takes off the
 // picker is held, and a held one goes back on once the answer offers
 // it again (#1099). Returns whether the selection moved.
 function applySliceGrid(sliceGrid: SliceAnswer) {
-  const picker = document.getElementById('picker-projection');
-  const before = picker ? picker.value : 'source';
-  const next = applyReprojectable(picker, sliceGrid, mapsOffered, MAP_PROJECTIONS);
-  mapsOffered = next.offered;
-  if (next.moved) holdProjection(before);
-  return releaseHeldProjection() || next.moved;
+  const next = followSliceGrid(
+    document.getElementById('picker-projection'),
+    sliceGrid,
+    { held: heldProjection, mapsOffered },
+    MAP_PROJECTIONS,
+    isCrossSection(),
+  );
+  heldProjection = next.held;
+  mapsOffered = next.mapsOffered;
+  return next.moved;
 }
 
-// Hold a map target the picker is about to stop showing (#1099). The
-// first one held stands: what replaces it is the source view, which is
+// Hold the choice the picker is about to stop showing (#1099, #2134). The
+// first one held stands: what replaces it is the grid's, which is
 // not a choice.
 function holdProjection(value: string|null) {
-  if (heldProjection === null && typeof value === 'string' && value !== 'source') heldProjection = value;
-}
-
-// Put the held map target back on the picker where the field on screen
-// takes it: the axes are a map and the picker offers it. Set as a
-// value, not a change event, so it is not a new choice and asks for
-// nothing; the render that drew this answer already asked for it
-// (currentOptions). Returns whether the picker moved.
-function releaseHeldProjection() {
-  const picker = document.getElementById('picker-projection');
-  if (heldProjection === null || !picker || !mapsOffered || isCrossSection()) return false;
-  if (!Array.from(picker.options).some((o) => o.value === heldProjection)) return false;
-  picker.value = heldProjection;
-  heldProjection = null;
-  return true;
+  heldProjection = holdChoice(heldProjection, value);
 }
 
 // Whether the overlays, contours and arrows apply to the field on
@@ -1685,12 +1803,13 @@ function setupSlice() {
   }
 }
 
-// A line joined by ' · ' keeps each dot with the text before it: a
-// no-break space ahead of the dot, so a narrow panel never starts a
+// A line joined by ' · ' (or a breadcrumb's ' › ', #1057) keeps each
+// separator with the text before it: a no-break space ahead of it, so
+// a narrow panel never starts a
 // line with one (#1429), as the steppers and the axis caption keep
 // theirs (#1393). Only for text written to the page: the host's own
 // strings also name the tab, the PNG header and the export file.
-function keepDot(s: string) { return String(s).replace(/ · /g, '\u00a0· '); }
+function keepDot(s: string) { return String(s).replace(/ (·|\u203a) /g, '\u00a0$1 '); }
 
 function setStatus(text: string) {
   const el = document.getElementById('status');
@@ -1751,7 +1870,8 @@ function pickBeforeExport(format: string) {
 // Whether the displayed render uses log10 color scaling: the toggle is
 // checked and enabled (disabled means the range has no positive floor).
 // Toggling it re-renders, so this always matches the on-screen image.
-// One source for both the render request and the PNG colorbar (#331).
+// One source for the render request and the PNG footer (#331); the color
+// bar reads the scale the picture was drawn on (#1064).
 function isLog10Active() {
   const logEl = document.getElementById('scale-log');
   return !!(logEl && logEl.checked && !logEl.disabled);
@@ -1773,6 +1893,10 @@ function currentOptions(render?: boolean): PageOptions {
   const orientation = rowsFlipped() ? 'flipped' : 'north_up';
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
   const options: PageOptions = { projection, resampling, orientation };
+  // What the center and the window are read for: the map the field is drawn
+  // on, where the choice held is a source view it has none of (#2134). The
+  // request still names the held choice, and the provider draws the map.
+  const shape = render === true ? gestureProjection() : projection;
   // Colors. The name is a registry name the Rust side knows; reverse
   // flips the ramp end-for-end.
   const cmapEl = document.getElementById('picker-colormap');
@@ -1793,13 +1917,13 @@ function currentOptions(render?: boolean): PageOptions {
     const v = Number((document.getElementById(id) as HTMLInputElement | null || {} as { value?: string }).value);
     return Number.isFinite(v) ? v : undefined;
   };
-  if (projection === 'orthographic') {
+  if (shape === 'orthographic') {
     options.centerLat = num('picker-center-lat');
     options.centerLon = num('picker-center-lon');
-  } else if (projection === 'polar_stereographic') {
+  } else if (shape === 'polar_stereographic') {
     options.projectionPreset = (document.getElementById('picker-preset-polar') || {} as { value?: string }).value;
     options.centerLon = num('picker-central-meridian');
-  } else if (isWorldProjection(projection)) {
+  } else if (isWorldProjection(shape)) {
     // The world targets have no preset — only a central meridian.
     options.centerLon = num('picker-world-meridian');
   }
@@ -1837,7 +1961,7 @@ function currentOptions(render?: boolean): PageOptions {
   // (equirectangular + Web Mercator), which both render a lat/lon
   // window. Send all four edges or none; the Rust side validates and
   // falls back to the computed bounds for a partial/inverted box.
-  const typed = warpsLatLon(projection) ? typedMapWindow() : null;
+  const typed = warpsLatLon(shape) ? typedMapWindow() : null;
   if (typed) {
     options.boundsLatMin = typed.latMin;
     options.boundsLatMax = typed.latMax;
@@ -2031,9 +2155,9 @@ function setDisplayAspect(payload: GridReadyMessage|null) {
   }
 }
 
-// The color bar is never taller than the image beside it (#1393): the
-// stylesheet takes the lesser of 320px and --image-h. Called when an
-// image is drawn and when the image changes size.
+// The color bar is never taller than the image beside it (#1393): it is
+// as tall as the image, and drawn again whenever the image changes size.
+// Called when an image is drawn and when the image changes size.
 function fitColorbar() {
   const bar = document.getElementById('colorbar');
   const img = document.getElementById('canvas');
@@ -2041,6 +2165,7 @@ function fitColorbar() {
   // The layout height: a zoom preview's scale() must not resize the bar.
   const h = img.offsetHeight;
   if (h > 0) bar.style.setProperty('--image-h', h + 'px');
+  drawColorbar(h);
   // The column the bar takes beside the plot, which the axis caption
   // may run under (#1529); none while the bar is hidden.
   const area = document.getElementById('render-area');
@@ -2048,38 +2173,179 @@ function fitColorbar() {
     const w = bar.getClientRects().length > 0 ? bar.getBoundingClientRect().width : 0;
     area.style.setProperty('--cb-w', w > 0 ? Math.ceil(w + 12) + 'px' : '0px');
   }
-  fitColorbarLabels(bar);
 }
 
-// The two end labels stay inside the bar (#1414). When the bar is too
-// short for both, the max label stays at the top (even on a bar shorter
-// than one line) and the min label is
-// hidden (visibility, so it keeps its room and the column does not
-// narrow, which would resize the image and refit in a loop), as the axis rails drop a label that does not fit (#1043):
-// one rule, layoutAxisLabels, decides. The bar may be hidden (no range
-// yet), so it is shown for the measurement and put back.
-function fitColorbarLabels(bar: HTMLElement) {
-  const cbMax = document.getElementById('cb-max');
-  const cbMin = document.getElementById('cb-min');
-  if (!cbMax || !cbMin) return;
-  const wasHidden = bar.hidden;
-  bar.hidden = false;
-  cbMax.style.visibility = '';
-  cbMin.style.visibility = '';
-  const extent = bar.getBoundingClientRect().height;
-  if (extent > 0) {
-    // The max label belongs at the top, the min at the bottom: the
-    // ends of the bar. The first is placed first, so it is the one kept.
-    const starts = layoutAxisLabels([
-      { center: 0, size: cbMax.getBoundingClientRect().height },
-      { center: extent, size: cbMin.getBoundingClientRect().height },
-    ], 0, extent, 0);
-    // The max label is never hidden (#1418): on a bar shorter than one
-    // line it still shows at the top. Only the min can go, and it does
-    // whenever the max did not fit either.
-    if (starts[0] === null || starts[1] === null) cbMin.style.visibility = 'hidden';
+// What the color bar shows for the picture on screen (#1064), or null
+// when it has no range to show (#871): the range it was painted over and
+// its scale, the colormap in the picker (the strip follows a pick at
+// once, before the map does), whether cells were painted past either
+// end, whether the field has cells with no value, and the caption: the
+// field's units, the colormap and why the map is in it (#1972). One
+// source for the bar on screen and the bar in Export PNG.
+function colorbarSpec(): ColorbarSpec | null {
+  const p = lastPayload;
+  if (!p || p.usedMin == null || p.usedMax == null) return null;
+  const name = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
+  const entry = COLORMAPS.find((c) => c.name === name) || COLORMAPS[0];
+  const reversed = !!(document.getElementById('reverse-colormap')
+    && (document.getElementById('reverse-colormap') as HTMLInputElement).checked);
+  const stops = entry ? (reversed ? entry.stops.slice().reverse() : entry.stops) : [];
+  // The scale the picture was drawn on, not the toggle, which a render
+  // on its way may not have drawn yet.
+  const log = !!(p.options && p.options.scaleMode === 'log10');
+  const range = p.range || null;
+  const caption = colorbarCaption({
+    units: displayUnits(UNITS),
+    colormap: entry ? entry.label : '',
+    note: paletteNoteShown,
+    reversed,
+    log,
+  });
+  return {
+    kind: 'continuous',
+    scale: {
+      min: p.usedMin,
+      max: p.usedMax,
+      log10: log,
+      center: range && typeof range.center === 'number' ? range.center : null,
+      whole: WHOLE,
+    },
+    stops,
+    above: !!range && range.above > 0,
+    below: !!range && range.below > 0,
+    noData: typeof p.maskedPixels === 'number' && p.maskedPixels > 0,
+    nonPositive: log && typeof p.nonPositivePixels === 'number' && p.nonPositivePixels > 0,
+    units: caption.units,
+    name: caption.name,
+  };
+}
+
+// The theme's colors for the bar on screen, read afresh each time it is
+// drawn, so a theme change is followed. A no-data cell shows the editor's
+// background on the map, which the swatch is filled with.
+function screenColorbarStyle(font: string): ColorbarStyle {
+  const root = getComputedStyle(document.documentElement);
+  const read = (name: string, fallback: string) => (root.getPropertyValue(name) || '').trim() || fallback;
+  const text = read('--vscode-foreground', '#cccccc');
+  return {
+    font: font,
+    text: text,
+    muted: read('--vscode-descriptionForeground', text),
+    noData: themedBackground(),
+    hatch: text,
+  };
+}
+
+// The layout of the bar on screen as last drawn, whose ticks an exported
+// PNG keeps (#1064); null while none is drawn.
+let shownColorbar: ColorbarLayout | null = null;
+// What the bar on screen was last drawn for: its height, the pixel ratio,
+// the font, what it shows and the theme's colors. A refit that changes
+// none of them leaves the bar as it is (#1064), as the rails do.
+let drawnColorbarKey = '';
+
+// Draw the color bar `h` pixels tall, as tall as the image (#1054),
+// with the paint Export PNG uses (#1064), and lay its words over it: the
+// labels where the canvas writes them, unseen, for a screen reader and a
+// copy. The bar may be hidden (no range yet, or Contours "only"); it is
+// drawn anyway, so it is right when it is shown. Its width follows its
+// labels, never its height, so a resize does not loop.
+function drawColorbar(h: number) {
+  const bar = document.getElementById('colorbar');
+  const canvas = document.getElementById('cb-canvas') as HTMLCanvasElement | null;
+  if (!bar || !canvas) return;
+  const spec = colorbarSpec();
+  const ctx = canvas.getContext('2d');
+  const height = h > 0 ? h : bar.offsetHeight;
+  if (!spec || !ctx || !(height > 0)) {
+    bar.dataset.drawn = '';
+    shownColorbar = null;
+    drawnColorbarKey = '';
+    return;
   }
-  bar.hidden = wasHidden;
+  const style = getComputedStyle(bar);
+  const fontPx = parseFloat(style.fontSize) || 12;
+  const font = fontPx + 'px ' + (style.fontFamily || 'sans-serif');
+  const ratio = window.devicePixelRatio || 1;
+  const colors = screenColorbarStyle(font);
+  const key = JSON.stringify([height, ratio, font, spec, colors]);
+  if (key === drawnColorbarKey && shownColorbar) return;
+  drawnColorbarKey = key;
+  ctx.font = font;
+  const layout = layoutColorbar(spec, height, fontPx, (t) => ctx.measureText(t).width);
+  shownColorbar = layout;
+  bar.style.width = layout.width + 'px';
+  canvas.width = Math.max(1, Math.round(layout.width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  canvas.style.width = layout.width + 'px';
+  canvas.style.height = height + 'px';
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, layout.width, height);
+  paintColorbar(ctx, layout, spec, colors, 0, 0);
+  layColorbarWords(layout, spec);
+  bar.dataset.drawn = JSON.stringify(colorbarRecord(layout));
+  // Where the ramp is, for a reader of the page to compare its pixels
+  // with an exported PNG's.
+  bar.dataset.ramp = JSON.stringify(layout.ramp);
+  bar.dataset.barWidth = String(layout.bar.w);
+  // How many times the bar was painted, for a reader of the page to tell a
+  // repaint from none.
+  bar.dataset.paints = String((Number(bar.dataset.paints) || 0) + 1);
+}
+
+// The bar's words, laid where the canvas writes them (#1064). The two
+// ends keep their ids and their text, which blit writes; a label the bar
+// had no room for is kept but unseen (visibility, so its words stay
+// readable where they were), and the max label never goes (#1418).
+function layColorbarWords(layout: ColorbarLayout, spec: ColorbarSpec) {
+  const place = (label: HTMLElement | null, top: number | null, left: number) => {
+    if (!label) return;
+    label.style.visibility = top === null ? 'hidden' : '';
+    label.style.top = (top === null ? 0 : top) + 'px';
+    label.style.left = left + 'px';
+    label.style.lineHeight = layout.lineH + 'px';
+  };
+  const max = layout.ticks.find((t) => t.end === 'max');
+  const min = layout.ticks.find((t) => t.end === 'min');
+  place(document.getElementById('cb-max'), max ? max.top : 0, layout.labelX);
+  place(document.getElementById('cb-min'), min ? min.top : null, layout.labelX);
+  const between = document.getElementById('cb-ticks');
+  if (between) {
+    between.textContent = '';
+    layout.ticks.filter((t) => !t.end).forEach((t) => {
+      const span = document.createElement('span');
+      span.className = 'cb-word cb-tick';
+      span.textContent = t.text;
+      between.appendChild(span);
+      place(span, t.top, layout.labelX);
+    });
+  }
+  const caption = document.getElementById('cb-caption');
+  if (caption) {
+    const cap = layout.caption;
+    caption.textContent = cap ? [cap.full.units, cap.full.name].filter((s) => !!s).join(' · ') : '';
+    caption.hidden = !cap;
+    caption.style.left = (cap ? cap.x : 0) + 'px';
+    caption.style.top = '0px';
+    caption.style.height = layout.height + 'px';
+    caption.style.width = layout.lineH + 'px';
+    caption.style.lineHeight = layout.lineH + 'px';
+  }
+  const above = document.getElementById('cb-above');
+  if (above) above.hidden = !layout.above;
+  const below = document.getElementById('cb-below');
+  if (below) below.hidden = !layout.below;
+  const noData = document.getElementById('cb-nodata');
+  if (noData) {
+    noData.hidden = !layout.swatch;
+    if (layout.swatch) {
+      noData.textContent = layout.swatch.text;
+      place(noData, layout.swatch.top, layout.labelX);
+    }
+  }
+  // A flat range is one value, at the bar's middle: the min's label says
+  // it again, so it is kept unseen.
+  if (spec && colorbarTicks(spec.scale).length === 1) place(document.getElementById('cb-min'), null, layout.labelX);
 }
 
 function blit(payload: GridReadyMessage) {
@@ -2183,25 +2449,35 @@ function typedRangeMin() {
   return raw !== undefined && raw !== '' && Number.isFinite(Number(raw));
 }
 
-function logHasPositiveFloor() {
+// The minimum the floor is judged on, which the reason Log₁₀ gives
+// while it is off names (#1058).
+function logFloorSource(): LogFloorFrom {
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
   if (mode && mode.value === 'manual') {
     // A typed minimum is the floor; a blank one comes from the data,
     // like the automatic range's (#1155).
     const raw = readBound('range-min');
     const min = raw === undefined || raw === '' ? NaN : Number(raw);
-    if (Number.isFinite(min)) return min > 0;
+    if (Number.isFinite(min)) return { kind: 'typed', min: min };
   }
-  return !!(lastPayload && typeof lastPayload.usedMin === 'number'
-    && lastPayload.usedMin > 0);
+  // A minimum that is not a finite number is no minimum.
+  const used = lastPayload ? lastPayload.usedMin : null;
+  return { kind: 'data', min: typeof used === 'number' && Number.isFinite(used) ? used : null };
 }
 
-// Enable/disable the log toggle to match logHasPositiveFloor(), with a
-// hint on why it's off, and drop the check when it becomes unavailable
-// so a stale ✓ can't send a request Rust would reject.
+function logHasPositiveFloor(from: LogFloorFrom) {
+  return from.kind !== 'refused' && from.min !== null && from.min > 0;
+}
+
+// Enable/disable the log toggle to match logHasPositiveFloor(), with
+// its reason when it's off, and drop the check when it becomes
+// unavailable so a stale ✓ can't send a request Rust would reject.
 function updateLogAvailability() {
   // No picture and no typed minimum: no new verdict.
-  if (lastPayload || typedRangeMin()) logFloor = logHasPositiveFloor();
+  if (lastPayload || typedRangeMin()) {
+    logFloorFrom = logFloorSource();
+    logFloor = logHasPositiveFloor(logFloorFrom);
+  }
   syncControls();
   const logEl = document.getElementById('scale-log');
   if (logEl && logEl.disabled && logEl.checked) logEl.checked = false;
@@ -2244,25 +2520,49 @@ function drawnCompareRequest() {
 // the line never names a slice by index and then by value. The export
 // name is built host-side from the same parts (heldSliceParts).
 function drawnSliceNote() {
+  const parts = drawnSliceParts();
+  return parts ? composeSliceNote(parts.a, parts.b) : '';
+}
+
+// drawnSliceNote's held dimensions, for each line that states them, or
+// null while they are not all known.
+function drawnSliceParts() {
   const v = drawnSlice && sliceVariable(drawnSlice.variableIndex);
-  if (!v) return '';
+  if (!v) return null;
   const names = v.dims.map((d) => d.name);
   const axisOf = (i: number) => axisCache[drawnSlice!.variableIndex + ':' + i];
   const parts = (indices: number[]) => heldSliceParts(
     names, { yDim: drawnSlice!.yDim, xDim: drawnSlice!.xDim, sliceIndices: indices }, axisOf, cachedAxisDecimals);
   const a = parts(drawnSlice!.sliceIndices);
   const b = drawnSliceB ? parts(drawnSliceB) : null;
-  if (!a || (drawnSliceB && !b)) return '';
-  return composeSliceNote(a, b);
+  if (!a || (drawnSliceB && !b)) return null;
+  return { a, b };
 }
 
-// The line under the heading: the source and the field's level and
-// times, the slice drawn (#1041), then the band-limit note of the map
-// on screen. The PNG export draws the same line.
+// The header's breadcrumb (#1057): the file or store, the field drawn
+// and where it sits, as crumbs, then the notes about the picture. A
+// GRIB panel's crumbs come from the host; a slice panel's variable and
+// slice are the ones the map on screen was drawn from.
+function drawnBreadcrumb() {
+  if (!SLICE) return composeBreadcrumb(CRUMB_BASE, [drawnTruncation]);
+  const v = drawnSlice && sliceVariable(drawnSlice.variableIndex);
+  const parts = drawnSliceParts();
+  const note = parts ? sliceNoteParts(parts.a, parts.b) : { held: [], fieldB: null };
+  return composeBreadcrumb([...CRUMB_BASE, v ? v.name : '', ...note.held], [note.fieldB, drawnTruncation]);
+}
+
+// Write the breadcrumb's trail.
+function setCrumbs(text: string) {
+  const crumbs = document.getElementById('crumbs');
+  if (crumbs) crumbs.textContent = keepDot(text);
+}
+
+// The line the PNG export draws under the heading: the source and the
+// field's level and times, the slice drawn (#1041), then the band-limit
+// note of the map on screen. On screen the breadcrumb says the same.
 function updateSubtitle() {
   SUB_LINE = composeSubtitle(composeSubtitle(SUB_BASE, drawnSliceNote()), drawnTruncation);
-  const subtitle = document.querySelector('.subtitle');
-  if (subtitle) subtitle.textContent = keepDot(SUB_LINE);
+  setCrumbs(drawnBreadcrumb());
 }
 
 // A slice page written while a pick was awaited opens waiting, and is
@@ -2291,6 +2591,7 @@ function takePickedMessage(p: PickedMessage) {
   currentKey = p.key;
   if (askedMessage === p.index) askedMessage = null;
   SUB_BASE = p.subBase;
+  CRUMB_BASE = p.crumbBase;
   // The note of a HEALPix grid drawn turned (#2103) is the message's own, so
   // it follows the message the editor moved to, and goes when it has none.
   const turned = document.getElementById('grid-turned-note');
@@ -2298,23 +2599,35 @@ function takePickedMessage(p: PickedMessage) {
     turned.textContent = noteLine(p.gridTurned);
     turned.hidden = !p.gridTurned;
   }
-  UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
   vOffered = p.vOffered === true;
   if (messagesOffered || awaitingPick) {
     messagesOffered = false;
     setAwaitingPick(false);
   }
-  // V starts on the message that pairs with this one (#1843), else on
-  // the first that is not this one.
+  // The arrows' pair is the user's, whatever the map colors (#1048): a U
+  // and V the user picked, both on the new message's grid, are kept.
+  // Otherwise they start afresh, on the pair the provider found for this
+  // message (#1843), else U on it and V on the first message that is not
+  // it, so stepping UGRD 850 hPa to UGRD 500 hPa steps the arrows too.
+  const u = document.getElementById('vector-field-u');
   const v = document.getElementById('vector-field-v');
-  if (v && moved) {
-    const start = p.vPartner !== null
-      ? String(p.vPartner)
-      : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
-    if (start !== '') v.value = start;
+  if (u && v && moved) {
+    const onGrid = Array.isArray(p.onGrid) ? p.onGrid : [];
+    const kept = vectorPairChosen && [u, v].every((s) => s.value !== '' && onGrid.includes(Number(s.value)));
+    if (!kept) {
+      vectorPairChosen = false;
+      u.value = String(p.uPartner !== null ? p.uPartner : p.index);
+      const start = p.vPartner !== null
+        ? String(p.vPartner)
+        : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
+      if (start !== '') v.value = start;
+      // The note follows the pair, so a pair started afresh takes its u's
+      // frame until its arrows say (#1048).
+      UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
+      setVectorSearchNote(p.pairSearchCapped === true);
+    }
   }
-  const note = document.getElementById('vector-note');
-  if (note) note.textContent = UV_GRID_RELATIVE && vOffered ? GRID_RELATIVE_NOTE : '';
+  setVectorFrameNote();
   applySliceAnswer(p.grid, false);
   syncInventoryCurrent(p.index);
   // The saved view names the message drawn (#1065), which only now is
@@ -2404,6 +2717,10 @@ function handleGridReady(msg: GridReadyMessage) {
     requestOverlay();
     // The arrows are pixel-space too, so they follow the geometry.
     requestVectors();
+  } else if (SLICE !== null && vectorsEnabled() && vectorSliceKey() !== vectorsAskedFor) {
+    // A slice panel's arrows are of the slice drawn (#1048): another step
+    // along a held axis is other arrows on the same geometry.
+    requestVectors();
   }
   // Contours track the field, used range, projection, and interval —
   // re-fetch only when one of those moved. A palette- or resampling-only
@@ -2419,20 +2736,29 @@ function handleGridReady(msg: GridReadyMessage) {
   if (!sameScene) releaseLineRoom();
 }
 
-function handleGridError(msg: GridErrorMessage) {
+// Returns whether the answer was a cancel that left the picture on
+// screen current: the controls still ask for it (#2143).
+function handleGridError(msg: GridErrorMessage): boolean {
   // A frame that fails ends playback rather than retrying it forever.
   stopAnimation();
+  // Read before anything below moves a control.
+  const canceledOverCurrent = msg.canceled === true && controlsAskForDrawn();
   // As a drawn render: only the answer to the last request ends what
   // a gesture is waiting for.
   const latest = channels.render.accept(msg);
   if (latest) {
     clearGesturePreview();
+    // A cancel (#1060) of a request the controls no longer make, such as
+    // a message pick, leaves the picture on screen current: Export PNG
+    // exports it. Any other cancel leaves an older picture than the
+    // controls ask for, as a failure does (#1187).
+    if (canceledOverCurrent) lastRenderFailed = false;
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
     // A field with no cells is not a failure either (#1425).
-    if (msg.nothingToDraw === true || msg.choose === true) lastRenderFailed = false;
+    else if (msg.nothingToDraw === true || msg.choose === true) lastRenderFailed = false;
     else if (!msg.rangeRefusal) lastRenderFailed = true;
-    drawnNoCells = msg.nothingToDraw === true;
+    if (!canceledOverCurrent) drawnNoCells = msg.nothingToDraw === true;
   }
   const err = msg.error || 'render failed';
   // A pick refused (a message that can't be drawn) moved nothing.
@@ -2506,9 +2832,11 @@ function handleGridError(msg: GridErrorMessage) {
     && !isManual) {
     logEl.checked = false;
     logFloor = false;
+    // The refusal names no minimum; the linear render's answer will.
+    logFloorFrom = { kind: 'refused' };
     syncControls();
     requestRender();
-    return;
+    return canceledOverCurrent;
   }
   // A range the user typed that does not hold is shown at the fields
   // it is about, in Rust's words. An error that is not about the range
@@ -2520,14 +2848,38 @@ function handleGridError(msg: GridErrorMessage) {
   // refusal read off the data (#1186).
   if (refusal) {
     showRangeRefusal(refusal, msg.rangeMessage, askedKey);
-  } else if (rangeRefused && !(rangeRefusalFixed || refusedFieldKey === askedKey)) {
+  } else if (msg.canceled !== true && rangeRefused && !(rangeRefusalFixed || refusedFieldKey === askedKey)) {
     // A refusal that was read off the data is about the field it was
     // read from. The field has changed and the new render failed before
     // reading any range, so the note would be about a field no longer
     // chosen (#1186). One that names only typed values stands for any
-    // field.
+    // field. A cancel read nothing, and leaves the note standing (#2143).
     rangeEdited();
   }
+  return canceledOverCurrent;
+}
+
+// Whether the controls, as they stand, ask for the picture on screen: a
+// render asked for now would name the field (the message, the slice and
+// Compare, as fieldKey reads them) and the options of the request that
+// drew it. After a canceled render (#1060), the picture is current only
+// then; otherwise it is older than the controls (#2143).
+function controlsAskForDrawn(): boolean {
+  if (!drawnRequest || !lastPayload) return false;
+  return drawnRequest.field === fieldKey()
+    && canonicalJson(drawnRequest.options) === canonicalJson(currentOptions(true));
+}
+
+// `value` as JSON with every object's keys in order, and keys whose value
+// is undefined left out, so two requests built in another order compare.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    return '{' + Object.keys(o).filter((k) => o[k] !== undefined).sort()
+      .map((k) => JSON.stringify(k) + ':' + canonicalJson(o[k])).join(',') + '}';
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
 }
 
 // Every request the page sends carries an id from its kind's channel,
@@ -2708,8 +3060,7 @@ function headNothingDrawn(heading: string) {
   SUB_LINE = SOURCE_NAME;
   const h1 = document.getElementById('title-line');
   if (h1) h1.textContent = TITLE_LINE;
-  const subtitle = document.querySelector('.subtitle');
-  if (subtitle) subtitle.textContent = keepDot(SUB_LINE);
+  setCrumbs(composeBreadcrumb([SOURCE_NAME]));
   const proj = document.getElementById('projection-summary');
   if (proj) proj.textContent = '';
   setNothingDrawn(true);
@@ -2934,6 +3285,12 @@ let lastContour: ContourReadyReply|null = null;
 // drawn again; the contour key says so rather than describe lines
 // that are not there (#1484).
 let contourFailed = false;
+// A cancel cleared the isolines on screen (#2131): none are drawn and
+// none are on their way, so the contour key under Contours "only" says
+// nothing, in a box kept at its width so the map does not move (#1255).
+// Cleared when isolines are asked for again: only the answer to the latest
+// request sets it, so none lands before another is asked for.
+let contoursCanceledAway = false;
 // The projected arrows of a u/v pair (#241), and the request that is in
 // flight, so a stale answer cannot overwrite a newer one.
 let lastVectors: VectorArrows | null = null;
@@ -2988,6 +3345,12 @@ let keptSaved = false;
 // + interval + field). A palette-only repaint leaves it unchanged, so we
 // skip re-running marching squares + projection (#336). null = no runs.
 let lastContourKey: string | null = null;
+// The contour key the latest isolines were asked under, and the one the
+// isolines on screen were drawn under. Unlike lastContourKey, neither is
+// cleared by a cancel, which keeps the isolines on screen only when they
+// are the ones asked for (#2131).
+let contourAskedKey: string | null = null;
+let contourHeldKey: string | null = null;
 // The geometry-affecting options behind the current overlay. A render
 // that changes only range/resampling leaves this unchanged, so we skip
 // a redundant reprojection round-trip.
@@ -3077,6 +3440,8 @@ if (typeof MutationObserver === 'function') {
     themeColors.clear();
     initLayerColors();
     drawOverlay();
+    // The bar is painted in the theme's text colors (#1064).
+    fitColorbar();
     const theme = themeMarks();
     if (theme !== shownTheme) {
       shownTheme = theme;
@@ -3222,14 +3587,15 @@ function handleOverlayReady(msg: OverlayReadyReply) {
   drawOverlay();
 }
 
-// A V component left unchosen, as a restore leaves it when its message
-// is gone from a file that changed (#1027), draws no arrows: its value
-// is '', which Number() would read as message 0.
+// A U or V component left unchosen, as a restore leaves it when its
+// message is gone from a file that changed (#1027), draws no arrows: its
+// value is '', which Number() would read as message 0.
 function vectorsEnabled() {
+  const u = document.getElementById('vector-field-u');
   const v = document.getElementById('vector-field-v');
   return overlaysOffered() && fieldSupports.vectors === true && (SLICE !== null || vOffered) &&
     !!(document.getElementById('overlay-vectors') || {}).checked &&
-    !!v && v.value !== '';
+    !!u && u.value !== '' && !!v && v.value !== '';
 }
 
 // The Vectors row keeps the height its wordings have needed (#1309).
@@ -3305,7 +3671,7 @@ function reserveVectorRow() {
   const label = copy.querySelector('.slice-len');
   let widest = 0;
   for (const speed of WIDE_SPEEDS) {
-    if (label) label.textContent = composeVectorScaleNote(composeVectorScale(speed, UNITS));
+    if (label) label.textContent = composeVectorScaleNote(composeVectorScale(speed, vectorUnits()));
     widest = Math.max(widest, copy.getBoundingClientRect().height);
   }
   copy.remove();
@@ -3345,8 +3711,9 @@ function requestVectors() {
     drawOverlay();
     return;
   }
+  const u = Number((document.getElementById('vector-field-u') || {}).value);
   const v = Number((document.getElementById('vector-field-v') || {}).value);
-  if (!Number.isFinite(v)) {
+  if (!Number.isFinite(u) || !Number.isFinite(v)) {
     channels.vector.cancel();
     clearVectorPairNote();
     setVectorStatus('');
@@ -3358,39 +3725,111 @@ function requestVectors() {
   // is not about it. A refusal is re-reported when the reply lands.
   setVectorStatus('');
   const spacing = Number((document.getElementById('vector-spacing') || {}).value);
-  vscode.postMessage({
+  // The pair is the user's, whatever the map colors (#1048). A slice
+  // panel's two variables are held at the slice of the image on screen,
+  // which the arrows are drawn over, as the contours are (#1145).
+  vectorsAskedFor = vectorSliceKey();
+  vectorsAskedPair = vectorPairKey();
+  vscode.postMessage(Object.assign({
     type: 'vectorRequest',
     seq: channels.vector.ask(),
+    messageIndexU: u,
     messageIndexV: v,
     spacing: Number.isFinite(spacing) && spacing >= 1 ? Math.round(spacing) : undefined,
-    gridRelative: UV_GRID_RELATIVE,
     options: currentOptions(),
-  });
+  }, drawnSliceFields()));
+}
+
+// The slice of the image on screen, which a slice panel's arrows were
+// last asked for at (#1048): a render of another step asks again.
+let vectorsAskedFor: string | null = null;
+function vectorSliceKey(): string {
+  return JSON.stringify(drawnSpec() || null);
+}
+
+// The slice and the pair the latest arrows were asked for, and the ones the
+// arrows on screen are of. A canceled answer keeps the arrows on screen
+// only when they are of what was asked (#1060); arrows of another step or
+// another pair would sit over a map they are not of (#2131).
+let vectorsAskedPair: string | null = null;
+let vectorsHeldPair: string | null = null;
+function vectorPairKey(): string {
+  const u = (document.getElementById('vector-field-u') || {} as { value?: string }).value;
+  const v = (document.getElementById('vector-field-v') || {} as { value?: string }).value;
+  return JSON.stringify([drawnSpec() || null, u, v]);
+}
+
+// The units the arrows' speeds are in: their u's (#1048), which on a
+// map of another field are not the map's. The map's until an answer
+// says, as they were before the pair could be picked.
+function vectorUnits(): string {
+  // Before an answer the room is held for the map's units; once the arrows
+  // are drawn they are u's, or none when u states none.
+  if (!lastVectors) return UNITS;
+  return typeof lastVectors.units === 'string' ? lastVectors.units : '';
+}
+
+// Whether the user picked the arrows' pair (#1048): a pair the page started
+// on itself goes with the message, one the user picked stays with them.
+let vectorPairChosen = false;
+
+// The row's note that the components are rotated to true north, which is
+// said of the pair's frame, not the map's (#1048).
+function setVectorFrameNote() {
+  const note = document.getElementById('vector-note');
+  if (note) note.textContent = UV_GRID_RELATIVE && (SLICE !== null || vOffered) ? GRID_RELATIVE_NOTE : '';
+}
+
+// The row's note that the search for a pair to start on stopped early.
+function setVectorSearchNote(capped: boolean) {
+  const note = document.getElementById('vector-search-note');
+  if (note) note.textContent = capped ? VECTOR_SEARCH_NOTE : '';
 }
 
 function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?: true }) {
   // An answer to a request that has since been superseded is dropped.
   if (!channels.vector.accept(msg)) return;
-  // Canceled (#1060): not a refusal; the arrows on screen stay, and
-  // the next render asks again (the arrows are asked with the
-  // overlay, when its key moves).
-  if (msg.canceled) {
+  // Canceled (#1060): not a refusal, and the next render asks again
+  // (the arrows are asked with the overlay, when its key moves). The
+  // arrows on screen stay when they are of the slice and pair asked
+  // for. Arrows of another step or pair go, with what the row says of
+  // them, as a refused pair's do but without a refusal (#2131).
+  const canceled = msg.canceled === true;
+  if (canceled) {
     lastOverlayKey = null;
-    return;
+    if (lastVectors && vectorsHeldPair === vectorsAskedPair) return;
   }
-  lastVectors = msg.error ? null : msg as VectorArrows;
+  lastVectors = msg.error || canceled ? null : msg as VectorArrows;
+  vectorsHeldPair = lastVectors ? vectorsAskedPair : null;
+  // The frame the arrows were drawn in is the pair's own (#1048).
+  if (lastVectors && typeof lastVectors.componentFrame === 'string') {
+    UV_GRID_RELATIVE = lastVectors.componentFrame === 'grid_relative';
+    setVectorFrameNote();
+  } else if (msg.error && !canceled) {
+    // A refused pair has no arrows to have rotated, so the note for the
+    // pair before it goes with them.
+    UV_GRID_RELATIVE = false;
+    setVectorFrameNote();
+  } else if (canceled) {
+    // A cancel says nothing of the pair's frame, which the page may have
+    // just read for a new message (takePickedMessage), so the frame is
+    // kept. But no arrows are drawn now to have been rotated (#2131).
+    const note = document.getElementById('vector-note');
+    if (note) note.textContent = '';
+  }
   // An answer for the arrows on screen starts the room. A refusal
   // leaves it as it was: the row still has the wording it had.
-  if (!msg.error && vectorsEnabled()) vectorRowArmed = true;
+  if (lastVectors && vectorsEnabled()) vectorRowArmed = true;
   // Its own line: a success clears a refusal, and contours can't touch it.
-  setVectorStatus(msg.error ? 'Vectors: ' + msg.error : '');
+  // A cancel is not a refusal.
+  setVectorStatus(msg.error && !canceled ? 'Vectors: ' + msg.error : '');
   // What a full-length arrow stands for, in the field's own units: the
   // reference a reader needs to take a speed off the picture. The key
   // on the map draws it (drawVectorKey); the row says it in words.
   const scale = document.getElementById('vector-scale');
   if (scale) {
     scale.textContent = composeVectorScaleNote(
-      composeVectorScale(lastVectors && lastVectors.referenceSpeed, UNITS));
+      composeVectorScale(lastVectors && lastVectors.referenceSpeed, vectorUnits()));
   }
   // Whether the two messages are a u/v pair at all (#1049): the arrows
   // are drawn either way, and the row says when they mean nothing.
@@ -3400,7 +3839,11 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
     // And whether they are at one level and one time (#1140).
     pairNote.textContent = lastVectors
       ? [composeVectorPairingNote(lastVectors.pairing, names[0], names[1]),
-        composeVectorMismatchNote(lastVectors.mismatch)].filter(Boolean).join(' ') : '';
+        composeVectorMismatchNote(lastVectors.mismatch),
+        // And whether they are in one unit (#1048), which two fields that
+        // are no pair at all need not be told.
+        lastVectors.pairing === 'not_a_pair' ? '' : composeVectorUnitsNote(lastVectors.units, lastVectors.unitsV),
+      ].filter(Boolean).join(' ') : '';
   }
   // The key note is about the arrows before these; drawOverlay says
   // it again for these, and makes room for it if it has words. Left
@@ -3423,6 +3866,11 @@ function requestContours() {
   // contours off (below) and issuing a fresh request — a failure gets
   // re-reported by handleContourError when the response comes back.
   setContourStatus('');
+  // Isolines asked for again: the key a cancel emptied says them again.
+  if (contoursCanceledAway) {
+    contoursCanceledAway = false;
+    syncColorKey();
+  }
   if (!lastPayload || !contoursEnabled() || rangeRefused) {
     // As for the overlay: a reply in flight is for the field replaced.
     channels.contour.cancel();
@@ -3436,6 +3884,7 @@ function requestContours() {
   // Record the state these runs correspond to, so handleGridReady can
   // skip the re-fetch when a later render doesn't move any of it (#336).
   lastContourKey = contourKey();
+  contourAskedKey = lastContourKey;
   const iv = Number((document.getElementById('contour-interval') || {}).value);
   vscode.postMessage(Object.assign({
     type: 'contourRequest',
@@ -3452,6 +3901,7 @@ function requestContours() {
 function handleContourReady(msg: ContourReadyReply) {
   if (!channels.contour.accept(msg)) return; // stale: a newer request superseded it
   lastContour = msg;
+  contourHeldKey = contourAskedKey;
   contourFailed = false;
   drawOverlay();
   syncColorKey();
@@ -3463,10 +3913,18 @@ function handleContourReady(msg: ContourReadyReply) {
 function handleContourError(msg: ContourErrorReply) {
   if (!channels.contour.accept(msg)) return;
   // Canceled (#1060): not a failure, so the key does not say none
-  // were drawn; the isolines on screen stay, and the next render asks
-  // again, whatever it moved.
+  // were drawn, and the next render asks again, whatever it moved. The
+  // isolines on screen stay when they are the ones asked for. Those of
+  // another step, field, range or interval go: the map and the contour
+  // key now say another (#2131).
   if (msg.canceled) {
     lastContourKey = null;
+    if (lastContour && contourHeldKey !== contourAskedKey) {
+      lastContour = null;
+      contoursCanceledAway = true;
+      drawOverlay();
+      syncColorKey();
+    }
     return;
   }
   lastContour = null;
@@ -3506,6 +3964,10 @@ function typedContourInterval() {
 function contourKeyText() {
   if (!lastPayload || lastPayload.usedMin == null || lastPayload.usedMax == null) return '';
   if (rangeRefused || contourFailed) return 'No contours drawn';
+  // None on screen, and none on their way: a cancel cleared them (#2131).
+  // The key describes no lines that are not drawn. Lines still to come
+  // keep the key they will be drawn at, so it does not come and go.
+  if (contoursCanceledAway) return '';
   return composeContourKey(typedContourInterval(), lastPayload.usedMin, lastPayload.usedMax, UNITS, WHOLE);
 }
 
@@ -3526,7 +3988,11 @@ function syncColorKey() {
   const hasRange = !!lastPayload && lastPayload.usedMin != null && lastPayload.usedMax != null;
   const key = document.getElementById('contour-key');
   const text = contoursOnlyOn() ? contourKeyText() : '';
-  if (key) {
+  // Emptied by a cancel, the key keeps its box and its words, unseen: the
+  // map beside it keeps its width (#1255, #2131).
+  const held = !!key && !key.hidden && contoursOnlyOn() && contoursCanceledAway;
+  if (key) key.style.visibility = held ? 'hidden' : '';
+  if (key && !held) {
     key.hidden = !text;
     // One block per part, so the key breaks between them first
     // (#1510). In the range part a value is bound to its neighbor with
@@ -3552,7 +4018,9 @@ function syncColorKey() {
     });
   }
   const colorbar = document.getElementById('colorbar');
-  if (colorbar) colorbar.hidden = !hasRange || !!text;
+  // Under "only" the raster is hidden, so its bar is too, with or without
+  // a key (none while no contours are drawn; #2131).
+  if (colorbar) colorbar.hidden = !hasRange || contoursOnlyOn();
   fitColorbar();
 }
 
@@ -3598,7 +4066,7 @@ let windowAwaited = false;
 // a wheel over the old map while a Mollweide render is on its way
 // would tick Bounds Manual for a target that ignores them (#1147).
 function drawnMapWindow() {
-  if (!warpsLatLon(drawnProjection()) || !warpsLatLon(requestedProjection())) return null;
+  if (!warpsLatLon(drawnProjection()) || !warpsLatLon(gestureProjection())) return null;
   if (!lastPayload || lastPayload.usedLatMin == null) return null;
   return {
     latMin: lastPayload.usedLatMin!,
@@ -3667,7 +4135,7 @@ function resetMapWindow() {
 // clamps it; a pole would put the window's edge at infinity.
 function boundsAsked() {
   clearGesturePreview();
-  const target = requestedProjection();
+  const target = gestureProjection();
   let typed = warpsLatLon(target) ? typedMapWindow() : null;
   if (typed && target === 'web_mercator') {
     const band = 85.05112877980659;
@@ -3839,7 +4307,7 @@ function onWheel(ev: WheelEvent) {
   // no lat/lon map is coming from that.
   const drawn = drawnMapWindow();
   const coming = !drawn && heldProjection === null && channels.render.pending() &&
-    warpsLatLon(requestedProjection()) && !warpsLatLon(drawnProjection());
+    warpsLatLon(gestureProjection()) && !warpsLatLon(drawnProjection());
   if (!drawn && !coming) return;
   const at = imageFraction(ev.clientX, ev.clientY);
   if (!at || at.fx < 0 || at.fx > 1 || at.fy < 0 || at.fy > 1) return;
@@ -4115,12 +4583,20 @@ function lineReplacesZonal() {
   putLineAway();
 }
 
+// The cell, axis and field the latest line was asked for, and the ones the
+// line on screen is of. A canceled answer keeps the line only when they are
+// the same; a line through another cell, or along another axis, would sit
+// under a readout it is not of (#2131).
+let lineAskedFor: string | null = null;
+let lineHeldFor: string | null = null;
+
 function requestLine() {
   const sel = document.getElementById('line-axis');
   if (!lineCell || !sel || sel.value === '') return;
   // On a Compare map, the line through the map drawn (#1208).
   const rider = drawnCompareRequest();
   lineOf = compareOpLabel(rider);
+  lineAskedFor = JSON.stringify([drawnSpec(), lineCell.gridI, lineCell.gridJ, sel.value, rider]);
   vscode.postMessage(Object.assign({
     type: 'lineRequest',
     seq: channels.line.ask(),
@@ -4174,6 +4650,17 @@ function setAxisPickerHidden(hidden: boolean) {
 function handleLineResult(msg: LineResultReply) {
   if (!channels.line.accept(msg)) return;
   if (!lineCell) return;
+  // Canceled (#1060): not a cell with no line. The line on screen stays
+  // when it is the one asked for; one through another cell or along
+  // another axis goes, and the readout's cell stays for the next ask.
+  if (msg.canceled) {
+    if (lastLine && lineHeldFor !== lineAskedFor) {
+      lastLine = null;
+      const panel = document.getElementById('line-panel');
+      if (panel) panel.hidden = true;
+    }
+    return;
+  }
   const alongDim = Number(document.getElementById('line-axis')!.value);
   const spec = drawnSpec();
   // Where the cell sits along the axis plotted: the index held on a
@@ -4185,7 +4672,10 @@ function handleLineResult(msg: LineResultReply) {
     else if (alongDim === spec.xDim) here = lineCell.gridI;
     else here = spec.sliceIndices[alongDim];
   }
+  // The plot is a cell's line now, not a zonal average of any field.
+  zonalHeldFor = null;
   drawLine(msg.result, here, 'No line through this cell.', lineOf);
+  lineHeldFor = lineAskedFor;
 }
 
 // --- Zonal average (#240) --------------------------------------------
@@ -4200,12 +4690,23 @@ function zonalOn() {
   return fieldSupports.zonalMean === true && !!(toggle && toggle.checked);
 }
 
+// The field the latest zonal average was asked of, and the one the plot
+// on screen is of. A canceled answer keeps the plot only when they are
+// the same field; another step's average would sit beside a map it is
+// not of (#2131).
+let zonalAskedFor: string | null = null;
+let zonalHeldFor: string | null = null;
+function zonalKey(): string {
+  return JSON.stringify([drawnSliceFields(), SLICE || !lastPayload ? null : lastPayload.messageIndex, drawnCompareRequest()]);
+}
+
 function requestZonal() {
   if (awaitingPick) return;
   // Of the field on screen (#1145), a Compare map's combined field
   // included (#1208).
   const rider = drawnCompareRequest();
   lineOf = compareOpLabel(rider);
+  zonalAskedFor = zonalKey();
   vscode.postMessage(Object.assign({ type: 'zonalRequest', seq: channels.line.ask() }, drawnSliceFields(), rider));
 }
 
@@ -4242,13 +4743,18 @@ function zonalReplacesLine() {
 function handleZonalResult(msg: ZonalResultReply) {
   if (!channels.line.accept(msg)) return;
   if (!zonalOn()) return;
-  // Canceled (#1060): the plot on screen stays.
-  if (msg.canceled) return;
+  // Canceled (#1060): the plot on screen stays, when it is of the field
+  // asked for. One of another field goes (#2131).
+  if (msg.canceled) {
+    if (lastLine && zonalHeldFor !== zonalAskedFor) putLineAway();
+    return;
+  }
   setAxisPickerHidden(true);
   // A refusal says why — a rotated or projected grid has no latitude
   // circles to average along — rather than leaving an empty plot.
   const reason = msg.error ? 'No zonal average: ' + msg.error : 'No zonal average for this field.';
   drawLine(msg.result, null, reason, lineOf);
+  zonalHeldFor = zonalAskedFor;
 }
 
 // Draw one line into the panel: a cell's profile or a field's zonal mean.
@@ -4579,7 +5085,14 @@ function drawOverlay(_event?: unknown, into?: { ctx: CanvasRenderingContext2D; w
   }
   if (lastOverlay && lastOverlay.layers && overlaysOffered()) {
     const styles = overlayStrokeStyles();
+    // Only the layers ticked now. A layer unticked while the others are
+    // asked for again stays in lastOverlay until they land, and for good
+    // when that request is canceled (#2131); it is not drawn meanwhile,
+    // as the arrows and contours are not once unticked.
+    const on = overlayState();
     for (const layer of lastOverlay.layers) {
+      const known = OVERLAY_LAYERS.find((l) => l.id === layer.name);
+      if (known && !on[known.flag]) continue;
       // The provider labels each run with the layer id the styles key
       // on; an unknown label falls back to the coastline's style rather
       // than going unstroked.
@@ -4671,7 +5184,7 @@ function paintVectorKey(ctx: CanvasRenderingContext2D, region: number[], scale: 
   // the map's shorter side (#1168), so it fits beside its label on any
   // map but a very small one, which has no key and says so rather
   // than run the key off its edge.
-  const label = composeVectorScale(speed, UNITS);
+  const label = composeVectorScale(speed, vectorUnits());
   const length = full * scale;
   const barb = 0.32 * length;
   const textW = ctx.measureText(label).width;
@@ -4742,24 +5255,18 @@ function showPaletteNote(note: string | null) {
   const entry = COLORMAPS.find((c) => c.name === name);
   el.textContent = note && entry ? entry.label + ' (' + note + ')' : '';
   el.hidden = !el.textContent;
+  // The bar's caption says it too (#1064).
+  paletteNoteShown = el.textContent ? note : null;
+  fitColorbar();
 }
 
-// Repaint the legend strip in the selected colormap. The stops come from
+// Repaint the color bar in the selected colormap. The stops come from
 // the Rust registry — the same lookup table that paints the grid — so
-// the strip can't drift from the image the way a hardcoded CSS gradient
-// could (and did). Bottom = min, top = max, hence 'to top'.
+// the bar can't drift from the image the way a hardcoded CSS gradient
+// could (and did).
 function syncColorbar() {
-  const strip = document.querySelector<HTMLElement>('.cb');
-  if (!strip || !COLORMAPS.length) return;
-  const name = (document.getElementById('picker-colormap') || {}).value;
-  const entry = COLORMAPS.find((c) => c.name === name) || COLORMAPS[0];
-  const reversed = !!(document.getElementById('reverse-colormap')
-    && document.getElementById('reverse-colormap')!.checked);
-  const stops = reversed ? entry.stops.slice().reverse() : entry.stops;
-  const parts = stops.map((c, i) =>
-    c + ' ' + (stops.length > 1 ? (i / (stops.length - 1)) * 100 : 0) + '%');
-  strip.style.background = 'linear-gradient(to top, ' + parts.join(', ') + ')';
-  strip.setAttribute('aria-label', entry.label + (reversed ? ' (reversed)' : '') + ' colormap');
+  if (!COLORMAPS.length) return;
+  fitColorbar();
 }
 
 // Export the current render as a PNG (#243): composite the raster and
@@ -4800,17 +5307,31 @@ function syncBusy() {
   const on = drawing || channels.linesPending();
   const was = !busy.hidden;
   busy.hidden = !on;
+  // The line comes or goes: a Cancel pressed for the last one is over.
+  if (on !== was) canceling = false;
   const text = document.getElementById('busy-text');
-  if (text) text.textContent = drawing ? 'Drawing…' : 'Drawing lines…';
+  // Pressed, Cancel is disabled and the focus leaves it, so the line,
+  // a status, says what is happening (#1058).
+  if (text) text.textContent = canceling ? 'Canceling…' : drawing ? 'Drawing…' : 'Drawing lines…';
   // Left disabled once pressed, until the line goes.
   const cancel = document.getElementById('cancel-work');
-  if (cancel && on !== was) cancel.disabled = !on;
+  if (cancel && on !== was) {
+    cancel.disabled = !on;
+    showReason(cancel, null);
+  }
 }
 function cancelWork() {
   // Each request in flight is answered as canceled, which ends the wait.
   vscode.postMessage({ type: 'cancel' });
   const cancel = document.getElementById('cancel-work');
-  if (cancel) cancel.disabled = true;
+  if (cancel) {
+    cancel.disabled = true;
+    // Disabled while the line is up, so it says why (#1058).
+    showReason(cancel, CANCELING_REASON);
+  }
+  canceling = true;
+  const text = document.getElementById('busy-text');
+  if (text) text.textContent = 'Canceling…';
 }
 function exportAnswered() {
   if (exportWait === null || channels.drawing()) return;
@@ -4863,50 +5384,63 @@ function exportPng() {
     ? exportMapScale(lastVectors.referenceLength, lastPayload.width, lastPayload.height)
     : 1;
   const W = lastPayload.width * scale, H = lastPayload.height * scale;
-  const margin = 14, titleH = SUB_LINE ? 46 : 30, gap = 16, cbW = 18;
+  const margin = 14, titleH = SUB_LINE ? 46 : 30, gap = 16;
   // No color bar for a field with no range (#871), so no room for one.
   const hasRange = lastPayload.usedMin != null && lastPayload.usedMax != null;
   const measure = document.createElement('canvas').getContext('2d');
-  // The colorbar's labels, top to bottom, and their column: 64 px, or
-  // as wide as the widest label at the 11px it is drawn in, 5 px from
-  // the bar. A whole number is written in full (#1432), and thirteen
-  // digits of milliseconds would run past 64 px off the PNG's edge.
-  // Best-effort, as the bar is: on a throw the picture exports with
-  // no bar.
-  let cbLabels: string[] = [];
-  let labelW = 64;
   // Under Contours "only" the key stands in for the bar (#1463): same
   // column, same 11px, in two lines.
   const keyText = hasRange && contoursOnlyOn() ? contourKeyText() : '';
   const keyLines = keyText ? keyText.split(' · ') : [];
   let keyW = 0;
+  // The color bar, laid out and drawn by what draws it on screen
+  // (#1064), at the PNG's 11px. Best-effort, as it always was: on a
+  // throw the picture exports with no bar.
+  const cbSpec = hasRange && !contoursOnlyOn() ? colorbarSpec() : null;
+  // The bar's column, at least tall enough for its labels (#1842).
+  const colH = exportColumnHeight(H, !!cbSpec || keyLines.length > 0, cbSpec ? colorbarLeastHeight(11, cbSpec.noData) : undefined);
+  let cbLayout: ColorbarLayout | null = null;
   try {
-    if (hasRange && !keyText) cbLabels = colorbarLabels(lastPayload.usedMin!, lastPayload.usedMax!, isLog10Active(), WHOLE);
     if (measure) {
       measure.font = '11px sans-serif';
-      cbLabels.forEach((t) => { labelW = Math.max(labelW, Math.ceil(measure.measureText(t).width) + 7); });
+      // The ticks the bar on screen kept, so the PNG ticks what it does.
+      const onScreen = shownColorbar ? shownColorbar.ticks.filter((t) => !t.end).map((t) => t.value) : undefined;
+      if (cbSpec) cbLayout = layoutColorbar(cbSpec, colH, 11, (t) => measure.measureText(t).width, onScreen);
       keyLines.forEach((t) => { keyW = Math.max(keyW, Math.ceil(measure.measureText(t).width) + 7); });
     }
   } catch {
-    cbLabels = [];
-    labelW = 64;
+    cbLayout = null;
   }
-  const mapBlockW = margin + W + (keyLines.length ? gap + keyW : cbLabels.length ? gap + cbW + labelW : 0) + margin;
+  const mapBlockW = margin + W + (keyLines.length ? gap + keyW : cbLayout ? gap + cbLayout.width : 0) + margin;
+  // The line under the map (#1528): file, field, level and time,
+  // colormap and the Fieldglass version that drew it.
+  const cmapName = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
+  const cmapEntry = COLORMAPS.find((c) => c.name === cmapName);
+  const footer = exportFooter({
+    source: SOURCE_NAME,
+    title: TITLE_LINE,
+    subLine: SUB_LINE,
+    colormap: cmapEntry ? cmapEntry.label : cmapName || '',
+    reversed: !!(document.getElementById('reverse-colormap') && document.getElementById('reverse-colormap')!.checked),
+    log: isLog10Active(),
+    version: DATA.fieldglassVersion,
+  });
+  const footerH = EXPORT_FOOTER_H;
   // Measure the header with the exact fonts fillText will use below;
-  // the title is bold 18px and the subtitle 12px.
+  // the title is bold 18px and the subtitle 12px, the footer 11px.
   let headerW = 0;
   if (measure) {
+    measure.font = '11px sans-serif';
+    headerW = measure.measureText(footer).width;
     measure.font = '600 18px sans-serif';
-    headerW = measure.measureText(TITLE_LINE).width;
+    headerW = Math.max(headerW, measure.measureText(TITLE_LINE).width);
     if (SUB_LINE) {
       measure.font = '12px sans-serif';
       headerW = Math.max(headerW, measure.measureText(SUB_LINE).width);
     }
   }
   const outW = Math.ceil(exportCanvasWidth(mapBlockW, headerW, margin));
-  // The bar's column, at least tall enough for its labels (#1842).
-  const colH = exportColumnHeight(H, cbLabels.length > 0 || keyLines.length > 0);
-  const outH = margin + titleH + colH + margin;
+  const outH = margin + titleH + colH + footerH + margin;
   const out = document.createElement('canvas');
   out.width = outW; out.height = outH;
   const g = out.getContext('2d');
@@ -4970,54 +5504,52 @@ function exportPng() {
     g.textBaseline = 'top';
     keyLines.forEach((t, i) => g.fillText(t, margin + W + gap, mapY + i * 15));
   }
-  // Colorbar: gradient (bottom = min, top = max) + min/mid/max labels.
+  // The color bar, beside the map, in dark text on the PNG's white page.
   // Left off when the field had no values to take a range from (#871).
   try {
-    const name = (document.getElementById('picker-colormap') || {}).value;
-    const entry = COLORMAPS.find((c) => c.name === name) || COLORMAPS[0];
-    if (entry && cbLabels.length) {
-      const rev = !!(document.getElementById('reverse-colormap')
-        && document.getElementById('reverse-colormap')!.checked);
-      const stops = rev ? entry.stops.slice().reverse() : entry.stops;
-      const cbX = margin + W + gap;
-      const grad = g.createLinearGradient(0, mapY + colH, 0, mapY);
-      stops.forEach((c, i) => grad.addColorStop(stops.length > 1 ? i / (stops.length - 1) : 0, c));
-      g.fillStyle = grad;
-      g.fillRect(cbX, mapY, cbW, colH);
-      g.strokeStyle = '#888888';
-      g.strokeRect(cbX, mapY, cbW, colH);
-      g.fillStyle = '#111111';
-      g.font = '11px sans-serif';
-      const lx = cbX + cbW + 5;
-      if (cbLabels.length === 1) {
-        // A flat range: the one value, once, at the bar's middle (#1677).
-        g.textBaseline = 'middle';
-        g.fillText(cbLabels[0], lx, mapY + colH / 2);
-      } else {
-        g.textBaseline = 'top';
-        g.fillText(cbLabels[0], lx, mapY);
-        g.textBaseline = 'middle';
-        g.fillText(cbLabels[1], lx, mapY + colH / 2);
-        g.textBaseline = 'bottom';
-        g.fillText(cbLabels[2], lx, mapY + colH);
-      }
+    if (cbLayout && cbSpec) {
+      paintColorbar(g, cbLayout, cbSpec, {
+        font: '11px sans-serif',
+        text: '#111111',
+        muted: '#555555',
+        noData: themedBackground(),
+        hatch: themedForeground(),
+      }, margin + W + gap, mapY);
     }
   } catch {
     // The colorbar is best-effort; the map still exports without it.
+    cbLayout = null;
   }
+  g.fillStyle = '#555555';
+  g.font = '11px sans-serif';
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  g.fillText(footer, margin, mapY + colH + footerH - 4);
+  document.body.dataset.exportedFooter = footer;
   const dataUrl = out.toDataURL('image/png');
   document.body.dataset.exportedKey = exportedKey ? JSON.stringify(exportedKey) : '';
   // The color bar labels it wrote, top first, which a reader of the
   // page can check against the probe (#1458).
-  document.body.dataset.exportedLabels = JSON.stringify(cbLabels);
+  const drawnBar = cbLayout;
+  document.body.dataset.exportedLabels = JSON.stringify(drawnBar ? drawnBar.ticks.map((t) => t.text) : []);
   // Where those labels sit in the PNG, [top, bottom] rows (#1842).
   document.body.dataset.exportedLabelBoxes = JSON.stringify(
-    exportLabelBoxes(colH, cbLabels.length).map((b) => [mapY + b[0], mapY + b[1]]));
+    drawnBar ? drawnBar.ticks.map((t) => [mapY + t.top, mapY + t.top + drawnBar.lineH]) : []);
+  // What the bar says and where it is in the PNG, which a reader of the
+  // page compares with the bar on screen (#1064).
+  document.body.dataset.exportedColorbar = drawnBar ? JSON.stringify({
+    record: colorbarRecord(drawnBar),
+    box: [margin + W + gap, mapY, drawnBar.width, drawnBar.height],
+    bar: drawnBar.bar,
+    ramp: drawnBar.ramp,
+  }) : '';
   // The contour key it wrote in the bar's place under Contours "only"
   // (#1463), empty otherwise.
   document.body.dataset.exportedContourKey = keyText;
   document.body.dataset.exportedContourKeyLines = keyLines.length ? JSON.stringify(keyLines) : '';
-  vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME });
+  // The view drawn goes with it, for the host to write into the PNG
+  // (#1528).
+  vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME, view: currentViewSpec() });
   setExportStatus('Exporting PNG…');
 }
 
@@ -5025,6 +5557,37 @@ function exportPng() {
 // panel only learns how the export ended from this reply. Resolve the
 // "Exporting PNG…" status either way — a cancel is not an error, but
 // leaving it pending reads as one.
+// The view on screen as a ViewSpec (#1528): what Copy View, Save View and
+// the PNG export carry. The page's own part stays with the page.
+function currentViewSpec(): ViewSpec {
+  snapshotState();
+  const saved = vscode.getState();
+  return viewSpecOf(
+    saved ? shareableView(saved) : { version: VIEW_RECORD_VERSION },
+    DATA.fieldglassVersion || null,
+    SLICE ? SLICE.variables : undefined,
+  );
+}
+
+// Copy View as JSON and Save View… (#1528). The host writes the view and
+// answers with `viewDone`.
+function sendView(type: 'copyView' | 'saveView') {
+  if (awaitingPick) {
+    setExportStatus(pickBeforeExport('a view'));
+    return;
+  }
+  vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
+  setExportStatus(type === 'copyView' ? 'Copying the view…' : 'Saving the view…');
+}
+
+function handleViewDone(msg: ViewDoneReply) {
+  const outcome = msg.outcome || {};
+  if (outcome.status === 'copied') setExportStatus('Copied the view as JSON.');
+  else if (outcome.status === 'saved') setExportStatus('Saved the view to ' + outcome.path);
+  else if (outcome.status === 'canceled') setExportStatus('Save View canceled.');
+  else setExportStatus('Export failed: ' + (outcome.reason || 'unknown error'));
+}
+
 function handleExportPngDone(msg: ExportPngDoneReply) {
   const outcome = msg.outcome || {};
   if (outcome.status === 'saved') {
@@ -5312,7 +5875,7 @@ function setupDrawer() {
   // rewrites it.
   const header = document.getElementById('panel-header');
   if (header) {
-    const lines = Array.from(header.querySelectorAll<HTMLElement>(':scope > h1, :scope > .subtitle, :scope > .projection'));
+    const lines = Array.from(header.querySelectorAll<HTMLElement>(':scope > .breadcrumb, :scope > h1, :scope > .projection'));
     const tip = () => {
       for (const line of lines) {
         const text = line.textContent!.trim();
@@ -5378,7 +5941,9 @@ function snapshotState() {
       filled: { min: filledEnd('range-min'), max: filledEnd('range-max') },
     },
     projection: {
-      target: heldProjection !== null ? heldProjection : val('picker-projection'),
+      // A held source view is not recorded: the view says what is drawn, and
+      // a field with no source view is drawn on the picker's map (#2134).
+      target: heldProjection !== null && heldProjection !== 'source' ? heldProjection : val('picker-projection'),
       centerLon: val('picker-center-lon'),
       centerLat: val('picker-center-lat'),
       polarPreset: val('picker-preset-polar'),
@@ -5428,6 +5993,15 @@ function snapshotState() {
       // animation and the line plot's axis.
       vectors: {
         on: chk('overlay-vectors'),
+        // The pair, U as V, by index and identity (#1048).
+        u: val('vector-field-u'),
+        uKey: (() => {
+          const u = document.getElementById('vector-field-u');
+          const chosen = u && u.selectedOptions[0];
+          return chosen ? readFingerprint(chosen.dataset.key) : undefined;
+        })(),
+        // Whether the user picked the pair, which a step keeps (#1048).
+        picked: vectorPairChosen,
         v: val('vector-field-v'),
         vKey: (() => {
           const v = document.getElementById('vector-field-v');
@@ -5545,7 +6119,12 @@ function restoreMessagePick(id: string, index: string | null | undefined, key: u
     return false;
   }
   const options = Array.from(b.options);
-  const same = options.filter((o) => sameFingerprint(saved, o.dataset.key));
+  // A slice panel's U and V are variables, keyed by name (#1048): the
+  // variable of that name, wherever the file now numbers it.
+  const named = typeof saved.variable === 'string' && saved.edition === undefined ? saved.variable : null;
+  const same = options.filter((o) => named !== null
+    ? readFingerprint(o.dataset.key)?.variable === named
+    : sameFingerprint(saved, o.dataset.key));
   const kept = same.find((o) => o.value === String(index));
   const chosen = kept || (same.length === 1 ? same[0] : null);
   if (chosen) b.value = chosen.value;
@@ -5768,10 +6347,17 @@ function restoreState() {
   // (#1027). Arrows restored on a panel that does not offer them stay
   // unchecked in effect: vectorsEnabled() also asks the field.
   setChk('overlay-vectors', vectors.on);
-  // The arrows likewise go off with their V component (#1230).
-  if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey)) {
+  // The arrows likewise go off with their U or V component (#1230,
+  // #1048). A view saved before U could be picked drew the map's own
+  // message as u, so it does again.
+  const ownU = DATA.messageIndex !== null ? String(DATA.messageIndex) : undefined;
+  const savedU = vectors.u !== undefined ? vectors.u : vectors.v !== undefined ? ownU : undefined;
+  const lostU = restoreMessagePick('vector-field-u', savedU, vectors.u !== undefined ? vectors.uKey : undefined);
+  if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey) || lostU) {
     setChk('overlay-vectors', false);
     dropped = true;
+  } else {
+    vectorPairChosen = vectors.picked === true;
   }
   syncVectorFields();
   setVal('vector-spacing', vectors.spacing);
@@ -6052,7 +6638,14 @@ function attachControls() {
   initLayerColors();
   for (const layer of OVERLAY_LAYERS) {
     const toggle = document.getElementById('overlay-' + layer.flag);
-    if (toggle) toggle.addEventListener('change', requestOverlay);
+    if (toggle) {
+      toggle.addEventListener('change', () => {
+        // A layer unticked leaves the screen at once, whatever the reply
+        // for the others (drawOverlay draws only those ticked; #2131).
+        drawOverlay();
+        requestOverlay();
+      });
+    }
     // Restyling is a *repaint*, not a reprojection: the pixel geometry
     // is unchanged, so redraw the cached runs instead of asking Rust to
     // project them again.
@@ -6091,9 +6684,13 @@ function attachControls() {
       requestVectors();
     });
   }
-  const vectorField = document.getElementById('vector-field-v');
-  if (vectorField) {
+  for (const id of ['vector-field-u', 'vector-field-v'] as const) {
+    const vectorField = document.getElementById(id);
+    if (!vectorField) continue;
     vectorField.addEventListener('change', () => {
+      // The user's pair, kept through a step to another message (#1048).
+      vectorPairChosen = true;
+      setVectorSearchNote(false);
       // Another pair is another set of words.
       vectorRowArmed = false;
       reserveVectorRow();
@@ -6269,6 +6866,11 @@ function attachControls() {
         : { type: 'exportCsv', fieldA: fieldA });
     });
   }
+  // Copy View as JSON and Save View… (#1528).
+  const copyViewBtn = document.getElementById('copy-view');
+  if (copyViewBtn) copyViewBtn.addEventListener('click', () => sendView('copyView'));
+  const saveViewBtn = document.getElementById('save-view');
+  if (saveViewBtn) saveViewBtn.addEventListener('click', () => sendView('saveView'));
   const exportPngBtn = document.getElementById('export-png');
   if (exportPngBtn) {
     exportPngBtn.addEventListener('click', exportPng);
@@ -6306,13 +6908,15 @@ window.addEventListener('message', (event) => {
       savePage({ focusAfterPick: undefined });
     }
     const latest = channels.render.isLatest(msg);
-    handleGridError(msg);
+    const current = handleGridError(msg);
     // The answer to the last request refused or failed: the picture
     // still on screen is an earlier request's, which a page loaded
-    // again asks for before the controls' own (#1427).
+    // again asks for before the controls' own (#1427). Not after a
+    // cancel the controls no longer ask for, such as a message pick:
+    // the picture is still the one they ask for (#2143).
     if (latest) {
-      pictureKept = !!lastPayload && drawnRequest !== null;
-      failedOver = !!lastPayload;
+      pictureKept = !current && !!lastPayload && drawnRequest !== null;
+      failedOver = !current && !!lastPayload;
       snapshotState();
     }
     syncKeptPicture();
@@ -6328,6 +6932,7 @@ window.addEventListener('message', (event) => {
   else if (msg.type === 'zonalResult') handleZonalResult(msg);
   else if (msg.type === 'contourError') handleContourError(msg);
   else if (msg.type === 'exportPngDone') handleExportPngDone(msg);
+  else if (msg.type === 'viewDone') handleViewDone(msg);
   // An export clicked while a render was on its way goes ahead once
   // the last request is answered (#1374), and its lines with it (#1379).
   exportAnswered();

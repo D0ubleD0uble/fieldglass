@@ -172,11 +172,11 @@ suite("A CF time reads with its seconds where they tell steps apart (#1462)", fu
       const time = state.steppers?.main.find((s) => s.dim === 0);
       assert.strictEqual(time?.coordinate, "2023-11-14 22:13:30");
       assert.strictEqual(time?.text, "time 2023-11-14 22:13:30 (0–3)");
-      assert.ok(state.subtitle.endsWith(" · time 2023-11-14 22:13:30"), state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" › time 2023-11-14 22:13:30"), state.breadcrumb);
       state = await panel.drive([{ id: "animate-dim", value: 0 }]);
       assert.strictEqual(state.animateLabel, "2023-11-14 22:13:30 (step 1 of 0–3)");
       state = await stepTime(panel, 2);
-      assert.ok(state.subtitle.endsWith(" · time 2023-11-14 22:13:50"), "the next step reads differently: " + state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" › time 2023-11-14 22:13:50"), "the next step reads differently: " + state.breadcrumb);
 
       const from = panel.sent.length;
       await panel.drive([{ id: "compare-op", value: "a_minus_b" }]);
@@ -184,7 +184,7 @@ suite("A CF time reads with its seconds where they tell steps apart (#1462)", fu
       state = await stepTime(panel, 3, true);
       const b = state.steppers?.fieldB.find((s) => s.dim === 0);
       assert.strictEqual(b?.text, "Field B · time 2023-11-14 22:14:10 (0–3)");
-      assert.ok(state.subtitle.endsWith(" · Field B at time 2023-11-14 22:14:10"), state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" · Field B at time 2023-11-14 22:14:10"), state.breadcrumb);
     } finally {
       close();
     }
@@ -222,7 +222,7 @@ suite("A CF time reads with its seconds where they tell steps apart (#1462)", fu
     try {
       const state = await stepTime(panel, 1);
       assert.strictEqual(state.steppers?.main.find((s) => s.dim === 0)?.coordinate, "2020-01-02");
-      assert.ok(state.subtitle.endsWith(" · time 2020-01-02"), state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" › time 2020-01-02"), state.breadcrumb);
     } finally {
       close();
     }

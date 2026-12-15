@@ -188,6 +188,31 @@ impl ComponentFrame {
         }
     }
 
+    /// The frame a variable's CF `standard_name` states, as GRIB's flag states
+    /// a message's (#1048): grid-relative for a component along the grid's
+    /// axes (`x_wind`, `sea_water_y_velocity`, `grid_eastward_wind`),
+    /// earth-relative for an `eastward_*` or `northward_*` one, and `None` for
+    /// a name that is not a component. What [`component_frame`] takes for a
+    /// variable.
+    ///
+    /// ```
+    /// use fieldglass::ComponentFrame;
+    ///
+    /// assert_eq!(ComponentFrame::of_standard_name("x_wind"), Some(ComponentFrame::GridRelative));
+    /// assert_eq!(ComponentFrame::of_standard_name("eastward_wind"), Some(ComponentFrame::EarthRelative));
+    /// assert_eq!(ComponentFrame::of_standard_name("air_temperature"), None);
+    /// ```
+    #[must_use]
+    pub fn of_standard_name(name: &str) -> Option<ComponentFrame> {
+        fieldglass_core::vector_pair::standard_name_along_grid(name).map(|grid| {
+            if grid {
+                ComponentFrame::GridRelative
+            } else {
+                ComponentFrame::EarthRelative
+            }
+        })
+    }
+
     /// How a refusal names the frame.
     fn label(self) -> &'static str {
         match self {

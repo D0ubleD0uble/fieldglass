@@ -1491,6 +1491,8 @@ fn read<O: ObjectSource>(
 
     let mut out = vec![fill; count];
     for (index, key) in covering.iter().zip(&keys) {
+        // Once a chunk, or a shard (#1527).
+        fieldglass_core::cancel::check()?;
         if let Some(plan) = &by_range
             && ranged.contains(key)
         {

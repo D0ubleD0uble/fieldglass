@@ -1,6 +1,5 @@
 import * as vscode from "vscode";
 import * as path from "path";
-import { Worker } from "worker_threads";
 
 import {
   IMPORT_COLOR_TABLE_COMMAND,
@@ -13,6 +12,7 @@ import {
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import { displayProjectionSummary, gridFamilyName, isUnmodeled } from "./grid-names";
 import {
   ATTR_FULL_LIMIT,
   cutAtCharacter,
@@ -32,6 +32,7 @@ import {
 export { ATTR_FULL_LIMIT, cutAtCharacter, formatByteSize } from "./inventory";
 import { type EditorPageData, refreshedP1Value } from "./webview/editor/shared";
 import {
+  recordOfView,
   readSelection,
   readViewRecord,
   sameFingerprint,
@@ -43,6 +44,7 @@ import {
 // The P1 box's refresh, which the file page runs, is tested from here.
 export { refreshedP1Value } from "./webview/editor/shared";
 import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from "./problems";
+import { STORE_SCHEMES } from "./store-schemes";
 import {
   loadNative,
   nativeBinaryName,
@@ -72,7 +74,8 @@ import {
   type RenderedGrid,
   type RenderOptions,
 } from "./native";
-import { CanceledError, isCanceled, isSuperseded, WorkerOffThread, type OffThread } from "./off-thread";
+import type { ViewSpec } from "./api.generated";
+import { AsyncOffThread, CanceledError, isCanceled, isSuperseded, type OffThread } from "./off-thread";
 import { paletteDefaultOf, paletteNoteFor, withPaletteDefault } from "./palette-default";
 import {
   buildGraticule,
@@ -92,12 +95,15 @@ import {
   derivedLabel,
   heldSliceParts,
   memberLabel,
-  NO_LONG_CSV_NOTE,
+  gribCrumbBase,
+  noLongCsvNote,
   NO_SUPPORT,
   PICK_FROM_LIST,
   UNPLACED_LONG_CSV_NOTE,
   offersOverlays,
+  offersSourceView,
   renderImagePanelHtml,
+  sliceVectorFields,
   sanitizeExportName,
   sanitizePngName,
   memoAxisDecimals,
@@ -468,6 +474,11 @@ export class FieldglassEditorProvider
         vscode.commands.registerCommand(IMPORT_COLOR_TABLE_COMMAND, () =>
           provider.promptImportColorTable(),
         ),
+        // Open a saved view (#1528): a `.fgview.json` file from the Explorer,
+        // or one picked, or a PNG Fieldglass exported.
+        vscode.commands.registerCommand(FieldglassEditorProvider.openViewCommand, (file?: unknown) =>
+          provider.openViewFile(file),
+        ),
       ],
     };
   }
@@ -480,6 +491,10 @@ export class FieldglassEditorProvider
    *  Kept here beside the view type it opens with, and checked against
    *  `package.json` by `geotiff.test.ts`. */
   public static readonly openInFieldglassCommand = "fieldglass.openInFieldglass";
+
+  /** Open View… (#1528): a saved `.fgview.json`, or a PNG's view. Checked
+   *  against `package.json` by `view-file.test.ts`. */
+  public static readonly openViewCommand = "fieldglass.openView";
 
   /** Open the TIFF the Explorer menu was used on with the TIFF view type, or
    *  each TIFF in the selection when the clicked file is one of several
@@ -566,7 +581,7 @@ export class FieldglassEditorProvider
     const skipped: string[] = [];
     for (const uri of uris) {
       if (!STORE_SCHEMES.includes(uri.scheme)) {
-        skipped.push(`${uri.toString()} (not on this machine or its remote)`);
+        skipped.push(`${uri.toString()} (not on this machine or the remote the window is connected to)`);
       } else if (several && !native.isStore(uri.fsPath)) {
         skipped.push(`${uri.fsPath} (not a Zarr store)`);
       } else {
@@ -720,13 +735,10 @@ export class FieldglassEditorProvider
    *  collects the JS object. */
   private readonly leases = new HandleLeases<Handle>((closed) => this.offThread.forget(closed));
 
-  /** Where the long native calls run: a worker thread with its own handle on
-   *  each file (#1060), so a render that takes seconds holds up no extension.
-   *  Each handle the panels draw from is registered with it where it opens.
-   *  Public for tests. */
-  public readonly offThread: OffThread<Handle> = new WorkerOffThread<Handle>(
-    () => new Worker(path.join(__dirname, "native-worker.js")),
-  );
+  /** Where the long native calls run: napi AsyncTasks on a libuv pool
+   *  thread, on the handle itself (#1060, #1527), so a render that takes
+   *  seconds holds up no extension. Public for tests. */
+  public readonly offThread: OffThread<Handle> = new AsyncOffThread<Handle>();
 
   // All panels currently rendering each document, keyed by uri.toString().
   private readonly _panelsByDoc = new Map<string, Set<vscode.WebviewPanel>>();
@@ -1065,6 +1077,7 @@ export class FieldglassEditorProvider
     // offered the matrix.
     let longCsv = false;
     let placed = false;
+    let label: string | null = null;
     // Named as its PNG is (#1039), from the file the message is in.
     const source: PanelSource = { kind: "message", name: sourceName(document.uri) };
     let name = composeExportName({ index: messageIndex, parameter: null }, source, "csv");
@@ -1072,11 +1085,12 @@ export class FieldglassEditorProvider
       const meta = handle.messageListing(messageIndex);
       longCsv = meta.supports.longCsv;
       placed = offersOverlays(meta.placement);
+      label = meta.grid ? meta.grid.label : null;
       name = composeExportName(meta, source, "csv");
     } catch {
       // The export below reports what is wrong with the message.
     }
-    const format = await this.pickCsvFormat(longCsv, placed, fieldA);
+    const format = await this.pickCsvFormat(longCsv, placed, label, fieldA);
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
@@ -1118,10 +1132,12 @@ export class FieldglassEditorProvider
    *  long layout is not offered, and the prompt says why, rather than being
    *  offered and then refused. `placed` picks the reason: a field nothing
    *  places has no position anywhere, where a placed one is only not yet
-   *  supported for its family. */
+   *  supported for its family, `label`, which it names as the panel's
+   *  "Not available" line does (#1057). */
   private async pickCsvFormat(
     longCsv: boolean,
     placed: boolean,
+    label: string | null,
     fieldA = false,
   ): Promise<"matrix" | "long" | undefined> {
     const matrix = { label: "Matrix — a 2-D grid of values", format: "matrix" as const };
@@ -1135,7 +1151,7 @@ export class FieldglassEditorProvider
         // written.
         placeHolder: [
           fieldA ? CSV_FIELD_A_NOTE : "",
-          longCsv ? "CSV layout" : `CSV layout. ${placed ? NO_LONG_CSV_NOTE : UNPLACED_LONG_CSV_NOTE}`,
+          longCsv ? "CSV layout" : `CSV layout. ${placed ? noLongCsvNote(label) : UNPLACED_LONG_CSV_NOTE}`,
         ].filter((s) => !!s).join(" "),
       }
     );
@@ -1223,14 +1239,16 @@ export class FieldglassEditorProvider
     // takes it (#945).
     let longCsv = false;
     let placed = false;
+    let label: string | null = null;
     try {
       const grid = handle.sliceGrid(axesOf(spec));
       longCsv = grid.supports.longCsv;
       placed = offersOverlays(grid.placement);
+      label = grid.label;
     } catch {
       // The export below reports what is wrong with the slice.
     }
-    const format = await this.pickCsvFormat(longCsv, placed, fieldA);
+    const format = await this.pickCsvFormat(longCsv, placed, label, fieldA);
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
@@ -1262,7 +1280,7 @@ export class FieldglassEditorProvider
     // file's parent; a Zarr panel passes the store, because a store *is* a
     // directory and that is where a user expects an export to land.
     exportDir: vscode.Uri,
-    msg: { dataUrl?: unknown; defaultName?: unknown },
+    msg: { dataUrl?: unknown; defaultName?: unknown; view?: unknown },
     // Whether the image still comes from the file the panel shows (#1315).
     // Omitted for a source that cannot be reverted.
     current: () => boolean = () => true,
@@ -1297,6 +1315,23 @@ export class FieldglassEditorProvider
       refuseChangedExport();
       return { status: "failed", reason: "the file changed while the export was waiting. Export again." };
     }
+    // The view drawn goes into the PNG (#1528), so the picture can be opened
+    // again as it was. Its source is named relative to the PNG, or by its
+    // file name alone, never by a path that would carry the user's folders
+    // with a picture they share. One the addon refuses still leaves a
+    // picture to save, and the user is told it carries no view rather than
+    // left to find out.
+    if (typeof msg.view === "object" && msg.view !== null) {
+      const view = msg.view as ViewSpec;
+      const source = view.source ? { ...view.source, uri: pngSource(view.source.uri, dest) } : view.source;
+      const native = loadNative();
+      try {
+        if (!native) throw new Error(`the native module ${nativeBinaryName()} could not be loaded`);
+        buffer = Buffer.from(native.pngWithView(buffer, { ...view, source }));
+      } catch (err) {
+        void vscode.window.showWarningMessage(`Fieldglass: the PNG is exported without its view: ${errorText(err)}`);
+      }
+    }
     try {
       await vscode.workspace.fs.writeFile(dest, buffer);
     } catch (err) {
@@ -1306,6 +1341,129 @@ export class FieldglassEditorProvider
     }
     void vscode.window.showInformationMessage(`Fieldglass: exported PNG to ${dest.fsPath}`);
     return { status: "saved", path: dest.fsPath };
+  }
+
+  /** Copy View as JSON and Save View… (#1528): the view the page sent, a
+   *  ViewSpec, written through the addon's `writeView`, which refuses one a
+   *  reader would, so what lands on the clipboard or on disk always opens.
+   *
+   *  A saved view names its source relative to the view file when the
+   *  source sits in the view's folder or below it, so a folder holding both
+   *  can be moved or shared whole. Anything else keeps its full URI.
+   *
+   *  `defaultName` is the PNG name the page offers, with its extension
+   *  swapped. */
+  public async handleViewRequest(
+    kind: "copyView" | "saveView",
+    dir: vscode.Uri,
+    msg: { view?: unknown; defaultName?: unknown },
+  ): Promise<ViewOutcome> {
+    const fail = (reason: string): ViewOutcome => {
+      void vscode.window.showErrorMessage(`Fieldglass: ${reason}`);
+      return { status: "failed", reason };
+    };
+    const native = loadNative();
+    if (!native) return fail(`the native module ${nativeBinaryName()} could not be loaded.`);
+    if (typeof msg.view !== "object" || msg.view === null) return fail("the panel sent no view to write.");
+    const view = msg.view as ViewSpec;
+    const write = (v: ViewSpec): string | ViewOutcome => {
+      try {
+        return native.writeView(v);
+      } catch (err) {
+        return fail(`the view could not be written: ${errorText(err)}`);
+      }
+    };
+    if (kind === "copyView") {
+      const text = write(view);
+      if (typeof text !== "string") return text;
+      await vscode.env.clipboard.writeText(text);
+      void vscode.window.showInformationMessage("Fieldglass: copied the view as JSON.");
+      return { status: "copied" };
+    }
+    const png = typeof msg.defaultName === "string" ? msg.defaultName : "view";
+    const name = sanitizeExportName(png.replace(/\.png$/i, ""), "fgview.json");
+    const dest = await saveDestination(
+      await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(dir, name),
+        filters: { "Fieldglass view": ["json"] },
+        saveLabel: "Save View",
+      }),
+      "fgview.json",
+    );
+    if (!dest) return { status: "canceled" };
+    const source = view.source ? { ...view.source, uri: relativeSource(view.source.uri, dest) } : view.source;
+    const text = write({ ...view, source });
+    if (typeof text !== "string") return text;
+    try {
+      await vscode.workspace.fs.writeFile(dest, Buffer.from(text, "utf8"));
+    } catch (err) {
+      return fail(`could not write the view: ${errorText(err)}`);
+    }
+    void vscode.window.showInformationMessage(`Fieldglass: saved the view to ${dest.fsPath}`);
+    return { status: "saved", path: dest.fsPath };
+  }
+
+  /** Open View… (#1528): open a `.fgview.json` file, or the view a PNG
+   *  exported by Fieldglass carries, in a render panel of its own, drawn as
+   *  it was saved. `file` is the Explorer's clicked file; without one, a
+   *  picker asks.
+   *
+   *  The view is untrusted data. Its source is read through the same
+   *  allowlist as a panel restored after a reload, a relative source is
+   *  resolved against the view file's folder, and a refusal is said in a
+   *  message, never acted on. Returns the panel opened, for a test, or
+   *  nothing when none was. */
+  public async openViewFile(file?: unknown): Promise<vscode.WebviewPanel | undefined> {
+    let uri = file instanceof vscode.Uri ? file : undefined;
+    if (!uri) {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        filters: { "Fieldglass view": ["json", "png"] },
+        openLabel: "Open View",
+      });
+      uri = picked?.[0];
+    }
+    if (!uri) return undefined;
+    const refuse = (reason: string): undefined => {
+      void vscode.window.showErrorMessage(`Fieldglass: ${reason}`);
+      return undefined;
+    };
+    const native = loadNative();
+    if (!native) return refuse(`the native module ${nativeBinaryName()} could not be loaded.`);
+    const name = path.posix.basename(uri.path);
+    let spec: ViewSpec | null;
+    try {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      spec = /\.png$/i.test(uri.path) ? native.viewInPng(bytes) : native.readView(Buffer.from(bytes).toString("utf8"));
+    } catch (err) {
+      return refuse(`${name} could not be opened as a view: ${errorText(err)}`);
+    }
+    if (!spec) return refuse(`${name} carries no Fieldglass view.`);
+    if (!spec.source) return refuse(`the view in ${name} does not say which file it draws.`);
+    const resolved = resolveViewSource(spec.source.uri, uri);
+    if (typeof resolved !== "string") return refuse(`the view in ${name} ${resolved.reason}`);
+    const shown: ViewSpec = { ...spec, source: { ...spec.source, uri: resolved } };
+    const panel = vscode.window.createWebviewPanel(
+      FieldglassEditorProvider.renderViewType,
+      name,
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] },
+    );
+    // The provider finds the file and the field from the record; the page
+    // takes the ViewSpec itself, which it reads against its own variables.
+    await this.restoreRenderPanel(panel, recordOfView(shown), shown);
+    // A view that names its file by name alone (a PNG does when no relative
+    // path reaches the file) is opened on the file of that name beside it,
+    // which may be another file than the one it was drawn from. A GRIB
+    // message is still matched by its identity, but a variable is matched by
+    // its name, so the user is told which file was opened.
+    // Not over a refusal, whose page says what went wrong and runs no script.
+    if (isBareName(spec.source.uri) && panel.webview.options.enableScripts !== false) {
+      void vscode.window.showWarningMessage(
+        `Fieldglass: the view in ${name} names its file by name only (${decodedName(spec.source.uri)}), so it opened ${vscode.Uri.parse(resolved).fsPath}. If that is not the file the view was drawn from, the picture is not the one saved.`,
+      );
+    }
+    return panel;
   }
 
   /**
@@ -1348,7 +1506,7 @@ export class FieldglassEditorProvider
    *  a panel does whose file changed under it. A view that cannot be opened
    *  at all (no file, a file that no longer reads, a view saved by a newer
    *  Fieldglass) leaves a page that says why, never an empty one. */
-  public async restoreRenderPanel(panel: vscode.WebviewPanel, state: unknown): Promise<void> {
+  public async restoreRenderPanel(panel: vscode.WebviewPanel, state: unknown, seed?: object): Promise<void> {
     const refuse = (reason: string): void => {
       panel.webview.options = { enableScripts: false, localResourceRoots: [] };
       panel.webview.html = unrestorableHtml(reason);
@@ -1372,16 +1530,45 @@ export class FieldglassEditorProvider
     }
     const native = loadNative();
     if (!native) return refuse(`The Fieldglass native module ${nativeBinaryName()} could not be loaded.`);
-    const uri = vscode.Uri.parse(record.source.uri);
+    let uri: vscode.Uri;
+    try {
+      uri = vscode.Uri.parse(record.source.uri);
+    } catch (err) {
+      return refuse(`This panel's view names its file as ${JSON.stringify(record.source.uri)}, which is not a URI: ${errorText(err)}`);
+    }
     const name = sourceName(uri);
-    // Only a file on this machine or on the remote the window is connected
-    // to: a saved view is data, and one naming a web address or another
-    // extension's scheme is not opened on its say-so. A store is opened by
-    // its path, which only a file URI has.
+    // Only a file on the machine the extension runs on: a saved view is
+    // data, and one naming a web address, another extension's scheme or
+    // another host's share is not opened on its say-so (#1528). A store is
+    // opened by its path, which only a file URI has.
     const schemes = record.source.kind === "store" ? STORE_SCHEMES : FILE_SCHEMES;
     if (!schemes.includes(uri.scheme)) {
       return refuse(
         `This panel's view names ${record.source.kind === "store" ? "a Zarr store" : "a file"} at ${JSON.stringify(record.source.uri)}, and Fieldglass opens a view again only from ${schemes.map((x) => `${x}:`).join(" or ")}.`,
+      );
+    }
+    if (!isLocalFile(uri)) {
+      return refuse(
+        `This panel's view names ${record.source.kind === "store" ? "a Zarr store" : "a file"} on the host ${JSON.stringify(uri.authority)}, and Fieldglass opens a view again only from a file on this machine.`,
+      );
+    }
+    uri = localFile(uri);
+    // A view may name any regular file on this machine (ADR-0023 decision
+    // 10), and nothing else: a device such as /dev/zero would be read
+    // without end, and a FIFO would hang the read. A store is a folder.
+    let type: vscode.FileType | undefined;
+    try {
+      type = (await vscode.workspace.fs.stat(uri)).type;
+    } catch {
+      // Gone or unreadable: the read below says so in its own words.
+      type = undefined;
+    }
+    const wanted = record.source.kind === "store" ? vscode.FileType.Directory : vscode.FileType.File;
+    if (type !== undefined && (type & wanted) === 0) {
+      return refuse(
+        record.source.kind === "store"
+          ? `This panel's view names ${name} as a Zarr store, and it is not a folder.`
+          : `This panel's view names ${name}, which is not a regular file, and Fieldglass opens a view only from one.`,
       );
     }
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.file(PAGE_SCRIPT_ROOT)] };
@@ -1409,7 +1596,7 @@ export class FieldglassEditorProvider
         ? (readables.length === 1 ? readables[0].index : null)
         : at.index ?? readables[0]?.index ?? null;
       if (index !== null || viewer) {
-        this.openZarrRenderPanel(uri, index, { viewer, panel, lost: viewer ? undefined : at.lost, why: at.why });
+        this.openZarrRenderPanel(uri, index, { viewer, panel, lost: viewer ? undefined : at.lost, why: at.why, seed });
       }
       if (!this._panelsByStore.get(key)?.has(panel)) {
         if (!this._panelsByStore.has(key)) this._zarrHandlesByStore.delete(key);
@@ -1457,7 +1644,7 @@ export class FieldglassEditorProvider
         return refuse(`The file ${name} no longer has a message to draw.`);
       }
       panel.title = gribTabTitle(shown, name);
-      this.serveGribPanel(document, panel, handle, { shown, gone: again === undefined });
+      this.serveGribPanel(document, panel, handle, { shown, gone: again === undefined, seed });
       return;
     }
     const sliced = sliceFile(format);
@@ -1478,7 +1665,7 @@ export class FieldglassEditorProvider
         },
         handle,
         at.index ?? variables.find(readable)?.index ?? null,
-        { panel, lost: at.lost, why: at.why },
+        { panel, lost: at.lost, why: at.why, seed },
       );
       if (!done) {
         if (!this._netcdfHandlesByDoc.has(key)) handle.close();
@@ -1574,6 +1761,8 @@ export class FieldglassEditorProvider
     // The tab names the message and the file (#1038). The panel keeps the
     // name of the file it was opened on: it draws from that document.
     const source = sourceName(document.uri);
+    // The header's format badge (#1057): the file's GRIB edition.
+    const badge = handle.format() === "grib1" ? "GRIB1" : "GRIB2";
     const titleOf = (m: MessageListing): string => gribTabTitle(m, source);
     // The editor's tab is the file's, and names it whatever is drawn.
     const setTitle = (title: string): void => {
@@ -1584,7 +1773,14 @@ export class FieldglassEditorProvider
     // at least two. Each carries its identity, so a page written again for a
     // changed file finds its Field B by it (#959).
     const fieldsOf = (messages: MessageListing[]): CompareFieldOption[] =>
-      messages.map((m) => ({ index: m.index, label: gribFieldLabel(m), key: messageKey(m) }));
+      messages.map((m) => ({
+        index: m.index,
+        label: gribFieldLabel(m),
+        key: messageKey(m),
+        // The frame the message states, which the Vectors row's note follows
+        // for the pair's u (#1048).
+        ...(m.uvRelativeToGrid === true ? { uvRelativeToGrid: true } : {}),
+      }));
     let compareFields: CompareFieldOption[] | undefined = fieldsOf(listed);
     // Set while the panel's message is not exactly once in its changed file:
     // the new file's messages, to pick one from (#959). Declared before the
@@ -1603,9 +1799,13 @@ export class FieldglassEditorProvider
     const gate = new PanelHandleGate<Handle>(handle, this.leases);
 
     const write = () => {
-      // The V component starts on the message that pairs with this one
-      // (#1843), read from the handle the page's numbers refer to.
-      const partner = picking || !gate.handle ? undefined : vectorPartner(gate.handle, shown, listed);
+      // The U and V components start on a u/v pair on this message's grid,
+      // this message as the u where it is one (#1843, #1048), read from the
+      // handle the page's numbers refer to. With none, U starts on this
+      // message.
+      const search = picking || !gate.handle ? undefined : defaultMessagePair(gate.handle, shown, listed);
+      const pair = search?.pair;
+      const startU = pair?.u ?? shown.index;
       panel.webview.html = renderImagePanelHtml(
         panel.webview,
         shown,
@@ -1618,7 +1818,12 @@ export class FieldglassEditorProvider
           // A message on another grid, or the panel's own, cannot be V
           // (#1856). One the listing does not hold is left a candidate.
           const notV = f.index === shown.index || (!!there && !sameGrid(there, shown));
-          return { ...f, ...(f.index === partner ? { pairsAsV: true } : {}), ...(notV ? { notV: true } : {}) };
+          return {
+            ...f,
+            ...(f.index === startU ? { pairsAsU: true } : {}),
+            ...(f.index === pair?.v ? { pairsAsV: true } : {}),
+            ...(notV ? { notV: true } : {}),
+          };
         }),
         // Written while no message is chosen (an imported colormap rebuilds
         // every panel): the page opens on the picker, never on the old heading.
@@ -1638,6 +1843,8 @@ export class FieldglassEditorProvider
             : undefined,
           seed: opts.seed,
           source: { kind: "file", uri: document.uri.toString() },
+          badge,
+          ...(search?.capped ? { vectorPairCapped: true } : {}),
         },
       );
     };
@@ -1770,6 +1977,25 @@ export class FieldglassEditorProvider
       return null;
     };
 
+    // Where the last move to a message picked from the editor's list (or
+    // restored from its saved view) found the panel, while the render it
+    // asked for is on its way (#2143). The page keeps the picture before on a
+    // cancel (#1060), and a later control change names no message, so the
+    // panel goes back to it too, or that change would draw the message
+    // canceled. Kept through a newer render that replaces the move's own,
+    // which draws the message moved to. Let go once a render is answered,
+    // drawn or not (a failure names the message asked for, #1388), and when
+    // the page is written again or the file changes, which place the panel
+    // themselves. Only the editor moves, and its tab names the file, so
+    // there is no title to put back.
+    let movedFrom: {
+      shown: MessageListing;
+      picking: CompareFieldOption[] | null;
+      choosing: boolean;
+    } | null = null;
+    const forgetMove = gate.onSuperseded(() => {
+      movedFrom = null;
+    });
     // The editor draws a message picked from its list in place (#1055): the
     // page asks for it with a render request naming it, and is not written
     // again, which on a file of thousands of messages took seconds. A pick
@@ -1789,22 +2015,41 @@ export class FieldglassEditorProvider
       if (!messageIsRenderable(m)) {
         return { type: "gridError", ...ask, messageIndex: index, error: unrenderableReason(m) };
       }
+      // A move made while another is still on its way goes back to where
+      // the first started: the page still shows that one.
+      movedFrom ??= { shown, picking, choosing };
       shown = m;
       picking = null;
       choosing = false;
       setTitle(titleOf(shown));
       return null;
     };
+    // A cancel of the render a move asked for, or a later move refused once
+    // it had replaced that render, puts the panel back where the move found
+    // it (#2143): the page still shows that message. Nothing to do once the
+    // render was answered.
+    const undoMove = (): void => {
+      if (!movedFrom) return;
+      ({ shown, picking, choosing } = movedFrom);
+      movedFrom = null;
+    };
     // What the page was written with for its message, for the one it moved to.
     const pickedOf = (m: MessageListing, reader: Handle): PickedMessage => {
       const label = m.grid ? m.grid.label : null;
       const supports = m.supports ?? NO_SUPPORT;
+      // The pair the arrows start on for this message (#1843, #1048).
+      const search = defaultMessagePair(reader, m, listed);
+      const pair = search.pair;
+      // The frame the row's note speaks of is that pair's u's (#1048).
+      const startU = listed.find((f) => f.index === (pair?.u ?? m.index)) ?? m;
       return {
         index: m.index,
         key: messageKey(m),
         subBase: composeSubBase(m, source),
+        crumbBase: gribCrumbBase(m, source),
         gridTurned: m.gridTurned ?? null,
-        uvRelativeToGrid: m.uvRelativeToGrid === true,
+        uvRelativeToGrid: startU.uvRelativeToGrid === true,
+        pairSearchCapped: search.capped,
         grid: {
           label,
           reprojectable: m.reprojectable,
@@ -1815,7 +2060,9 @@ export class FieldglassEditorProvider
             { arrows: listed.length >= 2, csv: true },
           ),
         },
-        vPartner: vectorPartner(reader, m, listed) ?? null,
+        vPartner: pair?.v ?? null,
+        uPartner: pair?.u ?? null,
+        onGrid: listed.filter((f) => sameGrid(f, m)).map((f) => f.index),
         vOffered: listed.some((f) => f.index !== m.index && sameGrid(f, m)),
       };
     };
@@ -1839,6 +2086,7 @@ export class FieldglassEditorProvider
       if (!reader) {
         // The page heads itself "Nothing drawn" on this answer (#1350), and
         // the tab says the same rather than name the message (#1388).
+        movedFrom = null;
         setTitle(composeTabTitle(NOTHING_DRAWN_TAB, source));
         return {
           type: "gridError",
@@ -1852,7 +2100,7 @@ export class FieldglassEditorProvider
       // map (#2083), and the answer says so, so the picker follows. A
       // difference or a direction the user chose no colors for is drawn in
       // its own (#1972), and the answer's options name them.
-      let drawnWith = onAMapWhereNeeded(options, drawn.supports);
+      let drawnWith = onAMapWhereNeeded(options, drawn.supports, drawn.reprojectable);
       try {
         const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
         const paletteNote = paletteNoteFor(drawnWith, palette);
@@ -1867,6 +2115,7 @@ export class FieldglassEditorProvider
         const title = titleOf(drawn);
         setTitle(title);
         drawnMessage = drawn;
+        movedFrom = null;
         return {
           ...buildGridReadyMessage(rendered, drawn, drawnWith, { kind: "message", name: source }),
           paletteNote,
@@ -1878,10 +2127,15 @@ export class FieldglassEditorProvider
         };
       } catch (err) {
         unlessSuperseded(err);
-        if (isCanceled(err)) return canceledRender(drawn.index, ask);
+        if (isCanceled(err)) {
+          // The page keeps the picture before, and the panel its message.
+          undoMove();
+          return canceledRender(drawn.index, ask);
+        }
         // The message is named even when it fails to draw (#1388): a first
         // paint after the file is read again can fail, and the tab and the
         // heading said "nothing drawn" while the file could not be read.
+        movedFrom = null;
         const title = titleOf(drawn);
         setTitle(title);
         return {
@@ -1902,57 +2156,36 @@ export class FieldglassEditorProvider
     // an arrow, and a v whose cells do not line up with u's is refused as a
     // combine would be (#793) — so the panel can say why rather than drawing
     // nothing.
+    //
+    // The pair is the page's (#1048): any two messages, drawn over the map of
+    // whichever message it colors. Rust refuses a u on another grid than the
+    // map's in the same words (`over`). Field A is the map's grid on a
+    // difference map; B is on it too, or the map would have been refused.
     const projectVectors = async (reader: Handle, req: VectorRequest, signal: AbortSignal): Promise<VectorResultReply> => {
       // The message on screen: a pick still on its way is not drawn (#1065).
       const messageIndex = onScreen().index;
       if (!isNonNegativeInt(req.messageIndexV)) {
         return { type: "vectorResult", seq: req.seq, messageIndex, error: "no V component is chosen" };
       }
-      const options = resolveRerenderOptions(req.options ?? {});
-      const spacing = isNonNegativeInt(req.spacing) && req.spacing > 0 ? req.spacing : undefined;
-      try {
-        const v = req.messageIndexV;
-        const arrows = await this.offThread.run(
-          reader,
-          "projectVectors",
-          [{
-            u: messageIndex,
-            v,
-            spacing,
-            componentFrame: req.gridRelative === true ? "grid_relative" : "earth_relative",
-          }, options],
-          signal,
-        );
-        // Whether the two are a u/v pair is Rust's answer (#1049); the names
-        // are what the note says it about.
-        const named = (i: number) => {
-          const m = reader.messageListing(i);
-          return m.abbreviation ?? m.parameter ?? `#${i}`;
-        };
-        // Whether the two are at one level and one time (#1140). The arrows are
-        // drawn either way, so a failure to ask leaves the note off.
-        let mismatch: VectorMismatch | null = null;
-        try {
-          mismatch = reader.vectorMismatch(messageIndex, v);
-        } catch {
-          mismatch = null;
-        }
-        return {
-          type: "vectorResult",
-          seq: req.seq,
-          messageIndex,
-          xy: arrows.xy,
-          segLengths: arrows.segLengths,
-          referenceSpeed: arrows.referenceSpeed,
-          referenceLength: arrows.referenceLength,
-          pairing: arrows.pairing,
-          pairNames: [named(messageIndex), named(v)],
-          mismatch,
-        };
-      } catch (err) {
-        unlessSuperseded(err);
-        return { type: "vectorResult", seq: req.seq, messageIndex, error: errorText(err), ...canceledMark(err) };
+      // A page from before #1048 names no u: the map's own, as it was then.
+      const u = req.messageIndexU === undefined ? messageIndex : req.messageIndexU;
+      if (!isNonNegativeInt(u)) {
+        return { type: "vectorResult", seq: req.seq, messageIndex, error: "no U component is chosen" };
       }
+      const v = req.messageIndexV;
+      // Whether the two are a u/v pair is Rust's answer (#1049); the names
+      // are what the note says it about.
+      const listing = (i: number) => reader.messageListing(i);
+      return projectPair(this.offThread, reader, req, signal, {
+        messageIndex,
+        pair: [u, v],
+        fields: { u, v, over: messageIndex },
+        names: () => [u, v].map((i) => {
+          const m = listing(i);
+          return m.abbreviation ?? m.parameter ?? `#${i}`;
+        }) as [string, string],
+        units: () => [listing(u).units, listing(v).units],
+      });
     };
 
     // Respond for the panel's lifetime: webview is created with
@@ -1969,7 +2202,12 @@ export class FieldglassEditorProvider
       render: async (req, signal) => {
         const moving = viewer && req.type === "rerenderRequest" && req.message !== undefined;
         const refused = moving ? moveTo(req.message, seqOf(req)) : null;
-        if (refused) return refused;
+        if (refused) {
+          // This request replaced the render of a move still on its way,
+          // which is never drawn now: the page shows the message before it.
+          undoMove();
+          return refused;
+        }
         // The editor opened on its list, as after a window reload, and its
         // page's saved view names the message it drew (#1065): that one is
         // drawn again if the file holds it, found by its identity. If not,
@@ -2015,6 +2253,7 @@ export class FieldglassEditorProvider
     });
     panel.onDidDispose(() => {
       sub.dispose();
+      forgetMove.dispose();
       gate.dispose();
     });
     const field: ViewerField = {
@@ -2552,7 +2791,10 @@ export class FieldglassEditorProvider
     if (opts.lost !== undefined) setTitle(composeTabTitle("pick a variable", subject.source));
     // The handle the page's list and numbers were read from.
     let listedFrom = handle;
-    let slice: SlicePanelData = { variables, initial };
+    let slice: SlicePanelData = { variables, initial, ...slicePairOf(handle, variables, initial) };
+    // Whether the page has a Vectors row (#1048): two variables or more to
+    // pick a pair from. The "Not available" line names the arrows only then.
+    const arrowsOffered = (): boolean => sliceVectorFields(slice).length >= 2;
     // The handle the page's variable list was read from. A changed file's
     // variables can be others, or the same ones numbered differently, so the
     // panel is written again from the new file, and the page restores its
@@ -2607,6 +2849,7 @@ export class FieldglassEditorProvider
             : undefined,
           seed: opts.seed,
           source: subject.origin,
+          badge: subject.container,
         },
       );
     };
@@ -2635,7 +2878,7 @@ export class FieldglassEditorProvider
         variables = next;
         initialVar = firstReadable;
         initial = defaultSliceSpec(firstReadable);
-        slice = { variables, initial };
+        slice = { variables, initial, ...slicePairOf(current, variables, initial) };
         const grid = gridOf(current, initial);
         shown = { meta: sliceField(firstReadable, grid), grid };
         gate.rewrite(current);
@@ -2670,8 +2913,12 @@ export class FieldglassEditorProvider
       variables = next;
       initialVar = opened;
       initial = defaultSliceSpec(opened);
-      slice = { variables, initial };
-      refusal = same ? null : `${name} is no longer in the ${subject.noun}, so nothing was drawn. Pick a variable to draw.`;
+      slice = { variables, initial, ...slicePairOf(current, variables, initial) };
+      refusal = same
+        ? null
+        : name === ""
+          ? `The view names no variable of this ${subject.noun}, so nothing was drawn. Pick a variable to draw.`
+          : `${name} is no longer in the ${subject.noun}, so nothing was drawn. Pick a variable to draw.`;
       lost = same ? null : name;
       const grid = gridOf(current, initial);
       shown = { meta: sliceField(opened, grid), grid };
@@ -2723,7 +2970,8 @@ export class FieldglassEditorProvider
         grid?.reprojectable || requested.projection === "source"
           ? requested
           : { ...requested, projection: "source" },
-        grid?.reprojectable ? grid.supports : null,
+        grid?.supports,
+        grid?.reprojectable === true,
       );
       try {
         // A difference or a direction the user chose no colors for is drawn
@@ -2759,7 +3007,7 @@ export class FieldglassEditorProvider
             held ?? [],
           ),
           paletteNote,
-          sliceGrid: sliceAnswer(grid),
+          sliceGrid: sliceAnswer(grid, arrowsOffered()),
           // The slice drawn, which the subtitle names (#1041), and Field B's
           // indices when it is a difference of two slices of this variable.
           slice: spec,
@@ -2798,7 +3046,7 @@ export class FieldglassEditorProvider
           ...(nothingToDraw ? { nothingToDraw: true } : {}),
           ...ask,
           titleLine: composeTitleLine(sliceTitle(renderedVar(spec), spec.variableIndex), "variable"),
-          sliceGrid: sliceAnswer(grid),
+          sliceGrid: sliceAnswer(grid, arrowsOffered()),
           ...rangeRefusalOf(err),
         };
       }
@@ -2839,7 +3087,9 @@ export class FieldglassEditorProvider
         return { ...none, result: lineNotDated(result) };
       } catch (err) {
         unlessSuperseded(err);
-        return none;
+        // A cancel is not a cell with no line: the page says nothing of it
+        // (#1060, #2131).
+        return { ...none, ...canceledMark(err) };
       }
     };
 
@@ -2864,6 +3114,31 @@ export class FieldglassEditorProvider
       } catch {
         return none;
       }
+    };
+
+    // Arrows from two variables, each held at the slice the map draws (#1048):
+    // on its two axes and, on every other, where the map is held, by name.
+    // A variable that cannot be held there is refused, saying why; one that
+    // can but is on another grid is refused by Rust as a combine is (`over`
+    // is the map's slice, Field A's on a difference map).
+    const sliceVectors = async (reader: Handle, req: VectorRequest, signal: AbortSignal): Promise<VectorResultReply> => {
+      const spec = specOf(req);
+      const messageIndex = spec.variableIndex;
+      const refuse = (error: string): VectorResultReply => ({ type: "vectorResult", seq: req.seq, messageIndex, error });
+      if (!isNonNegativeInt(req.messageIndexU)) return refuse("no U component is chosen");
+      if (!isNonNegativeInt(req.messageIndexV)) return refuse("no V component is chosen");
+      const pair: [number, number] = [req.messageIndexU, req.messageIndexV];
+      const [u, v] = pair.map((i) => heldWith(variables, spec, i));
+      if (typeof u === "string") return refuse(u);
+      if (typeof v === "string") return refuse(v);
+      const named = (i: number) => variables.find((x) => x.index === i);
+      return projectPair(this.offThread, reader, req, signal, {
+        messageIndex,
+        pair,
+        fields: { u, v, over: sliceOf(spec) },
+        names: () => pair.map((i) => named(i)?.name ?? `#${i}`) as [string, string],
+        units: () => [named(pair[0])?.units ?? null, named(pair[1])?.units ?? null],
+      });
     };
 
     const sub = this.servePanel(panel, gate, {
@@ -2894,7 +3169,7 @@ export class FieldglassEditorProvider
             messageIndex: spec.variableIndex,
             error: reader ? refusal : FILE_UNREADABLE,
             ...seqOf(req),
-            sliceGrid: sliceAnswer(reader ? gridOf(reader, spec) : null),
+            sliceGrid: sliceAnswer(reader ? gridOf(reader, spec) : null, arrowsOffered()),
             pickVariable: true,
             ...(reader ? {} : { handleGone: true }),
             ...(reader && choosing ? { choose: true as const } : {}),
@@ -2926,6 +3201,7 @@ export class FieldglassEditorProvider
           palette: slicePaletteSubject(renderedVar(spec), compare),
         };
       },
+      vectors: sliceVectors,
       line,
       axis,
       exportCsv: (req) => {
@@ -3044,6 +3320,14 @@ export class FieldglassEditorProvider
         case "exportCsv":
         case "exportSliceCsv":
           subject.exportCsv(m);
+          return;
+        case "copyView":
+        case "saveView":
+          // Copy View as JSON and Save View… (#1528). A view is saved
+          // beside the PNG an export would write.
+          void this.handleViewRequest(m.type, subject.exportPng.dir, m).then((outcome) =>
+            post({ type: "viewDone", outcome }),
+          );
           return;
         case "exportPng":
           // The Export PNG button lives in the panel HTML both render panels
@@ -3347,6 +3631,63 @@ async function answerField(
   }
 }
 
+/** The arrows of `at.pair`, drawn over the map of `at.messageIndex`, as a
+ *  `vectorResult` (#241, #1048): either kind of panel's answer to a
+ *  `vectorRequest` once it has named its fields. `fields` addresses them as
+ *  the handle does, messages or slices; `pair` is u and v by the index the
+ *  page knows them by, which `vectorMismatch` reads too. `names` and `units`
+ *  (u's and v's) are asked only once the arrows are drawn: a field Rust
+ *  refuses has no name to read. The frame the components are in is the
+ *  pair's own, which the file states (#805), and the reply says which. */
+async function projectPair(
+  run: OffThread<Handle>,
+  reader: Handle,
+  req: VectorRequest,
+  signal: AbortSignal,
+  at: {
+    messageIndex: number;
+    pair: [number, number];
+    fields: { u: GridField; v: GridField; over: GridField };
+    names: () => [string, string];
+    units: () => [string | null, string | null];
+  },
+): Promise<VectorResultReply> {
+  const { messageIndex } = at;
+  const options = resolveRerenderOptions(req.options ?? {});
+  const spacing = isNonNegativeInt(req.spacing) && req.spacing > 0 ? req.spacing : undefined;
+  try {
+    const arrows = await run.run(reader, "projectVectors", [{ ...at.fields, spacing }, options], signal);
+    const [units, unitsV] = at.units();
+    // Whether the two are at one level and one time (#1140). The arrows are
+    // drawn either way, so a failure to ask leaves the note off.
+    let mismatch: VectorMismatch | null = null;
+    try {
+      mismatch = reader.vectorMismatch(...at.pair);
+    } catch {
+      mismatch = null;
+    }
+    return {
+      type: "vectorResult",
+      seq: req.seq,
+      messageIndex,
+      xy: arrows.xy,
+      segLengths: arrows.segLengths,
+      referenceSpeed: arrows.referenceSpeed,
+      referenceLength: arrows.referenceLength,
+      pairing: arrows.pairing,
+      pair: at.pair,
+      pairNames: at.names(),
+      units,
+      unitsV,
+      componentFrame: arrows.componentFrame,
+      mismatch,
+    };
+  } catch (err) {
+    unlessSuperseded(err);
+    return { type: "vectorResult", seq: req.seq, messageIndex, error: errorText(err), ...canceledMark(err) };
+  }
+}
+
 /** Rethrow `err` when a newer request superseded the one it ends: its answer
  *  is dropped, not turned into an error the page would show (#1060). */
 function unlessSuperseded(err: unknown): void {
@@ -3487,13 +3828,21 @@ interface LastDrawn {
 
 /** The variable a saved view's selection names (#1065), among `variables`:
  *  its index when the file holds a readable variable of that name, else
- *  the name it no longer holds (`lost`). Both empty when the view names no
- *  variable. */
+ *  the name it no longer holds (`lost`). A view that names no variable (no
+ *  selection, or a GRIB message's) is lost too, with `lost` empty and `why`
+ *  saying so: the panel asks for a pick rather than drawing a variable the
+ *  view did not name, as a GRIB panel asks for a message (#1528). */
 export function restoredVariableIndex(
   variables: readonly VariableInfo[],
   selection: ViewSelection | undefined,
 ): { index: number | null; lost?: string; why?: string } {
-  if (!selection || selection.kind !== "variable") return { index: null };
+  if (!selection || selection.kind !== "variable") {
+    return {
+      index: null,
+      lost: "",
+      why: selection ? "This view names a GRIB message, not a variable" : "This view names no variable",
+    };
+  }
   const v = variables.find((x) => x.name === selection.variable && readable(x));
   if (!v) return { index: null, lost: selection.variable };
   // A step the file no longer has is not drawn as another one: the view
@@ -3522,11 +3871,137 @@ export function sliceMisfit(v: VariableInfo, selection: Extract<ViewSelection, {
 }
 
 /** The URI schemes a saved view's file may be opened again from after a
- *  window reload (#1065): a file on this machine, or on the remote a window
- *  is connected to. */
-const FILE_SCHEMES: readonly string[] = ["file", "vscode-remote"];
-/** A store's: a file URI only, as a store is opened by its path. */
-const STORE_SCHEMES: readonly string[] = ["file"];
+ *  window reload (#1065) or from a view file (#1528): a file on the machine
+ *  the extension runs on. In a remote window that is the remote, whose
+ *  files the extension also sees as `file:`, so `vscode-remote:` is not
+ *  needed and is no longer taken (#1528). */
+const FILE_SCHEMES: readonly string[] = ["file"];
+
+/** Whether a `file:` URI names a file on this machine: no host, or
+ *  `localhost`. A view is data, and `file://server/share/t.grib2` would
+ *  have Windows reach a network share on its say-so (#1528). */
+export function isLocalFile(uri: vscode.Uri): boolean {
+  return uri.scheme === "file" && (uri.authority === "" || uri.authority.toLowerCase() === "localhost");
+}
+
+/** `uri` with a `localhost` host dropped: the same file, whose `fsPath` is
+ *  then a local path rather than a UNC one. */
+export function localFile(uri: vscode.Uri): vscode.Uri {
+  return uri.authority === "" ? uri : uri.with({ authority: "" });
+}
+
+/** How Copy View, Save View and PNG export ended (#1528). */
+export type ViewOutcome = PngExportOutcome | { status: "copied" };
+
+/** `source` as a saved view at `viewFile` names it: relative to the view's
+ *  folder when the source is a local file in that folder (`./name`) or
+ *  below it, else unchanged. */
+export function relativeSource(source: string, viewFile: vscode.Uri): string {
+  let uri: vscode.Uri;
+  try {
+    uri = vscode.Uri.parse(source, true);
+  } catch {
+    return source;
+  }
+  if (!isLocalFile(uri) || !isLocalFile(viewFile)) return source;
+  const rel = path.posix.relative(path.posix.dirname(viewFile.path), uri.path);
+  if (rel === "" || rel.startsWith("..") || path.posix.isAbsolute(rel)) return source;
+  return besideOrBelow(rel.split("/"));
+}
+
+/** Path parts as a relative source: percent-encoded, and a file beside the
+ *  view written `./name`, so a bare name means only a name with nothing to
+ *  say where the file was ({@link isBareName}). */
+function besideOrBelow(parts: readonly string[]): string {
+  const rel = parts.map(encodeURIComponent).join("/");
+  return parts.length === 1 ? `./${rel}` : rel;
+}
+
+/** `source` as a PNG exported to `pngFile` names it (#1528): `./name` for a
+ *  file beside the PNG, a path relative to the PNG's folder, `..` steps
+ *  allowed, when the two share a folder below the root of their drive, else
+ *  the file's name alone, which Open View warns of. Never
+ *  an absolute path or URI, which would carry the user's folder names (and
+ *  so their user name) with a picture they share. A source that is not a
+ *  local file is named by the last part of its path. */
+export function pngSource(source: string, pngFile: vscode.Uri): string {
+  let uri: vscode.Uri | undefined;
+  try {
+    uri = vscode.Uri.parse(source, true);
+  } catch {
+    uri = undefined;
+  }
+  const base = (p: string) => encodeURIComponent(path.posix.basename(p));
+  if (!uri) return base(source);
+  if (!isLocalFile(uri) || !isLocalFile(pngFile)) return base(uri.path);
+  const from = path.posix.dirname(pngFile.path).split("/").filter((x) => x !== "");
+  const to = uri.path.split("/").filter((x) => x !== "");
+  // The folders both lie in, from the root down; the file's own name is
+  // never one.
+  let shared = 0;
+  const folders = to.slice(0, -1).values();
+  for (const part of from) {
+    const next = folders.next();
+    if (next.done || next.value !== part) break;
+    shared++;
+  }
+  // Beside the PNG, even at a root: `./name` says no more than where the
+  // PNG is.
+  if (shared === from.length && to.length - shared === 1) return besideOrBelow(to.slice(shared));
+  // Only a folder below a drive's root: `/c:` alone is a root on Windows.
+  const roots = /^[A-Za-z]:$/.test(to[0] ?? "") ? 1 : 0;
+  if (shared <= roots) return base(uri.path);
+  return besideOrBelow([...from.slice(shared).map(() => ".."), ...to.slice(shared)]);
+}
+
+/** Whether a view's `source.uri` names its file by name alone: no scheme
+ *  and no folder, which {@link resolveViewSource} reads as a file beside the
+ *  view (#1528). */
+export function isBareName(source: string): boolean {
+  return !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source) && !source.includes("/");
+}
+
+/** A bare name as the user would write it: percent-decoded when it decodes. */
+function decodedName(source: string): string {
+  try {
+    return decodeURIComponent(source);
+  } catch {
+    return source;
+  }
+}
+
+/** A view's `source.uri` as an absolute URI string: a URI with a scheme as
+ *  it stands, and a relative path (no scheme) resolved against the folder
+ *  of `viewFile`. The result is held to the allowlist a restored panel is:
+ *  a scheme this build opens, and for `file:` this machine. Otherwise the
+ *  reason, worded to follow "the view in <name>". */
+export function resolveViewSource(source: string, viewFile: vscode.Uri): string | { reason: string } {
+  const named = JSON.stringify(source);
+  let uri: vscode.Uri;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source)) {
+    try {
+      uri = vscode.Uri.parse(source, true);
+    } catch {
+      return { reason: `names its file as ${named}, which is not a URI.` };
+    }
+  } else {
+    let rel: string;
+    try {
+      rel = decodeURIComponent(source);
+    } catch {
+      return { reason: `names its file as ${named}, which is not a path.` };
+    }
+    if (rel.startsWith("/")) return { reason: `names its file as ${named}, an absolute path rather than a URI.` };
+    uri = vscode.Uri.joinPath(viewFile, "..", rel);
+  }
+  if (!FILE_SCHEMES.includes(uri.scheme)) {
+    return { reason: `names its file at ${named}, and Fieldglass opens a view only from file:.` };
+  }
+  if (!isLocalFile(uri)) {
+    return { reason: `names its file on the host ${JSON.stringify(uri.authority)}, and Fieldglass opens a view only from a file on this machine.` };
+  }
+  return localFile(uri).toString();
+}
 
 /** Whether `uri` is named as a TIFF, `.tif` or `.tiff` in any case: the
  *  names the TIFF view type is registered for, and the Explorer menu's
@@ -3649,6 +4124,12 @@ export interface GridReadyMessage {
   /** The whole range result (#1155): which ends were given and how many
    *  cells fell outside the range. */
   range: ColorRange;
+  /** {@link RenderedGrid.maskedPixels}: how many pixels of the map show no
+   *  data, which the color bar's no-data swatch keys on (#1064). */
+  maskedPixels: number;
+  /** {@link RenderedGrid.nonPositivePixels}: of those, how many are at or
+   *  below zero under log10, which the swatch's label names (#1064). */
+  nonPositivePixels: number;
   /** Equirectangular extent actually rendered, echoed so the panel can
    *  pre-fill the manual-bounds inputs. `null` for source projection. */
   usedLatMin: number | null;
@@ -3737,8 +4218,10 @@ export interface SliceAnswer {
 
 /** The answers for a slice from its `SliceGrid`, or for one the handle could
  *  not place (`null`): no family, the source view alone, no overlays, and no
- *  point operation. A slice panel has no Vectors row and does export a CSV. */
-export function sliceAnswer(grid: SliceGrid | null): SliceAnswer {
+ *  point operation. A slice panel exports a CSV, and has a Vectors row when
+ *  `arrows` says so: when its file holds two variables to pick a pair from
+ *  (#1048). */
+export function sliceAnswer(grid: SliceGrid | null, arrows = false): SliceAnswer {
   const label = grid?.label ?? null;
   const reprojectable = grid?.reprojectable ?? false;
   const supports = grid?.supports ?? NO_SUPPORT;
@@ -3749,7 +4232,7 @@ export function sliceAnswer(grid: SliceGrid | null): SliceAnswer {
     supports,
     unavailable: unavailableControls(
       { reprojectable, placement: grid?.placement, label, supports },
-      { arrows: false, csv: true },
+      { arrows, csv: true },
     ),
   };
 }
@@ -3928,10 +4411,16 @@ export interface OverlayLayerPayload {
 /** `options`, drawn on the first map in place of the source view when the
  *  field's cells as stored are no picture of it: a list of cells, such as an
  *  ICON field placed by its CLAT and CLON, whose source view Rust refuses
- *  (`supports.sourceView` is `false`, #2083). Such a field reprojects. Any
- *  other request is returned as it is. */
-export function onAMapWhereNeeded(options: RenderOptions, supports: GridSupport | null | undefined): RenderOptions {
-  return options.projection === "source" && supports?.sourceView === false
+ *  (`supports.sourceView` is `false`, #2083). Such a field reprojects: where
+ *  it does not, the source view is all there is. Any other request is
+ *  returned as it is. */
+export function onAMapWhereNeeded(
+  options: RenderOptions,
+  supports: GridSupport | null | undefined,
+  reprojectable: boolean,
+): RenderOptions {
+  // The picker's own test of whether the source view is offered (#2134).
+  return options.projection === "source" && !offersSourceView(reprojectable, supports?.sourceView)
     ? { ...options, projection: "equirectangular" }
     : options;
 }
@@ -4055,34 +4544,161 @@ export function resolveNetcdfCompare(m: unknown): NetcdfCompare | undefined {
   return { op: c.op as CombineOp, variableIndexB: vb, sliceIndicesB: idx as number[] };
 }
 
-/** Whether two messages are on the same grid, as `vectorPartner` and the
+/** {@link defaultVectorPair} over a NetCDF or Zarr file's variables, for the
+ *  map of `spec` (#1048): the variables {@link heldWith} can hold on its
+ *  slice. Whether those are on its grid is not asked here; a pair that is not
+ *  is refused when its arrows are asked for. */
+export function defaultSlicePair(
+  handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
+  variables: VariableInfo[],
+  spec: SliceSpec,
+): VectorPairSearch {
+  const shown = variables.find((v) => v.index === spec.variableIndex);
+  if (!shown) return { capped: false };
+  return defaultVectorPair(
+    handle,
+    shown,
+    variables.filter((v) => v.dims.length >= 2),
+    (v) => typeof heldWith(variables, spec, v.index) !== "string",
+  );
+}
+
+/** Whether two messages are on the same grid, as `defaultVectorPair` and the
  *  Vectors row (#1856) both ask. */
 export function sameGrid(a: Pick<MessageListing, "grid">, b: Pick<MessageListing, "grid">): boolean {
   return JSON.stringify(a.grid ?? null) === JSON.stringify(b.grid ?? null);
 }
 
-/** The message in `messages` that pairs with `u` as its v (#1843): the first
- *  whose parameter Rust reads as u's partner in that order
- *  (`vectorPairing` is `recognized`), on the same grid, and at the same level,
- *  time, run, ensemble member and kind of ensemble field (`vectorMismatch`
- *  says nothing). `undefined` when none does, or the handle cannot say. */
-export function vectorPartner(
+/** The fields of a slice panel's data that say where its Vectors row starts
+ *  (#1048), from {@link defaultSlicePair}. */
+function slicePairOf(
   handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
-  u: Pick<MessageListing, "index" | "grid">,
-  messages: Array<Pick<MessageListing, "index" | "grid">>,
-): number | undefined {
-  for (const v of messages) {
-    if (v.index === u.index || !sameGrid(v, u)) continue;
-    try {
-      if (handle.vectorPairing(u.index, v.index) !== "recognized") continue;
-      const mismatch: VectorMismatch = handle.vectorMismatch(u.index, v.index);
-      if (Object.values(mismatch).every((said) => said == null)) return v.index;
-    } catch {
-      // A handle that no longer holds the message: no partner from it.
-      return undefined;
+  variables: VariableInfo[],
+  spec: SliceSpec,
+): Pick<SlicePanelData, "vectorPair" | "vectorPairCapped"> {
+  const search = defaultSlicePair(handle, variables, spec);
+  return { vectorPair: search.pair ?? null, ...(search.capped ? { vectorPairCapped: true } : {}) };
+}
+
+/** How many pairs the last part of {@link defaultVectorPair}'s search, every
+ *  ordered pair, asks Rust about before it stops looking. A file of hundreds
+ *  of messages on one grid and no u/v pair among them would otherwise ask
+ *  about every ordered pair each time the page is written. */
+export const VECTOR_PAIR_SEARCH = 4096;
+
+/** How far apart in file order {@link defaultVectorPair} first looks for a
+ *  field's partner. GRIB files put a v right after its u (GFS, HRRR, ECMWF),
+ *  so a pair is found in one pass over a file of any size. */
+export const VECTOR_PAIR_NEIGHBORS = 4;
+
+/** What {@link defaultVectorPair} found: the pair, if any, and whether it
+ *  stopped at {@link VECTOR_PAIR_SEARCH} before it had asked about every
+ *  pair, which the Vectors row says (#1048). */
+export interface VectorPairSearch {
+  pair?: { u: number; v: number };
+  capped: boolean;
+}
+
+/** The u/v pair the Vectors row starts on for the map of `shown` (#1843,
+ *  #1048): two of `fields` whose parameters Rust reads as a u and its v in
+ *  that order (`vectorPairing` is `recognized`), on `shown`'s grid, and at the
+ *  same level, time, run, ensemble member and kind of ensemble field
+ *  (`vectorMismatch` says nothing). `onGridOf` says which fields share a
+ *  grid: a message's listed grid, or for a variable whether it is held on the
+ *  map's slice.
+ *
+ *  Looked for in three passes, the first two in time linear in the file:
+ *  `shown` as the u against every other field, then as the v, as the arrows'
+ *  u was always the map's own before it could be picked; then each field
+ *  against the {@link VECTOR_PAIR_NEIGHBORS} after it in file order, which is
+ *  where a GRIB file puts a v; and only then every other ordered pair, which
+ *  stops after `budget` asks and says so in `capped`. No pair (`pair` left
+ *  out) when there is none, when the search stopped, or when the handle
+ *  cannot say; the row then starts on `shown` and another field. */
+export function defaultVectorPair<F extends { index: number }>(
+  handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
+  shown: F,
+  fields: F[],
+  onGridOf: (f: F) => boolean,
+  budget = VECTOR_PAIR_SEARCH,
+): VectorPairSearch {
+  const onGrid = fields.filter((f) => f.index !== shown.index && onGridOf(f));
+  const tried = new Set<string>();
+  const pairs = (u: F, v: F): boolean => {
+    const key = `${u.index} ${v.index}`;
+    if (u.index === v.index || tried.has(key)) return false;
+    tried.add(key);
+    if (handle.vectorPairing(u.index, v.index) !== "recognized") return false;
+    const mismatch: VectorMismatch = handle.vectorMismatch(u.index, v.index);
+    return Object.values(mismatch).every((said) => said == null);
+  };
+  const found = (u: F, v: F): VectorPairSearch => ({ pair: { u: u.index, v: v.index }, capped: false });
+  try {
+    for (const v of onGrid) if (pairs(shown, v)) return found(shown, v);
+    for (const u of onGrid) if (pairs(u, shown)) return found(u, shown);
+    for (const [i, a] of onGrid.entries()) {
+      for (const b of onGrid.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
+        if (pairs(a, b)) return found(a, b);
+        if (pairs(b, a)) return found(b, a);
+      }
     }
+    let asked = 0;
+    for (const u of onGrid) {
+      for (const v of onGrid) {
+        if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
+        if (++asked > budget) return { capped: true };
+        if (pairs(u, v)) return found(u, v);
+      }
+    }
+  } catch {
+    // A handle that no longer holds the field: no pair from it.
+    return { capped: false };
   }
-  return undefined;
+  return { capped: false };
+}
+
+/** {@link defaultVectorPair} over a GRIB file's messages, for the map of
+ *  `shown`: the messages on its listed grid. */
+export function defaultMessagePair(
+  handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
+  shown: Pick<MessageListing, "index" | "grid">,
+  messages: Array<Pick<MessageListing, "index" | "grid">>,
+): VectorPairSearch {
+  return defaultVectorPair(handle, shown, messages, (m) => sameGrid(m, shown));
+}
+
+/** Where a slice panel holds variable `index` to draw it beside the map of
+ *  `spec` (#1048): on the map's own two axes and, on every other axis, at the
+ *  position the map is held at, each found by name. A string says why it
+ *  cannot be: it lacks one of the map's axes, or has an axis the map has
+ *  not, or one of another length. Not whether the two are on one grid, which
+ *  Rust's alignment check answers from their placements. */
+export function heldWith(variables: VariableInfo[], spec: SliceSpec, index: number): SliceRequest | string {
+  const map = variables.find((v) => v.index === spec.variableIndex);
+  const other = variables.find((v) => v.index === index);
+  if (!map || !other) return `variable #${index} is not in the file`;
+  const y = map.dims.find((_, k) => k === spec.yDim)?.name;
+  const x = map.dims.find((_, k) => k === spec.xDim)?.name;
+  const sliceIndices: number[] = [];
+  let yDim = -1;
+  let xDim = -1;
+  for (const [i, d] of other.dims.entries()) {
+    const at = map.dims.findIndex((m) => m.name === d.name);
+    const there = map.dims.find((_, k) => k === at);
+    if (!there) {
+      return `${other.name} is not held on the map's slice: it has the axis ${d.name}, which ${map.name} has not`;
+    }
+    if (there.length !== d.length) {
+      return `${other.name} is not held on the map's slice: its axis ${d.name} has ${d.length} points, and ${map.name}'s ${there.length}`;
+    }
+    if (d.name === y) yDim = i;
+    if (d.name === x) xDim = i;
+    sliceIndices.push(spec.sliceIndices.find((_, k) => k === at) ?? 0);
+  }
+  if (yDim < 0 || xDim < 0) {
+    return `${other.name} is not held on the map's slice: it lacks the axis ${yDim < 0 ? y : x}`;
+  }
+  return { variable: other.index, yDim, xDim, sliceIndices };
 }
 
 /** A concise picker label for a GRIB message: index, parameter, level,
@@ -4225,11 +4841,13 @@ export function buildGridReadyMessage(
     usedMin: rendered.usedMin,
     usedMax: rendered.usedMax,
     range: rendered.range,
+    maskedPixels: rendered.maskedPixels,
+    nonPositivePixels: rendered.nonPositivePixels,
     usedLatMin: rendered.usedLatMin,
     usedLatMax: rendered.usedLatMax,
     usedLonMin: rendered.usedLonMin,
     usedLonMax: rendered.usedLonMax,
-    projectionSummary: rendered.projectionSummary,
+    projectionSummary: displayProjectionSummary(rendered.projectionSummary),
     options,
     titleLine: composeTitleLine(meta, source.kind),
     parameterUnits: meta.units ?? "",
@@ -4436,9 +5054,11 @@ function sliceTitle(
   return { index, parameter: v.name, units: v.units, wholeNumbers: v.wholeNumbers && !compare };
 }
 
-/** The slice panel's projection caption: the container and the slice's family. */
+/** The slice panel's projection caption: the container and the slice's family
+ *  by its display name (#1057), `NetCDF slice — satellite view`. A slice the
+ *  handle could not place reads as one nothing places. */
 export function sliceCaption(container: string, grid: SliceGrid | null): string {
-  return `${container} slice — ${grid?.label ?? "not placed"}`;
+  return `${container} slice — ${grid ? gridFamilyName(grid.label) : gridFamilyName("source")}`;
 }
 
 /** How a message table or a panel caption states a message's size: the size
@@ -4476,7 +5096,7 @@ export function formatCorner(value: number): string {
  *  it to Rust's answer for a grid nothing places (#1011). */
 export function describeProjection(meta: Pick<MessageListing, "sizeLabel" | "grid">): string {
   const dims = messageSize(meta, "?");
-  const type = meta.grid?.label ?? "unknown grid";
+  const type = meta.grid ? gridFamilyName(meta.grid.label) : "unknown grid";
   const corners = meta.grid?.corners;
   if (corners != null) {
     const [latFirst, lonFirst, latLast, lonLast] = corners;
@@ -4791,7 +5411,7 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
       const grid = m.grid;
       if (grid == null) return "the message states no grid.";
       // A template this build does not model that states zero points.
-      if (grid.label.startsWith("unsupported(")) return unsupportedGridReason(grid.label);
+      if (isUnmodeled(grid.label)) return unsupportedGridReason(grid.label);
       if (grid.label === "bifourier") {
         return "Bi-Fourier synthesis isn't supported, so these coefficients can't be drawn.";
       }
@@ -4804,13 +5424,10 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
 }
 
 /** `unsupported(3.4)` is a GRIB2 template, `unsupported(90)` a GRIB1 data
- *  representation type. */
+ *  representation type, each named by `gridFamilyName`. */
 function unsupportedGridReason(label: string | undefined): string {
-  const named = /^unsupported\((.+)\)$/.exec(label ?? "")?.[1];
-  if (named == null) return "this grid type isn't supported yet.";
-  return named.includes(".")
-    ? `grid template ${named} isn't supported yet.`
-    : `grid type ${named} isn't supported yet.`;
+  if (!isUnmodeled(label)) return "this grid type isn't supported yet.";
+  return `${gridFamilyName(label)} isn't supported yet.`;
 }
 
 /** The line shown in place of a Render button. */
@@ -4873,7 +5490,7 @@ export function gribInventory(messages: MessageListing[]): Inventory {
     // so, and its Details say how, in Rust's words.
     if (m.gridTurned != null) details.push(["Turned", noteLine(m.gridTurned)]);
     details.push(
-      ["Grid", m.grid?.label ?? "—"],
+      ["Grid", m.grid ? gridFamilyName(m.grid.label) : "—"],
       ["Size", messageSize(m, "—")],
       ["Bounds (lat,lon)", corners != null
         ? `${corner(corners[0])},${corner(corners[1])} → ${corner(corners[2])},${corner(corners[3])}`
@@ -5137,7 +5754,7 @@ export function renderHtml(
         <td>${fcstCell}</td>${hasMember ? `
         <td>${escapeHtml(String(m.ensembleMember ?? "—"))}</td>` : ""}${hasDerived ? `
         <td>${escapeHtml(m.derivedForecast ?? "—")}</td>` : ""}
-        <td>${escapeHtml(m.grid?.label ?? "—")}</td>
+        <td>${escapeHtml(m.grid ? gridFamilyName(m.grid.label) : "—")}</td>
         <td>${escapeHtml(gridDims)}</td>
         <td>${gridBounds}</td>
         <td>${escapeHtml(packingCell(m.packing, native))}</td>

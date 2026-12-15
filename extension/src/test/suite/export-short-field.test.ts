@@ -3,7 +3,8 @@
 // A 73 x 12 field (a time cross-section of `air`, Y axis time, X axis lat)
 // was exported at native size, so the bar was 12 px tall and its three 11 px
 // labels were drawn over each other. The bar's column is now laid out at least
-// as tall as its labels need; a field tall enough already exports as before.
+// as tall as three labels need; a field tall enough already exports as before.
+// The bar keeps the labels that fit apart and drops the rest (#1064).
 //
 // Through the real panel over a classic NetCDF file written for the test: the
 // label rows are what the page says it wrote, checked against the PNG's size.
@@ -15,7 +16,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { exportColumnHeight, exportLabelBoxes } from "../../render-panel";
+import { colorbarLeastHeight, EXPORT_FOOTER_H, exportColumnHeight, layoutColorbar } from "../../render-panel";
 import {
   classicNetcdf,
   decodePng,
@@ -95,22 +96,23 @@ suite("Export PNG of a very short field (#1842)", function () {
   test("a 73 x 12 export keeps its color-bar label boxes apart", async () => {
     const e = await exported("short");
     assert.strictEqual(e.height, 12, "the field is 12 rows tall");
-    assert.ok(e.labels && e.labels.length === 3, "three labels");
+    assert.ok(e.labels && e.labels.length >= 2, `the two ends at least: ${e.labels}`);
     const boxes = e.boxes;
-    assert.ok(boxes && boxes.length === 3, "and a box for each");
+    assert.ok(boxes && boxes.length === e.labels.length, "and a box for each");
     for (let i = 1; i < boxes.length; i++) {
       assert.ok(
         boxes[i][0] >= boxes[i - 1][1],
         `label ${i} starts at ${boxes[i][0]}, over label ${i - 1}, which ends at ${boxes[i - 1][1]}`,
       );
     }
-    assert.ok(boxes[0][0] >= MARGIN + TITLE_H && boxes[2][1] <= e.png.height - MARGIN, "the labels are inside the PNG");
-    assert.strictEqual(e.png.height, MARGIN + TITLE_H + exportColumnHeight(12, true) + MARGIN, "the image holds the column");
-    // And the picture agrees: the label column's dark ink falls in three
-    // separate bands of rows, not one smeared run.
-    const x0 = MARGIN + 73 + 16 + 18 + 5;
+    assert.ok(boxes[0][0] >= MARGIN + TITLE_H && boxes[boxes.length - 1][1] <= e.png.height - MARGIN - EXPORT_FOOTER_H, "the labels are inside the PNG's column");
+    assert.strictEqual(e.png.height, MARGIN + TITLE_H + exportColumnHeight(12, true) + EXPORT_FOOTER_H + MARGIN, "the image holds the column and the footer");
+    // And the picture agrees: the label column's dark ink falls in one
+    // separate band of rows per label, not one smeared run. The labels start
+    // past the 14 px bar, its 3 px ticks and a 3 px gap.
+    const x0 = MARGIN + 73 + 16 + 14 + 3 + 3;
     const rows: boolean[] = [];
-    for (let y = MARGIN + TITLE_H; y < e.png.height - MARGIN; y++) {
+    for (let y = MARGIN + TITLE_H; y < e.png.height - MARGIN - EXPORT_FOOTER_H; y++) {
       let dark = false;
       for (let x = x0; x < x0 + 30 && x < e.png.width; x++) {
         const i = (y * e.png.width + x) * 4;
@@ -119,12 +121,12 @@ suite("Export PNG of a very short field (#1842)", function () {
       rows.push(dark);
     }
     const bands = rows.filter((d, i) => d && !rows[i - 1]).length;
-    assert.strictEqual(bands, 3, `three bands of label ink, got ${bands}`);
+    assert.strictEqual(bands, boxes.length, `a band of label ink per label, got ${bands}`);
   });
 
   test("a field tall enough for its labels exports at its own height", async () => {
     const e = await exported("tall");
-    assert.strictEqual(e.png.height, MARGIN + TITLE_H + 60 + MARGIN);
+    assert.strictEqual(e.png.height, MARGIN + TITLE_H + 60 + EXPORT_FOOTER_H + MARGIN);
   });
 
   test("the column is the raster's height once the labels fit", () => {
@@ -133,7 +135,24 @@ suite("Export PNG of a very short field (#1842)", function () {
     assert.strictEqual(exportColumnHeight(400, true), 400);
     assert.strictEqual(exportColumnHeight(12, false), 12, "no bar and no key, no growth");
     assert.strictEqual(exportColumnHeight(12, true), 39, "a contour key shares the rule, so the height does not depend on bar or key");
-    const boxes = exportLabelBoxes(exportColumnHeight(1, true), 3);
-    assert.ok(boxes[1][0] >= boxes[0][1] && boxes[2][0] >= boxes[1][1], "boxes apart at the smallest column");
+    assert.strictEqual(colorbarLeastHeight(11, false), 39, "three 13 px rows");
+    const layout = layoutColorbar(
+      {
+        kind: "continuous",
+        scale: { min: -38.6, max: 57.7, log10: false, center: null },
+        stops: ["#000000", "#ffffff"],
+        above: false,
+        below: false,
+        noData: false,
+        nonPositive: false,
+        units: "degC",
+        name: "Viridis",
+      },
+      exportColumnHeight(1, true),
+      11,
+      (t) => t.length * 6,
+    );
+    const boxes = layout.ticks.map((t) => [t.top, t.top + layout.lineH]);
+    assert.ok(boxes.length >= 2 && boxes.every((b, i) => i === 0 || b[0] >= boxes[i - 1][1]), `boxes apart at the smallest column: ${JSON.stringify(boxes)}`);
   });
 });

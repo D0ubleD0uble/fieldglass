@@ -159,13 +159,14 @@ pub(crate) fn decode_spectral(
     k: u16,
     m: u16,
 ) -> Result<SpectralCoefficients, FieldglassError> {
-    // eccodes rejects anything but a triangular truncation, and no encoder emits
-    // one. A pentagonal truncation would change both the coefficient count and
-    // the traversal, so refuse rather than decode it wrong.
+    // ON388 defines pentagonal truncations other than the triangular one, so
+    // such a message is valid; eccodes rejects it, and no encoder emits one. It
+    // would change both the coefficient count and the traversal, so refuse it
+    // as not read here rather than decode it wrong.
     if j != k || j != m {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "spectral truncation J={j} K={k} M={m} is not triangular \
-             (only J = K = M is defined for GRIB1 spectral packing)"
+            "spectral truncation J={j} K={k} M={m} is not triangular, and only a \
+             triangular truncation (J = K = M) is decoded"
         )));
     }
     let spherical = header.spherical_extended.ok_or_else(|| {
@@ -302,7 +303,8 @@ fn decode_complex(
 ) -> Result<Vec<f64>, FieldglassError> {
     if js != ks || js != ms {
         return Err(FieldglassError::UnsupportedSection(format!(
-            "spectral_complex sub-truncation JS={js} KS={ks} MS={ms} is not triangular"
+            "spectral_complex sub-truncation JS={js} KS={ks} MS={ms} is not triangular, \
+             and only a triangular sub-truncation is decoded"
         )));
     }
     let ks = u16::from(ks);
@@ -364,6 +366,8 @@ fn decode_complex(
     let mut out = Vec::with_capacity(n_values);
 
     for zonal in 0..=t {
+        // One row of coefficients at a time (#1527).
+        fieldglass_core::cancel::check()?;
         let mut degree = zonal;
         // Coefficients of this row inside the sub-truncation: degree m..=KS.
         // None once the row itself starts above KS.

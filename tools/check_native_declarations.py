@@ -93,6 +93,7 @@ API_GENERATED = REPO / "extension" / "src" / "api.generated.ts"
 # Names a generated signature may use without anything in the repo declaring
 # them: the language's and Node's own.
 GLOBAL_TYPES = {
+    "AbortSignal",
     "Array",
     "Buffer",
     "Float32Array",

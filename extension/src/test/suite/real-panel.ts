@@ -112,6 +112,11 @@ export interface PageState {
   /** The Vectors row's note on whether the pair is a u/v pair (#1049), `null`
    *  for a panel with no Vectors row. */
   vectorPairNote: string | null;
+  /** The Vectors row's note that its search for a pair to start on stopped
+   *  early (#1048), and whether it is shown; `null` for a panel with no
+   *  Vectors row. */
+  vectorSearchNote: string | null;
+  vectorSearchNoteShown: boolean | null;
   /** The note beside the colormap picker on why the map has its colors
    *  (#1972), `null` while it is hidden. */
   paletteNote: string | null;
@@ -155,8 +160,10 @@ export interface PageState {
   sliceVariablesDisabled: string[] | null;
   /** The panel heading. */
   title: string;
-  /** The line under the heading. */
-  subtitle: string;
+  /** The header's breadcrumb trail (#1057): `file › field › where`. */
+  breadcrumb: string;
+  /** The breadcrumb's format badge (#1057), `null` while it is hidden. */
+  badge: string | null;
   /** The note under it of a HEALPix grid drawn turned (#2103), `null` while
    *  it is hidden. */
   turnedNote: string | null;
@@ -179,6 +186,9 @@ export interface PageState {
    *  (#1260) is on screen, `visible` or `hidden`, by element id. */
   fieldVisibility: Record<"graticule-spacing-label" | "contour-interval-label" | "contours-only-label" | "bounds-manual-fields", string | null>;
   vectorStatus: string;
+  /** The Vectors row's words for the arrow key's speed, `null` for a panel
+   *  with no Vectors row. */
+  vectorScale: string | null;
   overlayStatus: string;
   exportStatus: string;
   /** Whether any of the export line's text is drawn past its box or the page (#1529). */
@@ -186,8 +196,20 @@ export interface PageState {
   /** The refused color range shown under the min/max fields (#1155), `null`
    *  while none is on screen. */
   rangeNote: string | null;
-  /** The Log₁₀ box: ticked, disabled, and its tooltip. */
-  logBox: { checked: boolean; disabled: boolean; title: string } | null;
+  /** The Log₁₀ box: ticked, disabled, its tooltip and its label's, and the
+   *  ids its `aria-describedby` names (`null` for none), and the text of its
+   *  reason node (`null` before it was ever disabled with one, #1058). */
+  logBox: {
+    checked: boolean;
+    disabled: boolean;
+    title: string;
+    labelTitle: string;
+    describedBy: string | null;
+    reasonNode: string | null;
+  } | null;
+  /** Every disabled input, button and select on the page (#1058), with what
+   *  says why. */
+  disabledControls: DisabledControl[];
   /** The keyboard focus's id, '' when it has none. */
   focusedId: string;
   /** The note over a picture a failed or refused render left on screen
@@ -258,6 +280,8 @@ export interface PageState {
   colorbarShown: boolean;
   /** The color bar's two labels, low end first. */
   colorbarLabels: [string, string];
+  /** The color bar as the page drew it (#1064), `null` while it is hidden. */
+  colorbar: ColorbarState | null;
   canvasVisibility: string;
   /** The image's border box on the page, and the page's own height
    *  (`innerHeight`), which a tall image is held inside (#1226). */
@@ -271,7 +295,7 @@ export interface PageState {
   /** The toolbar's layout (#1429). */
   toolbar: ToolbarLayout;
   /** The ` · `-joined lines as drawn, one string per line (#1429). */
-  drawnLines: { status: string[]; probe: string[]; subtitle: string[]; lineCaption: string[] };
+  drawnLines: { status: string[]; probe: string[]; breadcrumb: string[]; lineCaption: string[] };
   /** The line plot (#172, #1037), `null` for a panel with none. A GRIB panel
    *  has one, for its zonal average, but no Line plot box (`boxShown` false). */
   linePlot: LinePlotState | null;
@@ -313,9 +337,15 @@ export interface PageState {
   /** The `[top, bottom]` rows of those labels in the PNG (#1842), `null`
    *  when nothing was exported. */
   exportedLabelBoxes: Array<[number, number]> | null;
+  /** The color bar the last Export PNG drew (#1064): what it says, and where
+   *  it is in the PNG; `null` when it drew none or nothing was exported. */
+  exportedColorbar: ExportedColorbar | null;
   /** The contour key the last Export PNG wrote in the color bar's place
    *  under Contours "only" (#1463), `""` when it wrote none. */
   exportedContourKey: string;
+  /** The line the last Export PNG wrote under the map (#1528), `""` when
+   *  nothing was exported. */
+  exportedFooter: string;
   /** The lines of that key as the PNG wrote them, top first (#1510). */
   exportedContourKeyLines: string[];
   /** Whether the color bar is on screen. */
@@ -335,9 +365,27 @@ export interface PageState {
   /** Overlay pixels near the Contours color: 0 when no isoline is on screen
    *  (or Contours is off). */
   contourInk: number;
+  /** As `contourInk`, for the coastline's color, whether or not the layer
+   *  is ticked: 0 when no coastline is on screen (#2131). */
+  coastlineInk: number;
   /** The editor's list of the file's contents (#1055), `null` on a page
    *  without one. */
   inventory: InventoryState | null;
+}
+
+/** A disabled control as a user and a screen reader meet it (#1058). */
+export interface DisabledControl {
+  /** Its id, or `<container id>[data-dim=<n>]` for a slice stepper. */
+  id: string;
+  /** Whether it is drawn: it and every ancestor shown. */
+  shown: boolean;
+  /** Its tooltip and its label's, `""` for none and `null` for no label. */
+  title: string;
+  labelTitle: string | null;
+  /** The text of the nodes its `aria-describedby` names, in order, joined
+   *  by a space: what a screen reader reads after its name. `null` when
+   *  it names none, and `"<missing id>"` for an id with no node. */
+  description: string | null;
 }
 
 /** The editor's list as the page shows it (#1055). */
@@ -650,6 +698,50 @@ export interface RailsState {
   colorbarMax: Box | null;
   colorbarMin: Box | null;
   note: Box | null;
+}
+
+/** What a color bar says (#1064), `ColorbarRecord` as the page writes it. */
+export interface ColorbarRecordState {
+  ticks: Array<{ value: number; text: string; at: number; center?: true }>;
+  above: boolean;
+  below: boolean;
+  noData: boolean;
+  noDataLabel: string;
+  units: string;
+  name: string;
+}
+
+/** The color bar on screen (#1064). */
+export interface ColorbarState {
+  /** What the bar says, as the page drew it. */
+  record: ColorbarRecordState;
+  /** The bar's box on the page. */
+  box: Box;
+  /** The canvas's pixels as a PNG data URL, at its backing size, and that
+   *  size over its size on the page. */
+  pixels: string;
+  ratio: number;
+  /** The bar's own ramp and frame, from its layout, in page pixels from the
+   *  bar's top left. */
+  ramp: { top: number; bottom: number };
+  barWidth: number;
+  /** How many times the page has painted the bar (#1064). */
+  paints: number;
+  /** The words laid over the bar, in page order, each shown or not and its
+   *  box: what a screen reader reads (`hidden` words are not read). */
+  words: Array<{ id: string; text: string; read: boolean; seen: boolean; box: Box }>;
+  /** The bar's role and label. */
+  role: string | null;
+  label: string | null;
+}
+
+/** The color bar the last Export PNG drew (#1064). */
+export interface ExportedColorbar {
+  record: ColorbarRecordState;
+  /** Its column `[x, y, width, height]` in the PNG. */
+  box: [number, number, number, number];
+  bar: { x: number; y: number; w: number; h: number };
+  ramp: { top: number; bottom: number };
 }
 
 /** The page-side reader of every `<button>` (#1118), as script text: the
@@ -1090,10 +1182,37 @@ const DRIVER = `
         })(),
         colorbarShown: !!byId('colorbar') && byId('colorbar').getClientRects().length > 0,
         colorbarLabels: [byId('cb-min').textContent, byId('cb-max').textContent],
+        colorbar: (function () {
+          const bar = byId('colorbar');
+          const canvas = byId('cb-canvas');
+          if (!bar || !canvas || bar.getClientRects().length === 0 || !bar.dataset.drawn) return null;
+          const drawn = JSON.parse(bar.dataset.drawn);
+          const cssW = canvas.getBoundingClientRect().width;
+          return {
+            record: drawn,
+            box: boxOf(bar),
+            pixels: canvas.width > 0 ? canvas.toDataURL('image/png') : '',
+            ratio: cssW > 0 ? canvas.width / cssW : 1,
+            ramp: JSON.parse(bar.dataset.ramp || '{"top":0,"bottom":0}'),
+            barWidth: Number(bar.dataset.barWidth || 0),
+            paints: Number(bar.dataset.paints || 0),
+            words: Array.from(bar.querySelectorAll('span')).filter((w) => w.id !== 'cb-ticks').map((w) => ({
+              id: w.id || w.className,
+              text: w.textContent,
+              read: !w.closest('[hidden]') && getComputedStyle(w).display !== 'none',
+              seen: w.getClientRects().length > 0 && getComputedStyle(w).visibility !== 'hidden',
+              box: boxOf(w),
+            })),
+            role: bar.getAttribute('role'),
+            label: bar.getAttribute('aria-label'),
+          };
+        })(),
         overlayHidden: !!(overlays && overlays.hasAttribute('hidden')),
         vectorNote: vectors ? byId('vector-note').textContent : null,
         vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
+        vectorSearchNote: vectors ? byId('vector-search-note').textContent : null,
+        vectorSearchNoteShown: vectors ? seen(byId('vector-search-note')) === 'visible' : null,
         paletteNote: byId('palette-note') && !byId('palette-note').hidden ? byId('palette-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
@@ -1122,7 +1241,8 @@ const DRIVER = `
           ? Array.from(variable.options).filter((o) => o.disabled).map((o) => o.textContent + ' | ' + o.title)
           : null,
         title: byId('title-line').textContent,
-        subtitle: plain(document.querySelector('.subtitle').textContent),
+        breadcrumb: byId('crumbs') ? plain(byId('crumbs').textContent) : '',
+        badge: byId('format-badge') && !byId('format-badge').hidden ? byId('format-badge').textContent : null,
         turnedNote: byId('grid-turned-note') && !byId('grid-turned-note').hidden
           ? byId('grid-turned-note').textContent
           : null,
@@ -1157,14 +1277,35 @@ const DRIVER = `
           ['graticule-spacing-label', 'contour-interval-label', 'contours-only-label', 'bounds-manual-fields']
             .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         vectorStatus: byId('vector-status').textContent,
+        vectorScale: byId('vector-scale') ? byId('vector-scale').textContent : null,
         overlayStatus: byId('overlay-status').textContent,
         exportStatus: byId('export-status').textContent,
         exportStatusClipped: clipped(byId('export-status')),
         rangeNote: byId('range-note') && byId('range-note').getClientRects().length > 0
           ? byId('range-note').textContent : null,
         logBox: byId('scale-log')
-          ? { checked: byId('scale-log').checked, disabled: byId('scale-log').disabled, title: byId('scale-log').title }
+          ? {
+            checked: byId('scale-log').checked,
+            disabled: byId('scale-log').disabled,
+            title: byId('scale-log').title,
+            labelTitle: byId('scale-log').closest('label').title,
+            describedBy: byId('scale-log').getAttribute('aria-describedby'),
+            reasonNode: byId('scale-log-reason') ? byId('scale-log-reason').textContent : null,
+          }
           : null,
+        disabledControls: Array.from(document.querySelectorAll('input:disabled, button:disabled, select:disabled')).map((el) => {
+          const label = el.closest('label');
+          const box = el.closest('[id]:not(input):not(button):not(select)');
+          const ids = (el.getAttribute('aria-describedby') || '').split(/\\s+/).filter((s) => s);
+          return {
+            id: el.id || ((box ? box.id : '') + '[data-dim=' + el.getAttribute('data-dim') + ']'),
+            shown: el.getClientRects().length > 0,
+            title: el.title,
+            labelTitle: label ? label.title : null,
+            description: ids.length === 0 ? null
+              : ids.map((id) => byId(id) ? byId(id).textContent : '<missing ' + id + '>').join(' '),
+          };
+        }),
         focusedId: document.activeElement ? document.activeElement.id || '' : '',
         variableNote: byId('slice-variable-note') ? byId('slice-variable-note').textContent : null,
         keptNote: byId('kept-note') && byId('kept-note').getClientRects().length > 0
@@ -1207,7 +1348,7 @@ const DRIVER = `
         drawnLines: {
           status: textLines(byId('status')).map(plain),
           probe: textLines(byId('probe')).map(plain),
-          subtitle: textLines(document.querySelector('.subtitle')).map(plain),
+          breadcrumb: byId('crumbs') ? textLines(byId('crumbs')).map(plain) : [],
           lineCaption: textLines(byId('line-caption')).map(plain),
         },
         steppers: steppers(),
@@ -1232,13 +1373,17 @@ const DRIVER = `
         exportedKey: document.body.dataset.exportedKey ? JSON.parse(document.body.dataset.exportedKey) : null,
         exportedColorbarLabels: document.body.dataset.exportedLabels ? JSON.parse(document.body.dataset.exportedLabels) : null,
         exportedLabelBoxes: document.body.dataset.exportedLabelBoxes ? JSON.parse(document.body.dataset.exportedLabelBoxes) : null,
+        exportedColorbar: document.body.dataset.exportedColorbar ? JSON.parse(document.body.dataset.exportedColorbar) : null,
         // What the PNG wrote in the color bar's place under Contours "only".
         exportedContourKey: document.body.dataset.exportedContourKey || '',
+        exportedFooter: document.body.dataset.exportedFooter || '',
         exportedContourKeyLines: document.body.dataset.exportedContourKeyLines
           ? JSON.parse(document.body.dataset.exportedContourKeyLines) : [],
         // Which of the bar and the contour key are on screen, and the key's text.
         colorBar: !!byId('colorbar') && byId('colorbar').getClientRects().length > 0,
+        // A key held unseen, keeping its room (#2131), shows no text.
         contourKey: byId('contour-key') && byId('contour-key').getClientRects().length > 0
+          && getComputedStyle(byId('contour-key')).visibility !== 'hidden'
           ? byId('contour-key').textContent.replace(/\\u00a0/g, ' ') : null,
         contourKeyLines: byId('contour-key') && byId('contour-key').getClientRects().length > 0
           ? visualLines(byId('contour-key')) : null,
@@ -1249,6 +1394,7 @@ const DRIVER = `
         contourKeyOverflows: !!byId('contour-key')
           && Array.from(byId('contour-key').children).some((c) => c.scrollWidth > byId('contour-key').clientWidth + 1),
         contourInk: contourInk(),
+        coastlineInk: coastlineInk(),
         inventory: inventory(),
       };
     }
@@ -1319,6 +1465,20 @@ const DRIVER = `
       const o = byId('overlay');
       const picked = (byId('color-contours') || {}).value;
       if (!o || !picked || !byId('overlay-contours').checked || !o.width || !o.height) return 0;
+      const want = [1, 3, 5].map((i) => parseInt(picked.slice(i, i + 2), 16));
+      const px = o.getContext('2d').getImageData(0, 0, o.width, o.height).data;
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 100 && want.every((v, k) => Math.abs(px[i + k] - v) < 60)) n++;
+      }
+      return n;
+    }
+    // How many of the overlay canvas's pixels are near the coastline's color
+    // (#2131), ticked or not: an unticked layer must not be on screen.
+    function coastlineInk() {
+      const o = byId('overlay');
+      const picked = (byId('color-coastline') || {}).value;
+      if (!o || !picked || !o.width || !o.height) return 0;
       const want = [1, 3, 5].map((i) => parseInt(picked.slice(i, i + 2), 16));
       const px = o.getContext('2d').getImageData(0, 0, o.width, o.height).data;
       let n = 0;
@@ -1553,6 +1713,13 @@ const DRIVER = `
       // shorter one the page set before it has fired too (#1259).
       if (m && m.type === 'test:timer') {
         setTimeout(() => api.postMessage({ type: 'test:timer', tag: m.tag }), m.ms);
+        return;
+      }
+      // A window resize event with nothing resized, as a window that is
+      // moved or that the browser tells of twice sends one (#1064).
+      if (m && m.type === 'test:refit') {
+        window.dispatchEvent(new Event('resize'));
+        api.postMessage({ type: 'test:refit', tag: m.tag });
         return;
       }
       // A message posted to the provider as it is, as some page of this
@@ -1842,6 +2009,8 @@ export interface RealPanel {
    *  shorter wait the page started before it, such as a wheel settling,
    *  however much a hidden page's timers are held back. */
   pageTimer(ms: number): Promise<void>;
+  /** Fire the page's window resize handler with nothing resized. */
+  refit(): Promise<void>;
   /** What the page draws in the current theme (#1056): see \`themeProbe\`. */
   theme(spec: ThemeSpec): Promise<ThemeState>;
   /** Move every enabled control off its value, as a user would. `values`
@@ -1982,6 +2151,9 @@ export async function openReal(
 ): Promise<RealPanel> {
   const received: Msg[] = [];
   const sent: Msg[] = [];
+  // Where in `received` the page's latest load starts: it is written, or
+  // shown again after it was hidden. Its `ready` says it has loaded.
+  let loadFrom = 0;
   let made: vscode.WebviewPanel | undefined;
   let nextWrite: (() => void) | undefined;
   let holding: ((m: Msg) => boolean) | undefined;
@@ -1993,6 +2165,8 @@ export async function openReal(
     const webview = panel.webview;
     // The provider writes the page through `html`; the driver goes in on the way.
     interceptHtml(webview, (html) => withDriver(html, opts.presetState), () => {
+      // A page written anew loads from here (see `ask`).
+      loadFrom = received.length;
       const cb = nextWrite;
       nextWrite = undefined;
       cb?.();
@@ -2044,9 +2218,18 @@ export async function openReal(
   const build = builders.get(panel);
   assert.ok(build, "the panel is tracked for rebuilds");
   let tag = 0;
+  // A question for the page, posted once the page has loaded. On VS Code
+  // 1.85 a message posted to a page still loading can go unanswered, and
+  // the test would wait on it until it timed out (#2125).
+  const loaded = () =>
+    waitUntil(() => (received.slice(loadFrom).some((m) => m && m.type === "ready") ? true : undefined), "the page loaded");
+  const ask = async (m: Msg): Promise<void> => {
+    await loaded();
+    await panel.webview.postMessage(m);
+  };
   const gesture = async (m: Msg): Promise<Msg> => {
     const mine = ++tag;
-    await panel.webview.postMessage({ ...m, tag: mine });
+    await ask({ ...m, tag: mine });
     const reply = await waitUntil(
       () => received.find((r) => r.type === "test:gestured" && r.tag === mine),
       `the page's gesture ${mine}`,
@@ -2058,7 +2241,7 @@ export async function openReal(
   // reply also says the page has handled everything posted before it.
   const controls = async (): Promise<Record<string, string | boolean>> => {
     const mine = ++tag;
-    await panel.webview.postMessage({ type: "test:controls", tag: mine });
+    await ask({ type: "test:controls", tag: mine });
     const reply = await waitUntil(
       () => received.find((m) => m.type === "test:controls" && m.tag === mine),
       `the page's controls ${mine}`,
@@ -2067,7 +2250,7 @@ export async function openReal(
   };
   const click = async (where: { fy?: number; fx?: number; client?: [number, number] }): Promise<Pointed> => {
     const mine = ++tag;
-    await panel.webview.postMessage({ type: "test:probe", tag: mine, ...where });
+    await ask({ type: "test:probe", tag: mine, ...where });
     const reply = await waitUntil(
       () => received.find((m) => m.type === "test:probed" && m.tag === mine),
       `the page's click ${mine}`,
@@ -2080,7 +2263,7 @@ export async function openReal(
     sent,
     drive: async (actions) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:drive", tag: mine, actions });
+      await ask({ type: "test:drive", tag: mine, actions });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:state" && m.tag === mine),
         `the page's report ${mine}`,
@@ -2107,7 +2290,7 @@ export async function openReal(
     sendAsPage: async (m) => {
       const from = received.length;
       const wire = JSON.stringify(m);
-      await panel.webview.postMessage({ type: "test:send", message: m });
+      await ask({ type: "test:send", message: m });
       // The provider's handler and this recorder hear the same event.
       await waitUntil(
         () => (received.slice(from).some((r) => JSON.stringify(r) === wire) ? true : undefined),
@@ -2116,7 +2299,7 @@ export async function openReal(
     },
     deliverFrom: async (origin, m) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:deliver", tag: mine, origin, message: m });
+      await ask({ type: "test:deliver", tag: mine, origin, message: m });
       await waitUntil(
         () => received.find((r) => r.type === "test:delivered" && r.tag === mine),
         `the page's delivery ${mine}`,
@@ -2125,7 +2308,7 @@ export async function openReal(
     controls,
     saved: async () => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:saved", tag: mine });
+      await ask({ type: "test:saved", tag: mine });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:saved" && m.tag === mine),
         `the page's saved state ${mine}`,
@@ -2134,7 +2317,7 @@ export async function openReal(
     },
     theme: async (spec) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:theme", tag: mine, spec });
+      await ask({ type: "test:theme", tag: mine, spec });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:theme" && m.tag === mine),
         `the page's theme report ${mine}`,
@@ -2144,16 +2327,21 @@ export async function openReal(
     },
     pageTimer: async (ms) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:timer", tag: mine, ms });
+      await ask({ type: "test:timer", tag: mine, ms });
       await waitUntil(
         () => received.find((m) => m.type === "test:timer" && m.tag === mine),
         `the page's timer ${mine}`,
         60_000,
       );
     },
+    refit: async () => {
+      const mine = ++tag;
+      await ask({ type: "test:refit", tag: mine });
+      await waitUntil(() => received.find((m) => m.type === "test:refit" && m.tag === mine), `the page's refit ${mine}`);
+    },
     perturb: async (skip, values) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:perturb", tag: mine, skip, values });
+      await ask({ type: "test:perturb", tag: mine, skip, values });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:perturbed" && m.tag === mine),
         `the page's perturbation ${mine}`,
@@ -2174,8 +2362,11 @@ export async function openReal(
       const doc = await vscode.workspace.openTextDocument({ content: "" });
       await vscode.window.showTextDocument(doc, { viewColumn: column, preview: false });
       await waitUntil(() => (panel.visible ? undefined : true), "the panel hidden");
+      // Shown again, the page is loaded again (see `ask`).
+      loadFrom = received.length;
       panel.reveal(column, false);
       await waitUntil(() => (panel.visible ? true : undefined), "the panel shown");
+      await loaded();
       // The editor that hid it goes, unsaved.
       for (const group of vscode.window.tabGroups.all) {
         for (const tab of group.tabs) {
@@ -2631,4 +2822,59 @@ export function fourDimensionStore(root: string): void {
   // The same axes with time second: a default kept by position would animate
   // `level` here.
   array("u", ["level", "time", "lat", "lon"], [2, 2, 3, 4], Array.from({ length: 48 }, (_, i) => i), "m s-1");
+}
+
+/** Hold every call to `p`'s drawing thread for one of `methods` until it is
+ *  canceled or `release` is called. Other calls run as usual. */
+export function holdCalls(p: FieldglassEditorProvider, methods: string[]): { held(): number; release(): void } {
+  const offThread = p.offThread;
+  const run = offThread.run;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let held = 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (offThread as any).run = async (...call: Parameters<typeof run>) => {
+    if (!methods.includes(String(call[1]))) return run.apply(offThread, call);
+    const signal = call[3];
+    held += 1;
+    await new Promise<void>((resolve) => {
+      void released.then(resolve);
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+    signal?.throwIfAborted();
+    return run.apply(offThread, call);
+  };
+  return {
+    held: () => held,
+    release: () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (offThread as any).run;
+      release();
+    },
+  };
+}
+
+/** Run `act` with `methods` held, then press Cancel once `count` calls are
+ *  held and wait for the canceled answer `answer` picks. With `unmarked`,
+ *  any answer `answer` picks: one the provider does not mark canceled. */
+export async function cancelDuring(
+  panel: RealPanel,
+  methods: string[],
+  act: () => Promise<void>,
+  answer: (m: Msg) => boolean,
+  what: string,
+  count = 1,
+  unmarked = false,
+): Promise<Msg> {
+  const from = panel.sent.length;
+  const hold = holdCalls(await provider(), methods);
+  try {
+    await act();
+    await waitUntil(() => (hold.held() >= count ? true : undefined), `${what}: the request held`);
+    await panel.drive([{ id: "cancel-work", click: true }]);
+    const reply = await panel.waitSent((m: Msg) => answer(m) && (unmarked || m.canceled === true), from, `${what}: the canceled answer`);
+    return reply;
+  } finally {
+    hold.release();
+  }
 }

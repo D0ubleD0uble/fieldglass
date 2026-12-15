@@ -284,7 +284,7 @@ suite("The toolbar in a narrow panel (#1429)", function () {
     }
   });
 
-  test("the status, probe readout, subtitle and line-plot caption never start a line with their dot, at any width", async () => {
+  test("the status, probe readout, breadcrumb and line-plot caption never start a line with their separator, at any width", async () => {
     const { panel, close } = await onSlice();
     try {
       await panel.drive([{ id: "line-toggle", checked: true }]);
@@ -296,7 +296,7 @@ suite("The toolbar in a narrow panel (#1429)", function () {
         const state = await panel.drive([pageWidth(px)]);
         for (const [what, lines] of Object.entries(state.drawnLines)) {
           if (lines.length > 1) wrapped++;
-          assert.ok(lines.every((l) => !l.startsWith("·")), `${px} px: the ${what} starts a line with its dot: ${JSON.stringify(lines)}`);
+          assert.ok(lines.every((l) => !l.startsWith("·") && !l.startsWith("\u203a")), `${px} px: the ${what} starts a line with its separator: ${JSON.stringify(lines)}`);
         }
       }
       assert.ok(wrapped > 20, `the lines wrap at these widths (${wrapped} wrapped readings)`);

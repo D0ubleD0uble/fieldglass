@@ -26,14 +26,24 @@ export interface PanelPageData {
   units: string;
   /** Whether the drawn field's values are whole numbers (#1950). */
   wholeNumbers: boolean;
-  /** The heading, the line under it, and that line without its notes. */
+  /** The heading, the line the PNG export draws under it, and that line
+   *  without its notes. */
   titleLine: string;
   subLine: string;
   subBase: string;
+  /** The header's breadcrumb (#1057): the format badge, and the trail's
+   *  crumbs before the ones the page adds. A GRIB panel's are the file, the
+   *  message, its level and its times; a slice panel's the file or store
+   *  alone, as the page adds the variable and the slice it draws. */
+  badge: string;
+  crumbBase: string[];
   /** The file or store's name (#1038). */
   sourceName: string;
   /** The name Export PNG offers. */
   defaultPngName: string;
+  /** The Fieldglass version drawing the page, which a view it writes and
+   *  a PNG's footer name (#1528). */
+  fieldglassVersion: string;
   /** Whether the message's u/v run along the grid's axes (#241). */
   uvRelativeToGrid: boolean;
   /** Whether the field the panel was written for takes the map targets,
@@ -71,6 +81,10 @@ export interface PanelPageData {
  *  (#241). */
 export const GRID_RELATIVE_NOTE = "This file states its components along the grid's axes; they are rotated to true north.";
 
+/** What the Vectors row says when its search for a u/v pair to start on
+ *  stopped before it had looked at every pair on the grid (#1048). */
+export const VECTOR_SEARCH_NOTE = "This grid has too many fields to look through for a u/v pair. Pick U and V.";
+
 /** What a GRIB editor's render answer carries of the message it drew when the
  *  page asked for another from its list (#1055): what the page was written
  *  with for its first message, which the page then takes in place. */
@@ -80,6 +94,8 @@ export interface PickedMessage {
    *  (#1065). */
   key: string;
   subBase: string;
+  /** The breadcrumb's crumbs for it (#1057), as `PanelPageData.crumbBase`. */
+  crumbBase: string[];
   /** What the page says under its heading of a HEALPix grid drawn turned
    *  (`MessageInfo.gridTurned`, #2103), `null` for any other message. */
   gridTurned: string | null;
@@ -94,8 +110,17 @@ export interface PickedMessage {
   };
   /** The message the V component starts on (#1843), `null` for none. */
   vPartner: number | null;
+  /** The message the U component starts on (#1048): the u of the pair the
+   *  V component starts on, `null` when there is none. */
+  uPartner: number | null;
+  /** The messages on its grid, itself included: a U and V picked for the
+   *  message before are kept when both are among them (#1048). */
+  onGrid: number[];
   /** Whether any message can be its V component (#1856). */
   vOffered: boolean;
+  /** Whether the search for the pair U and V start on stopped before it had
+   *  looked at every pair on the grid (#1048), which the row says. */
+  pairSearchCapped: boolean;
 }
 
 /** The tooltip of the editor's list toggle, open and closed (#1055). */
@@ -181,13 +206,57 @@ export interface ControlFacts {
   /** Log₁₀ has a positive floor to work from: a manual minimum above 0, or
    *  the last render's own minimum above 0. */
   logFloor: boolean;
+  /** What {@link ControlFacts.logFloor} was judged on, for the reason Log₁₀
+   *  gives while it is disabled (#1058). Left out, the reason names no value. */
+  logFloorFrom?: LogFloorFrom;
+  /** The field is stored as whole numbers (`VariableInfo.wholeNumbers`,
+   *  #1950), so its minimum is written as the color bar writes it. */
+  wholeNumbers?: boolean;
 }
+
+/** What decided whether Log₁₀ has a positive floor (#1058): the drawn field's
+ *  minimum (`null` when it has no values), the minimum typed under a Manual
+ *  range, or a refusal of log₁₀ that came with no minimum. */
+export type LogFloorFrom =
+  | { kind: "data"; min: number | null }
+  | { kind: "typed"; min: number }
+  | { kind: "refused" };
+
+/** Why Log₁₀ is disabled (#1058), with the value that rules it out where one
+ *  is known: `Log scale needs all values > 0; current min −1.800`. The field's
+ *  minimum is written as the color bar writes it, a typed one as typed. */
+export function logScaleReason(from: LogFloorFrom | undefined, whole?: boolean): string {
+  if (from && from.kind === "typed") return "Log scale needs a minimum > 0; manual min " + typesetMinus(String(from.min));
+  const needs = "Log scale needs all values > 0";
+  if (!from || from.kind === "refused") return needs + "; this field has values ≤ 0";
+  if (from.min === null) return needs + "; this field has no values";
+  return needs + "; current min " + formatReading(from.min, 4, whole);
+}
+
+/** The id of the node that holds a disabled control's reason (#1058), which
+ *  the control's `aria-describedby` names. The keyboard path (#1059) can read
+ *  a control's reason from the same node. */
+export function reasonNodeId(controlId: string): string {
+  return controlId + "-reason";
+}
+
+/** Why a slice panel's stepper for a dimension of length 1 is disabled
+ *  (#1058): there is nothing to step to. */
+export function singleSliceReason(dimName: string): string {
+  return "Nothing to step: " + dimName + " has only one slice";
+}
+
+/** Why Cancel is disabled once pressed, while the busy line is still up
+ *  (#1058). */
+export const CANCELING_REASON = "Canceling: waiting for the drawing to stop";
 
 /** What the page does with one control: `hidden` puts it away (the `hidden`
  *  attribute, the page's one way to hide a control), `disabled` leaves it on
- *  screen but not usable, and `reason` is its tooltip while that is so.
- *  `reason` is `null` for a control that is never disabled with one: its own
- *  tooltip, if any, is left alone. */
+ *  screen but not usable, and `reason` says why while that is so (#1058): the
+ *  page makes it the control's tooltip and its accessible description.
+ *  `reason` is `null` while the control is usable, and for one disabled only
+ *  while it is hidden (Play, whose row goes with it); its own tooltip, if
+ *  any, is then left as it is or put back. */
 export interface ControlState {
   hidden: boolean;
   disabled: boolean;
@@ -241,7 +310,7 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   field("colormap-fieldset", false);
   field("range-fieldset", false);
   put("range-manual-fields", !f.rangeManual);
-  put("scale-log", false, !f.logFloor, f.logFloor ? "" : "Log₁₀ needs a positive range — set a manual minimum above 0");
+  put("scale-log", false, !f.logFloor, f.logFloor ? null : logScaleReason(f.logFloorFrom, f.wholeNumbers));
 
   // Projection. Resampling acts only on a warp: Source paints the array as
   // stored (#1091).
@@ -262,9 +331,11 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   put("contour-interval-label", !f.contours);
   put("contours-only-label", !f.contours);
   put("vector-fieldset", ruledOut("arrows") || f.noVComponent === true);
+  put("vector-field-u-label", !f.arrows);
   put("vector-field-v-label", !f.arrows);
   put("vector-spacing-label", !f.arrows);
   put("vector-note", !f.arrows);
+  put("vector-search-note", !f.arrows);
 
   // Compare: Field B only while an operation is picked (#1715).
   put("compare-fieldset", ruledOut("compare"));
@@ -290,6 +361,34 @@ export function exportCanvasWidth(
   margin: number,
 ): number {
   return Math.max(mapBlockW, margin + headerW + margin);
+}
+
+/** The height of the footer line under an exported PNG's map (#1528), in
+ *  PNG pixels: the map's column ends this far above the bottom margin. */
+export const EXPORT_FOOTER_H = 20;
+
+/** The line under an exported PNG's map (#1528): the file, the field (the
+ *  heading), the rest of the line under the heading, which holds its level
+ *  and time or its slice, the colormap, and the Fieldglass version that
+ *  drew it, so a picture passed on says where it came from. `subLine`
+ *  opens with the file's name, which is said once. */
+export function exportFooter(parts: {
+  source: string;
+  title: string;
+  subLine: string;
+  colormap: string;
+  reversed: boolean;
+  log: boolean;
+  version: string;
+}): string {
+  const lead = parts.source + " · ";
+  const rest = parts.source && parts.subLine.startsWith(lead)
+    ? parts.subLine.slice(lead.length)
+    : parts.subLine === parts.source ? "" : parts.subLine;
+  const scale = [parts.reversed ? "reversed" : "", parts.log ? "log₁₀" : ""].filter((s) => !!s).join(", ");
+  const colormap = parts.colormap ? `Colormap ${parts.colormap}${scale ? ` (${scale})` : ""}` : "";
+  const version = parts.version ? `Fieldglass ${parts.version}` : "Fieldglass";
+  return [parts.source, parts.title, rest, colormap, version].filter((s) => !!s).join(" · ");
 }
 
 /** How many PNG pixels one raster pixel is drawn as in an export (#1944).
@@ -325,30 +424,17 @@ export function exportMapScale(
  *  labels, or under Contours "only" the contour key (#1842). The column sits
  *  beside the raster and is as tall as it, but three 11px labels need 13px
  *  each, so a raster under 39px tall (a 73 x 12 time cross-section) printed
- *  its labels over each other. A column is laid out at least that tall and the
- *  image grows to hold it; one with neither a bar nor a key, and a raster at
- *  least that tall, are unchanged, so every larger export stays byte-identical.
- *  Laying the column out larger was chosen over scaling the raster up: it
- *  leaves the field at one PNG pixel per cell, as an export without arrows
- *  draws it (one with arrows may scale it, #1944). The
- *  bar and the key share the rule, so the picture's height does not depend on
- *  which of them is drawn. */
-export function exportColumnHeight(rasterH: number, hasColumn: boolean): number {
-  return hasColumn ? Math.max(rasterH, 39) : rasterH;
-}
-
-/** The vertical extents `[top, bottom]`, from the column's top, of the color
- *  bar's labels as the export draws them at 11px: the first with its top at
- *  the bar's top, a middle one centered, the last with its bottom at the bar's
- *  bottom. One label (a flat range) is centered. */
-export function exportLabelBoxes(columnH: number, labelCount: number): Array<[number, number]> {
-  if (labelCount === 1) return [[columnH / 2 - 5.5, columnH / 2 + 5.5]];
-  if (labelCount < 3) return [];
-  return [
-    [0, 11],
-    [columnH / 2 - 5.5, columnH / 2 + 5.5],
-    [columnH - 11, columnH],
-  ];
+ *  its labels over each other. A column is laid out at least `least` tall
+ *  (39 px, or what the bar asks for, `colorbarLeastHeight`, when it has a
+ *  no-data swatch to hold as well, #1064) and the image grows to hold it; one
+ *  with neither a bar nor a key, and a raster at least that tall, are
+ *  unchanged. Laying the column out larger was chosen over scaling the raster
+ *  up: it leaves the field at one PNG pixel per cell, as an export without
+ *  arrows draws it (one with arrows may scale it, #1944). The bar and the key
+ *  share the rule, so the picture's height does not depend on which of them
+ *  is drawn. */
+export function exportColumnHeight(rasterH: number, hasColumn: boolean, least = 39): number {
+  return hasColumn ? Math.max(rasterH, least) : rasterH;
 }
 
 /** How much longer one side of a lat/lon map's raster may be than the other
@@ -508,6 +594,55 @@ export function applyReprojectable(
     moved = !still;
   }
   return { offered: reprojectable, moved };
+}
+
+/** What the picker's choice is held as, when the picker is about to stop
+ *  showing it (#1099, #2134). The first one held stands: it is the user's, and
+ *  what replaces it is not. `source` is held like a map is: a field that has
+ *  no source view (#2083) moves the picker onto a map, and the next field that
+ *  takes the source view goes back to it. */
+export function holdChoice(held: string | null, value: string | null | undefined): string | null {
+  return held === null && typeof value === "string" && value !== "" ? value : held;
+}
+
+/** The held choice to put back on the picker, or `null` to leave it. It goes
+ *  back where the axes are a map and the picker offers it: a map target also
+ *  needs the map targets on offer, the source view only itself (#2134). */
+export function releasedChoice(
+  held: string | null,
+  offers: ReadonlyArray<string>,
+  mapsOffered: boolean,
+  crossSection: boolean,
+): string | null {
+  if (held === null || crossSection || !offers.includes(held)) return null;
+  return held === "source" || mapsOffered ? held : null;
+}
+
+/** The picker and the choice held for it, moved to a slice render's answer
+ *  (#822, #1099, #2134): what the answer takes off the picker is held, and a
+ *  held choice goes back on once the answer offers it. Returns the new state
+ *  and whether the selection moved. Takes its element as an argument, as
+ *  {@link applyReprojectable} does. */
+export function followSliceGrid(
+  picker: { value: string; innerHTML: string; options: ArrayLike<{ value: string }> } | null,
+  sliceGrid: { reprojectable: boolean; supports?: { sourceView?: boolean | null } | null },
+  state: { held: string | null; mapsOffered: boolean },
+  targets: ReadonlyArray<{ value: string; label: string }>,
+  crossSection: boolean,
+): { held: string | null; mapsOffered: boolean; moved: boolean } {
+  const before = picker ? picker.value : "source";
+  const next = applyReprojectable(picker, sliceGrid, state.mapsOffered, targets);
+  let held = next.moved ? holdChoice(state.held, before) : state.held;
+  let moved = next.moved;
+  if (picker) {
+    const back = releasedChoice(held, Array.from(picker.options, (o) => o.value), next.offered, crossSection);
+    if (back !== null) {
+      picker.value = back;
+      held = null;
+      moved = true;
+    }
+  }
+  return { held, mapsOffered: next.offered, moved };
 }
 
 /** A panel control a grid can't use (#1036). The panel hides it, rather than
@@ -1057,16 +1192,45 @@ export function composeSliceNote(
   parts: ReadonlyArray<SliceNotePart>,
   partsB: ReadonlyArray<SliceNotePart> | null,
 ): string {
+  const { held, fieldB } = sliceNoteParts(parts, partsB);
+  return [...held, fieldB].filter((s) => !!s).join(" · ");
+}
+
+/** {@link composeSliceNote}'s pieces apart: each held dimension's phrase,
+ *  which the breadcrumb (#1057) makes a crumb each, and the Field B note,
+ *  `null` when there is none, which is no place in the file and so follows
+ *  the trail. */
+export function sliceNoteParts(
+  parts: ReadonlyArray<SliceNotePart>,
+  partsB: ReadonlyArray<SliceNotePart> | null,
+): { held: string[]; fieldB: string | null } {
   const one = (p: SliceNotePart) => p.name + " " + (p.coordinate !== null ? p.coordinate : "index " + p.index);
-  const note = parts.map(one);
+  let fieldB: string | null = null;
   if (partsB) {
     const differ = partsB.filter((b, i) => {
       const [a] = parts.slice(i, i + 1);
       return !a || a.index !== b.index;
     });
-    if (differ.length > 0) note.push("Field B at " + differ.map(one).join(", "));
+    if (differ.length > 0) fieldB = "Field B at " + differ.map(one).join(", ");
   }
-  return note.join(" · ");
+  return { held: parts.map(one), fieldB };
+}
+
+/** The separator between two crumbs of the header's breadcrumb (#1057), a
+ *  single right-pointing angle quotation mark between spaces. */
+export const CRUMB_SEPARATOR = " › ";
+
+/** The header's breadcrumb (#1057): where the field on screen is, from the
+ *  file or store down, `ERA5.nc › air › level 850 millibar › time
+ *  2024-01-01`, then the notes about the picture that are no place in the
+ *  file (a Compare map's Field B, a band limit) after a dot. Empty crumbs and
+ *  notes are left out. */
+export function composeBreadcrumb(
+  crumbs: ReadonlyArray<string | null | undefined>,
+  notes: ReadonlyArray<string | null | undefined> = [],
+): string {
+  const trail = crumbs.filter((s) => !!s).join(CRUMB_SEPARATOR);
+  return [trail, ...notes].filter((s) => !!s).join(" · ");
 }
 
 /** The dimensions a slice holds still, as {@link composeSliceNote} and the
@@ -1784,39 +1948,6 @@ export function composeProbeProvenance(p: ProbeProvenance): string {
   return [method].concat(sides).join(" · ");
 }
 
-/** The Export PNG color bar's labels, top to bottom: the max, the value the
- *  mid-height paints, and the min (a flat range has one value, and the one
- *  label), each by {@link formatReading} to
- *  four figures. The mid-height maps to the geometric mean under log10
- *  (mid-ramp = 10^((log min + log max)/2) = √(min·max)) and the arithmetic
- *  mean when linear; both ends are > 0 under log10 (the toggle needs a
- *  positive floor), so √(min·max) is well-defined. Matches scale_position in
- *  fieldglass-core::colormap (#331). The mean is the value the bar paints
- *  there, fraction and all, as the probe reads it: `1700000000` and
- *  `1700000001` frame `1700000000.5`, a fraction of a billion or more read
- *  to one decimal (#1450, #1458), and `0` and `5` frame `2.500`.
- *
- *  Ends four figures would read alike take decimals, and the middle with
- *  them (#1474, {@link rangeEndDecimals}). */
-export function colorbarLabels(min: number, max: number, log10: boolean, whole?: boolean): string[] {
-  // A flat range has one value, and the bar says it once (#1677): three
-  // labels would be the same text drawn over each other.
-  if (min === max) return [formatRangeEnd(max, 0, whole)];
-  const mid = log10 ? Math.sqrt(min * max) : (min + max) / 2;
-  const labels = (decimals: number) => [formatRangeEnd(max, decimals, whole), formatRangeEnd(mid, decimals, whole), formatRangeEnd(min, decimals, whole)];
-  const plain = labels(0);
-  // Any two labels reading alike (the ends, or the middle and an end:
-  // 101325 and 101326 frame 101325.5, which four figures write 101326) take
-  // the decimals that keep all three apart.
-  if (new Set(plain).size === 3) return plain;
-  const decimals = axisDecimals([min, mid, max], null, null);
-  const shown = decimals > 0 ? labels(decimals) : plain;
-  // Ends that differ but read alike at every figure the bar can give (1e22
-  // and 1e22 plus a part in 1e15) are one value to a reader: say it once
-  // (#1677).
-  return new Set(shown).size === 1 ? [shown[0]] : shown;
-}
-
 /** The decimals a range's two ends are written with when the color bar's four
  *  figures would read them alike (#1474): `101325.12` and `101325.18` Pa both
  *  read `101325`. Then the decimals that keep close values apart, as
@@ -1927,23 +2058,33 @@ export const VECTOR_KEY_LEFT_OFF = "No arrow key: the map is too small to fit on
  *  arrow not pointing east or west. */
 export const VECTOR_KEY_STRETCHED = "No arrow key: the map is stretched, so an arrow's length does not stand for one speed.";
 
-/** The Vectors row's note when the arrows' two messages are not a u/v pair,
+/** The Vectors row's note when the arrows' two fields are not a u/v pair,
  *  or are one in the wrong order (#1049). `pairing` is the addon's
  *  `ProjectedVectors.pairing`, which Rust reads from the parameter tables;
- *  `u` is this panel's message and `v` the V component pick. The arrows are
+ *  `u` is this panel's field and `v` the V component pick. The arrows are
  *  drawn either way. `"unknown"`, a pair whose parameters no table names, gets
  *  no note: there is nothing to say either way (#1142). */
 export function composeVectorPairingNote(pairing: string | null | undefined, u: string, v: string): string {
   if (pairing === "not_a_pair") {
-    return "These messages aren't a u/v pair (" + u + ", " + v + "). The arrows treat them as the u and v components.";
+    return "These fields aren't a u/v pair (" + u + ", " + v + "). The arrows treat them as the u and v components.";
   }
   if (pairing === "swapped") {
     return (
-      "These messages are a u/v pair the wrong way round: " + u + " is the v component and " + v +
+      "These fields are a u/v pair the wrong way round: " + u + " is the v component and " + v +
       " the u. For arrows that point the right way, open " + v + " and pick " + u + " as V."
     );
   }
   return "";
+}
+
+/** The Vectors row's note when the arrows' u and v state different units
+ *  (#1048), or one states none: the arrows' speeds, and the key, are u's. */
+export function composeVectorUnitsNote(u: string | null | undefined, v: string | null | undefined): string {
+  const [a, b] = [displayUnits(u), displayUnits(v)];
+  if (a === b) return "";
+  const said = (x: string) => (x ? "in " + x : "states no units");
+  return "U " + (a ? "is " : "") + said(a) + " and V " + (b ? "is " : "") + said(b)
+    + ". The key's speed is in U's units.";
 }
 
 /** The Vectors row's note when the arrows' u and v are at different levels

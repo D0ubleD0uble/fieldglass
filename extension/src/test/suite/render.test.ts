@@ -220,6 +220,8 @@ suite("Render pipeline", () => {
         height: 1,
         usedMin: 0,
         usedMax: 1,
+        maskedPixels: 0,
+        nonPositivePixels: 0,
         range: { usedMin: 0, usedMax: 1, rangeSource: "auto", center: null, outOfRange: "clamp", below: 0, above: 0, present: 2, total: 2 },
         usedLatMin: null,
         usedLatMax: null,
@@ -380,7 +382,7 @@ suite("Render pipeline", () => {
       [],
       [],
     );
-    const subtitle = /<div class="subtitle">([^<]*)<\/div>/.exec(html);
+    const subtitle = /<span class="crumbs" id="crumbs">([^<]*)<\/span>/.exec(html);
     assert.ok(subtitle && subtitle[1].includes("shown at T359 of T383"), subtitle?.[1] ?? "no subtitle");
 
     // The probe reads both: the T359 value the map shows (the color under the
@@ -1255,10 +1257,10 @@ suite("render-panel HTML", () => {
       const html = renderImagePanelHtml(fakeWebview(), m, "summary", [], []);
       // Read as a user reads it: the page keeps each dot with the text
       // before it by a no-break space (#1429).
-      return (/<div class="subtitle">([^<]*)<\/div>/.exec(html)?.[1] ?? "").replace(/&nbsp;/g, " ");
+      return (/<span class="crumbs" id="crumbs">([^<]*)<\/span>/.exec(html)?.[1] ?? "").replace(/&nbsp;/g, " ");
     };
-    assert.ok(subtitle(messages[0]).endsWith(" · member 7"), subtitle(messages[0]));
-    assert.ok(subtitle(messages[1]).endsWith(" · member 8"), subtitle(messages[1]));
+    assert.ok(subtitle(messages[0]).endsWith(" › member 7"), subtitle(messages[0]));
+    assert.ok(subtitle(messages[1]).endsWith(" › member 8"), subtitle(messages[1]));
 
     const table = (ms: MessageListing[]) =>
       renderHtml(fakeWebview(), "grib2", "/tmp/members.grib2", ms, undefined, undefined, false);
@@ -2012,7 +2014,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       supports: { contours: true, vectors: true, longCsv: true, zonalMean: true, bilinear: true, sourceView: true },
     });
     assert.ok(placed.offered.includes("equirectangular"), `got ${placed.offered.join(", ")}`);
-    assert.ok(placed.html.includes("NetCDF slice — latlon"), "the caption names the slice's family");
+    assert.ok(placed.html.includes("NetCDF slice — lat/lon"), "the caption names the slice's family, in display words (#1057)");
 
     // `lat_bnds` has no coordinate arrays: it draws in grid coordinates only.
     const unplaced = picker("lat_bnds");
@@ -2025,7 +2027,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.deepStrictEqual(unplaced.offered, ["source"], `got ${unplaced.offered.join(", ")}`);
     assert.match(unplaced.html, /<summary>Not available for this grid: Projection\b/, "the picker is hidden (#1036)");
     assert.ok(unplaced.html.includes(UNPLACED_REASON), "and the reason says the slice is not placed (#960)");
-    assert.ok(unplaced.html.includes("NetCDF slice — source"), "the caption says so too");
+    assert.ok(unplaced.html.includes("NetCDF slice — unplaced"), "the caption says so too");
   });
 
   test("a netcdf slice carries typeset units into the render panel", () => {
@@ -2089,6 +2091,8 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
         height: 1,
         usedMin: 0,
         usedMax: 1,
+        maskedPixels: 0,
+        nonPositivePixels: 0,
         range: { usedMin: 0, usedMax: 1, rangeSource: "auto", center: null, outOfRange: "clamp", below: 0, above: 0, present: 1, total: 1 },
         usedLatMin: null,
         usedLatMax: null,
@@ -2647,7 +2651,7 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
       registry(),
       combineOps(),
     );
-    const subtitle = /<div class="subtitle">([^<]*)<\/div>/.exec(html);
+    const subtitle = /<span class="crumbs" id="crumbs">([^<]*)<\/span>/.exec(html);
     assert.ok(subtitle, "the panel header has a subtitle line");
     assert.ok(meta.levelType, "fixture precondition: the message states a level type");
     const repeats = subtitle[1].split(meta.levelType).length - 1;

@@ -349,8 +349,8 @@ suite("A CF time is counted on its own calendar (#1033)", function () {
       state = await stepTime(panel, 2);
       const time = state.steppers?.main.find((s) => s.dim === 0);
       assert.strictEqual(time?.coordinate, "2001-01-01");
-      assert.ok(state.subtitle.endsWith(" · time 2001-01-01"), state.subtitle);
-      assert.ok(!state.subtitle.includes("2000-12-26"), state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" › time 2001-01-01"), state.breadcrumb);
+      assert.ok(!state.breadcrumb.includes("2000-12-26"), state.breadcrumb);
     } finally {
       close();
     }
@@ -361,7 +361,7 @@ suite("A CF time is counted on its own calendar (#1033)", function () {
     try {
       const state = await stepTime(panel, 2);
       assert.strictEqual(state.steppers?.main.find((s) => s.dim === 0)?.coordinate, "2000-12-26");
-      assert.ok(state.subtitle.endsWith(" · time 2000-12-26"), state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" › time 2000-12-26"), state.breadcrumb);
     } finally {
       close();
     }

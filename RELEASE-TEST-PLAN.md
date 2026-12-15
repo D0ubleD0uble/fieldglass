@@ -292,6 +292,10 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass-netcdf/tests/fixtures/h5py_string_attributes.h5`, `netcdf4_string_attributes.nc`, `h5py_many_empty_strings.h5` | 25 |
 | `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t383.grib2`, `spectral_simple_t63.grib2`, `healpix_n4_ring.grib2`, `eta_lambert_msg0.grib2`; `S: samples/mirs_swath.nc` | 27 |
+| `F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2` | 28 |
+| `B: samples/0.6.0/gfs_t_wind.grib2`, `mixed_1048.grib2`, `wind_1048.nc`, `wind_1048.zarr` | 29 |
+| `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`; `B: samples/0.6.0/ncep_air_daily_2024.nc` | 30 |
+| `B: samples/0.6.0/ncep_air_daily_2024.nc`; `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-netcdf/tests/fixtures/goes_geostationary.nc`, `crates/fieldglass-zarr/tests/fixtures/v3_crc32c_zstd`; `S: samples/gfs.grib2` | 32 |
 
 ---
 
@@ -573,7 +577,7 @@ small, and it is *not* a substitute for the per-feature sections below it.
       that can be clicked to draw, or a reason in the Rust form
       `FloatLayout { … }`.
 
-## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060)
+## 2. A slow render does not freeze VS Code, and Cancel stops it (#1060, #1527)
 
 `F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`. Its Mollweide
 map takes about a second to draw, long enough to watch. Open it and click
@@ -594,14 +598,20 @@ Render on its one message.
       Earth and press Cancel in the box before the map is drawn. The box goes
       at once, the status line reads `Canceled. The picture is the one drawn
       before.`, and the previous map stays. Pick Mollweide again at once: it
-      starts drawing at once and is drawn as usual, while the canceled map
-      finishes in the background. Failure looks like the new map arriving
+      starts drawing at once and is drawn as usual: the canceled map stopped
+      at its next row. Failure looks like the new map arriving
       after Cancel, no map being drawn after it, or the next map waiting for
       the canceled one to finish.
 - [ ] **Canceling again and again does not stall.** Switch Projection
       between Robinson and Mollweide and press Cancel after each, five times
       quickly. Every Cancel answers at once. Then pick Equal Earth and let it
-      draw: it is drawn within about five seconds, and no error is shown.
+      draw: it is drawn within about two seconds, and no error is shown.
+- [ ] **Cancel stops the work, not only the answer (#1527).** Open the
+      system monitor (`top`, or Task Manager) beside VS Code. Pick Robinson
+      and press Cancel at once. The Code process's CPU drops back within a
+      moment, rather than staying busy for the second or so the map would have
+      taken. Failure looks like a core held busy after Cancel, or a
+      `Developer: Reload Window` suggestion after canceling.
 - [ ] **A canceled map leaves its lines alone.** Tick Contours, pick Robinson
       and press Cancel before it is drawn. The contours of the previous map
       stay, and no `Contours:` error line or `No contours drawn` key appears.
@@ -839,7 +849,8 @@ that a `scale_factor` and `add_offset` unpack to kelvin.
 - [ ] **The integer reads without decimals.** Open the `.h5` file with
       *Open With…*, *Fieldglass Viewer*, and render `dset_szip`. Click
       near the four corners. The readout's values are `0`, `19`, `780` and
-      `799`. The color bar's two labels read `0` and `799`, the status
+      `799`. The color bar's end labels read `0` and `799`, the ticks
+      between them are whole numbers, the status
       line reads `range 0 … 799`, and the Color section's range fields hold
       `0` and `799`. Failure looks like `0.0000` and `799.00`, as 0.6 showed.
 - [ ] **A scaled integer keeps its decimals.** Open the `.nc` file and render
@@ -1303,6 +1314,15 @@ folder opens it without the picker, and that the menu entry is contributed for
 - [ ] **A selection opens each store.** Select `air_v3.zarr` and `air_v2.zarr`
       together, right-click one and choose the entry. Both stores open, each
       in its own tab. Failure looks like one tab, or the picker.
+- [ ] **A remote window offers it too (#2133).** Needs a Remote-SSH, WSL or
+      Dev Container window with the extension installed on the remote and a
+      `.zarr` folder there (copy `air_v3.zarr`). VS Code names the folder
+      `vscode-remote:` in the Explorer and the extension host sees `file:`, so
+      only a real remote window proves both. Right-click the folder.
+      *Open Zarr Store...* is in the menu and opens the store. Failure looks
+      like no entry, or a "skipped" warning naming the folder.
+      `extension/src/test/unit/store-schemes.test.ts` holds the `when` clause
+      against the handler's scheme list, not the window.
 
 ---
 
@@ -1533,6 +1553,123 @@ two lines read on the page.
       have values it reads `A decoded · B decoded`. Failure looks like a
       blank map point whose line says both sides are decoded.
 
+---
+
+## 28. Copy View, Save View, Open View and the PNG footer (#1528)
+
+That a saved view reopens with the same picture, that the clipboard holds
+the view, and that a PNG reads back to it are checked by
+`view-file.test.ts` in a real webview. What no test judges is the buttons'
+place, the messages' wording, and whether the footer reads well.
+
+**`F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2`**
+(open a message in a render panel).
+
+- [ ] **Copy View as JSON.** Set a colormap, Reverse, Flip Y and a manual
+      range, then press Copy View as JSON beside Export PNG. Paste into a
+      new untitled file: it is indented JSON with `"version": 2`, the file
+      under `source`, the message under `selection` with its `identity`, and
+      `"orientation": "flipped"`. The status line says the view was copied.
+      Failure looks like nothing on the clipboard, or `flipY` in the text.
+- [ ] **Save View… and Open View….** Press Save View…; the dialog offers
+      the PNG's name ending `.fgview.json` in the file's folder. Save it.
+      Close the panel and the editor. Right-click the `.fgview.json` in the
+      Explorer and choose Open View…. A panel opens on the same message with
+      the same picture and the same controls. Run Fieldglass: Open View… from
+      the Command Palette too, and pick the file. Failure looks like a panel
+      on another message, a control back at its default, or an error.
+- [ ] **A moved folder.** Move the folder holding the file and the view, and
+      open the view again: it still finds the file. Failure looks like
+      "could not be read".
+- [ ] **A view from elsewhere is refused in words.** Edit the saved view's
+      `source.uri` to `file://server/share/x.grib2` and open it: an error
+      names the host and nothing opens. Change `version` to `3`: the error
+      says a newer Fieldglass wrote it.
+- [ ] **The PNG footer.** Export PNG… and open the PNG. Under the map, one
+      gray line names the file, the parameter, the level and time, the
+      colormap (with "reversed" when set) and `Fieldglass` with this
+      version. Nothing overlaps the color bar. Then run Open View… and pick
+      the PNG: it opens the same view. Export once more to a folder beside
+      the file's (`../exports/`) and open that PNG too: it still finds the
+      file. Failure looks like a cut-off footer, "carries no Fieldglass
+      view", or "could not be read".
+
+---
+
+## 29. Wind arrows over a temperature map (#1048)
+
+That the arrows are the picked pair's and not the map's, that a pair on
+another grid is refused, that the pair survives the panel being written
+again, and that NetCDF and Zarr panels take two variables at the slice drawn,
+are held by `extension/src/test/suite/vector-any-pair.test.ts` on files it
+builds. What no test sees is whether the map reads well with both on it.
+
+**`B: samples/0.6.0/gfs_t_wind.grib2`**: the GFS 2 m temperature put in
+front of `gfs_wind.grib2`, on the same 0.25° grid:
+
+```sh
+cd samples/0.6.0
+D=$(date -u -d yesterday +%Y%m%d)
+curl -fsSL -o gfs_t2m.grib2 "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?dir=/gfs.${D}/00/atmos&file=gfs.t00z.pgrb2.0p25.f000&var_TMP=on&lev_2_m_above_ground=on"
+cat gfs_t2m.grib2 gfs_wind.grib2 > gfs_t_wind.grib2
+```
+
+- [ ] **priority. Temperature colors with wind arrows.** Draw message 0,
+      the TMP. The Vectors row reads U component UGRD and V component VGRD
+      before anything is touched. Tick Arrows. The map stays the
+      temperature, its color bar in K, and the arrows follow the 10 m wind:
+      round the lows, along the trade winds. The arrow key reads m s⁻¹, not
+      K. Failure looks like arrows that follow the temperature's pattern,
+      or a key in K.
+- [ ] **Picking the temperature as U is allowed.** Pick TMP as U. Arrows
+      still draw, with the note that TMP and VGRD aren't a u/v pair. Put U
+      back on UGRD and the note goes.
+- [ ] **The pair stays on a reload.** With U on UGRD and Arrows ticked, run
+      Developer: Reload Window. The panel comes back with the same U, V and
+      arrows.
+- [ ] **A pair on another grid is refused.** Make a file with the
+      temperature and a pair from another grid:
+      `cat gfs_t2m.grib2 ../../crates/fieldglass-grib2/tests/fixtures/rap_multi_field_uv_925mb.grib2 > mixed_1048.grib2`.
+      Open it, draw the TMP and tick Arrows: the row starts on the RAP pair,
+      messages 1 and 2. The Vectors row says `Vectors: the two fields are on different
+      grids and cannot be combined: their raster shape differs (A: …,
+      B: …)`, and no arrows draw.
+
+**`B: samples/0.6.0/wind_1048.nc`, `wind_1048.zarr`**: the samples have
+no wind on a NetCDF or Zarr grid, so this step builds a small file and its
+Zarr copy:
+
+```sh
+python3 -c "
+import numpy as np, xarray as xr
+t = np.arange(2); lat = np.linspace(-80, 80, 33); lon = np.arange(0, 360, 5.0)
+y, x = np.meshgrid(lat, lon, indexing='ij')
+u = np.stack([10 * np.cos(np.radians(y)), -10 * np.cos(np.radians(y))])
+v = np.stack([5 * np.sin(np.radians(x))] * 2)
+ds = xr.Dataset({
+  't2m': (('time', 'lat', 'lon'), np.stack([300 - 0.5 * abs(y)] * 2), {'standard_name': 'air_temperature', 'units': 'K'}),
+  'u10': (('time', 'lat', 'lon'), u, {'standard_name': 'eastward_wind', 'units': 'm s-1'}),
+  'v10': (('time', 'lat', 'lon'), v, {'standard_name': 'northward_wind', 'units': 'm s-1'}),
+}, coords={'time': t, 'lat': ('lat', lat, {'units': 'degrees_north'}), 'lon': ('lon', lon, {'units': 'degrees_east'})})
+ds.to_netcdf('wind_1048.nc'); ds.to_zarr('wind_1048.zarr', zarr_format=2, mode='w')
+"
+```
+
+- [ ] **NetCDF: arrows from two variables.** Open `wind_1048.nc` and draw
+      `t2m`. The Vectors row reads U component u10 and V component v10.
+      Tick Arrows: the arrows blow east at time 0 over the temperature
+      colors. Step time to 1: they turn to blow west.
+- [ ] **Zarr: the same.** Open `wind_1048.zarr` with Open Zarr Store, draw
+      `t2m`, and repeat the step above.
+- [ ] **A saved view keeps the pair.** On `gfs_t_wind.grib2` with the
+      temperature drawn, pick UGRD as V and VGRD as U, tick Arrows, then
+      Save View… beside the file and close the panel. Fieldglass: Open
+      View… on the saved file draws the temperature with the same arrows,
+      and the row reads VGRD as U and UGRD as V. Do the same on
+      `wind_1048.nc` with v10 as U and u10 as V.
+
+---
+
 ## 30. The pages follow the color theme: controls, focus, icons, motion, map colors (#1056)
 
 `extension/src/test/suite/theme-complete.test.ts` holds the computed colors
@@ -1581,6 +1718,178 @@ select's list, the check marks, the slider, and the icons.
       as before. Remove the setting: the lines go back to the theme's
       foreground.
 
+## 31. A control unavailable for now says why (#1058)
+
+`extension/src/test/suite/disabled-reasons.test.ts` holds each disabled
+control's tooltip, its label's tooltip and the text its `aria-describedby`
+names to the reason, and the reason to the state as the range changes. What
+no test sees is the tooltip appearing under the pointer, and a screen reader
+reading the reason.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `sst`.** Sea ice
+is below 0 °C, and `time` and `lev` hold one slice each.
+
+- [ ] **Log₁₀ names the minimum.** Hover Log₁₀ in the Color section: it is
+      grayed out and the tooltip reads `Log scale needs all values > 0;
+      current min −1.800`. Set Color Range to Manual with a minimum of 1:
+      Log₁₀ can be ticked and the tooltip is gone. Type `-3.2`: it is grayed
+      out again, reading `… manual min −3.2`. Failure looks like a gray box
+      with no tooltip, or a tooltip that keeps an old value.
+- [ ] **One-slice steppers.** Hover the `time` stepper: `Nothing to step:
+      time has only one slice`.
+- [ ] **Screen reader.** A disabled control is not in the Tab order, so
+      reach Log₁₀ while it is grayed out with the reader's own cursor: NVDA
+      (Windows) browse mode, Orca (Linux) caret navigation, or VoiceOver
+      (macOS) VO+arrow keys. The reader says the reason after the control's
+      name. Failure looks like the name alone. Reaching the reason with the
+      keyboard alone is #1059's.
+
+**`F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`**, slow to draw in Mollweide.
+
+- [ ] **Cancel.** Pick Mollweide and press Cancel while the busy line is up:
+      the line reads `Canceling…` and the grayed-out Cancel's tooltip reads
+      `Canceling: waiting for the drawing to stop` until the line goes.
+
+## 32. The header says where the field comes from, in plain words (#1057)
+
+`extension/src/test/suite/panel-breadcrumb.test.ts` holds the badge, the
+breadcrumb, the tab, the caption and the "Not available" reasons on a NetCDF
+file, a satellite-view NetCDF file, a Zarr store, a store whose root is an
+array, and a GRIB1 and a GRIB2 file. `extension/src/test/unit/grid-names.test.ts`
+holds every grid type the readers report to a display name. What no test sees
+is how the header looks and reads in a theme, and when the panel is narrow.
+
+**`B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`.**
+
+- [ ] **Breadcrumb.** Above the heading: a small `NetCDF` badge in the
+      theme's badge colors, then `ncep_air_daily_2024.nc › air › time
+      2024-01-01`. Step time: the time crumb follows. Failure looks like a
+      `·` line under the heading starting with the file name, the word
+      `message` anywhere on the page, or a badge that is hard to read in
+      Light, Dark or High Contrast.
+- [ ] **Narrow.** Make the panel narrow: the breadcrumb is cut short with
+      `…` on one line, never wrapped, and hovering it shows the whole trail.
+- [ ] **Caption.** The caption under the heading reads `lat/lon 144×73 → …`,
+      with no `latlon` or `source:`.
+- [ ] **PNG.** Export PNG…: the picture's line under the title still reads
+      `ncep_air_daily_2024.nc · time 2024-01-01`, as before.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `sst`.**
+
+- [ ] **A level crumb.** The breadcrumb names the held time and then the
+      held `lev`, each as its own crumb after `sst`.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/goes_geostationary.nc`, `Rad`.**
+
+- [ ] **Satellite view.** The caption reads `satellite view 6×6 → satellite
+      view (no reprojection)`, and the "Not available for this grid" line,
+      opened, ends `not yet supported for satellite view grids.` Export
+      CSV…: the prompt reads `CSV layout. The long layout is not yet
+      supported for satellite view grids.` Failure looks like `space_view`
+      or `satellite-view` anywhere, or two different sentences.
+
+**`F: crates/fieldglass-zarr/tests/fixtures/v3_crc32c_zstd`** (Open Zarr Store… on the folder).
+
+- [ ] **Root array.** The badge reads `Zarr`, the breadcrumb
+      `v3_crc32c_zstd › v3_crc32c_zstd`, the heading and the Variable picker
+      name `v3_crc32c_zstd`, and nothing reads `Variable 0`.
+
+**`S: samples/gfs.grib2`.**
+
+- [ ] **GRIB.** The badge reads `GRIB2`, the breadcrumb `gfs.grib2 ›
+      message N › <level> › <reference time> › <forecast>`, and the heading
+      still `Message N — …`. The message list's Grid column and a message's
+      Details read `lat/lon`.
+
+## 33. The color bar is an axis (#1064)
+
+`extension/src/test/suite/colorbar.test.ts` checks, through the real panel,
+that the ticks are round values that keep apart at 420 and 1200 px, that the
+triangles and the No data swatch appear only when they should, the log₁₀ and
+diverging ticks, the words a screen reader reads, and that the exported PNG's
+bar has the same ticks, units, name and colors as the screen's. What no test
+judges is whether the bar looks right: crisp, in the theme's colors, the
+caption readable.
+
+**`F: extension/src/test/fixtures/regular_latlon_surface.grib2`**, a
+temperature from 270.5 to 311.1 K with every cell present.
+
+- [ ] **priority. Ticks and caption.** Open message 0. The bar runs from
+      `311.1` at the top to `270.5` at the bottom with `300.0`, `290.0` and
+      `280.0` between, each beside a short tick mark. Up the bar's right side
+      reads `K · Viridis`, the units brighter than the name. Narrow the panel
+      to about 420 px: labels drop rather than overlap, and `311.1` stays.
+      Switch between a light and a dark theme: the labels and frame follow.
+      Failure looks like labels on top of each other, a blurry bar, or text
+      in the old theme's color.
+- [ ] **priority. Triangles only past a clipped end.** Set Color Range to
+      Manual, 280 to 300. A triangle in the top color sits above the ramp and
+      one in the bottom color below it. Set 260 to 320: both go. Set 260 to
+      300: only the top one. The map and heading do not move as they come
+      and go. Failure looks like a triangle on the automatic range.
+- [ ] **No swatch.** Nothing under the bar, also in Mollweide, where the
+      corners off the map are not cells with no value.
+- [ ] **priority. Screen and PNG side by side.** Export at 280 to 300 and
+      open the PNG next to the panel at the same zoom. Read down both bars:
+      the same tick values in the same order, each at the same fraction of
+      the ramp, the same triangles, the same caption words, and the same
+      colors along the ramp. The PNG's text is dark on white. Failure looks
+      like a tick on one bar and not the other, or a ramp whose colors shift
+      between them.
+- [ ] **priority. Contrast (WCAG 1.4.11).** In a dark and in a light theme,
+      zoom the screenshot until a tick mark and the bar's frame are several
+      pixels wide and pick their colors. Against the panel's background each
+      is at least 3:1, and the tick labels at least 4.5:1 (any contrast
+      checker). The same in the PNG, against white. Failure looks like a
+      frame or tick that fades into the background.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc`,
+`sst`**, land masked.
+
+- [ ] **priority. The No data swatch.** Under the bar is a hatched box filled
+      with the map's background, labeled `No data`, the same color as the
+      land. The caption reads `degree_C · Viridis`. Export a PNG in
+      equirectangular: the swatch is there too. Failure looks like a swatch
+      in a different color from the land, or none.
+- [ ] **The swatch follows the window.** In equirectangular, set Manual
+      bounds to latitude −30 to −10 and longitude −150 to −120, open South
+      Pacific: no swatch. Set 0 to 20 and 10 to 30, over Africa: the swatch
+      is back. Failure looks like a swatch over a map with no land.
+- [ ] **No data or ≤ 0.** Clear the bounds, set a Manual color range of 1
+      to 30 and tick Log₁₀. The swatch reads `No data or ≤ 0`, as the sea
+      ice near −1.8 has no logarithm. Untick Log₁₀: it reads `No data`
+      again. Failure looks like `No data` under log₁₀ here.
+
+A bar shorter than about 34 px on screen leaves the swatch out, as there is
+no room for it under the ramp, while an exported PNG, whose column is at
+least 58 px tall, always draws it. That is the one place the screen's bar and
+the PNG's differ.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`,
+`dset_szip`**, whole numbers from 0 to 799 (§9).
+
+- [ ] **Whole-number ticks.** Every label on the bar is a whole number,
+      such as `0`, `200`, `400`, `600`, `799`, with no decimals. Narrow the
+      panel: still none. Failure looks like `199.5` or `0.2`.
+
+**`F: extension/src/test/fixtures/cmc_wind_300_2010052400_p012.grib`**, a
+wind speed from 0.21 to 75.2.
+
+- [ ] **Log₁₀.** Tick Log₁₀. The ticks between the ends are 1, 2 and 5 times
+      a power of ten (`50.00`, `20.00`, `10.00`, `5.000` and so on), spaced
+      evenly per decade, and the caption ends `(log₁₀)`.
+
+**`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`.**
+
+- [ ] **Diverging.** Draw message 1 with Compare A − B and Field B message 2.
+      `0.000` is a tick halfway up, and the caption reads
+      `K · Balance (diverging, centered on 0: difference)`.
+- [ ] **Contours only.** Turn on Contours and tick Only: the contour key
+      stands where the bar was. Untick it: the bar comes back.
+- [ ] **Screen reader.** With NVDA, Orca or VoiceOver, move into the bar: it
+      is a group named Color bar, and reads the caption and the tick values
+      top to bottom, and the triangles' meaning when shown.
+
 ---
 
 ## No manual check
@@ -1616,6 +1925,11 @@ select's list, the check marks, the slider, and the icons.
   or in the extension changes. A `const _` check beside each constant, and in
   the `option_vocabulary!` macro, bounds `T::ALL` to the exact type
   `&'static [E]`, so it fails to compile if one goes back to an array.
+- **#1193, `rangeRefusal` in the conformance suite's errors.** The suite and
+  its runners only: nothing in the extension changes. The three
+  `error/invalid_option_range/*` cases replay an inverted color range through
+  the Rust runner, the napi addon (`render`) and the browser package, and the
+  new `range-hosts` CI job runs `range_hosts.mjs` on the built addon and bundle.
 - **#2059, `fieldglass-netcdf` groups, storage and fetch plans.** Rust API
   only: no host calls them, and nothing on the wire or in the extension
   changes. `crates/fieldglass-netcdf/tests/groups_storage_plans.rs` checks
@@ -1630,6 +1944,13 @@ select's list, the check marks, the slider, and the icons.
   picker, still to come; the entry names it only to say the extension can't
   pick CLAT and CLON from their own files yet. Section 17 covers what #420
   changes in the extension.
+- **#2131, Cancel leaves nothing of another field on the map.** Hitting
+  Cancel inside the moment the arrows, contours or zonal average are being
+  drawn depends on the machine's speed, so a manual check would pass or fail
+  by timing. `extension/src/test/suite/canceled-overlays.test.ts` holds each
+  request until Cancel is pressed, and checks the panel and the exported PNG
+  after each of the three arrow paths, the contours, the zonal average, a
+  cell's line plot and an unticked map layer, and that a canceled redraw of the same field keeps them.
 - **#1988, an ICON grid NetCDF file as the coordinates.** API only until
   #1987: the extension has no way yet to hand a file to `attachGrid`.
   `tests/icon_grid_netcdf.rs` places a synthetic grid's field from its grid
@@ -1767,6 +2088,12 @@ select's list, the check marks, the slider, and the icons.
   `crates/fieldglass/tests/damaged_is_decode.rs` patches one value of a
   committed GRIB1, GRIB2, Zarr or HDF5 fixture at a time and reads it
   through `Session`; the reader unit tests cover every value range.
+- **#1061, template numbers and newer tables editions are `unsupported`.**
+  A change to the code an error carries and to a HEALPix placement value.
+  No committed fixture has a grid template Fieldglass doesn't read, a
+  reserved value under a newer master tables version, or a local-use HEALPix
+  ordering, so none is a manual step. `damaged_is_decode.rs` patches them
+  into committed fixtures and reads them through `Session`.
 
 - **#1684, one `forecast_hours` contract.** The extension shows the
   `forecast` text, which does not change, and reads no `forecastHours`.
@@ -1787,12 +2114,6 @@ select's list, the check marks, the slider, and the icons.
   nothing a user sees changes. The `InternalApi` doctests in
   `fieldglass-netcdf`'s `lib.rs` hold `Hdf5Probe`'s private fields and its
   missing `Default`, and the format crates' suites pass over the new getters.
-- **#1527, `Session` is `Send` and `Sync`.** Rust API only so far: the
-  extension still runs the addon in its worker thread, and nothing a user sees
-  changes. `tests/session_is_send_sync.rs` fails to build if `Session` loses
-  either trait, and probes two reduced grids through one session from eight
-  threads against the answers one thread gets. The manual check arrives with
-  the extension's move to `AsyncTask`, the second half of #1527.
 
 - **The `fieldglass-geotiff` crate** (#1976). It reads a TIFF's structure and
   nothing in the extension or the npm package calls it yet, so there is
@@ -1884,6 +2205,26 @@ select's list, the check marks, the slider, and the icons.
   at the wrong level are refused naming both levels, and a tree of five
   shared nodes reads `[7]` with each node read once. The fuzz seed
   `timeout_chunk_btree_self_naming_leaf.h5` keeps the timeout's input.
+
+- **#2125, the drawer and file list on VS Code 1.85.** The release run's
+  Electron suite on VS Code 1.85.0 checks it: the map-first, narrow-toolbar
+  and one-editor suites measure the drawer, the list and the Bounds fields
+  there, and `css-floor.test.ts` fails a CSS function newer than Chromium 114
+  with no fallback before it. The manual pass runs on current VS Code.
+
+- **#2134, the source view after an ICON field.** The Electron test
+  `icon-source-view.test.ts` drives the real panel from the source view over an
+  ICON field and back to an ordinary message, and checks what is drawn and the
+  picker. The picker rules are unit-tested in `render-panel-shared.test.ts`.
+
+- **#2143, a canceled message pick in the GRIB editor.** Pressing Cancel
+  while a picked message is being drawn depends on the machine's speed, so a
+  manual check would pass or fail by timing. `canceled-pick.test.ts` holds the
+  pick's render in the real editor until Cancel is pressed, then changes the
+  colormap, and checks the picture, the list, Copy View, the view in Export
+  PNG and the tab title after each step. It covers one pick, two picks, a
+  recolor during a pick, the source view over an ICON field, a message
+  restored from a saved view, and a pick that fails.
 
 ## Recording the outcome
 

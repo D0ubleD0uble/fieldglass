@@ -237,6 +237,9 @@ pub mod render;
 pub mod session;
 #[cfg(feature = "render")]
 pub mod shader;
+// A view as a document every host reads and writes (#1528, ADR-0023).
+#[cfg(feature = "view")]
+pub mod view;
 // How a string option becomes a typed choice, with the nearest name suggested
 // for one that is not (#1075). On every build for the `with_*` setters and
 // the names of the option types every build has; what needs `UnknownName` is
@@ -382,6 +385,14 @@ pub use session::{
     axis_values, dimensions_of, findings_of, left_out_of, line_through, undecodable_of,
     undrawable_of, variables_of, vector_mismatch_of, vector_pairing_of,
 };
+/// A view as a document: which field, and how it is drawn (#1528).
+#[cfg(feature = "view")]
+pub use view::{
+    IDENTITY_KEYS, VIEW_PNG_KEYWORD, VIEW_VERSION, ViewAnimation, ViewCamera, ViewColormap,
+    ViewCompare, ViewContours, ViewLayer, ViewMode, ViewOverlays, ViewPlots, ViewProjection,
+    ViewRange, ViewSelection, ViewSource, ViewSpec, ViewVectors, png_with_view, read_view,
+    view_in_png, write_view,
+};
 
 // The seams a **host** implements, and the error they return. `Session::open`
 // takes bytes and `Session::open_store` takes an `impl ObjectSource`, so a host
@@ -410,6 +421,12 @@ pub use fieldglass_core::ScaleMode;
 pub use fieldglass_core::UnknownName;
 pub use fieldglass_core::bytes::ByteRange;
 pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, PrefetchedObjects};
+
+// Cancel a long call from another thread (#1527): run it under
+// `cancel::scope`, and it fails with `Error::Canceled` at its next row or
+// chunk once the flag is set. Ungated: every format's decode checks it.
+pub use fieldglass_core::cancel;
+
 /// `core`'s color palette table reader (#236). A host parses an imported
 /// `.cpt` once, keeps the lookup table [`ColorTable::lut`] compiles, and sends
 /// it as a [`ColormapChoice::Table`].

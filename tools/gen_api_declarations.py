@@ -323,8 +323,13 @@ def ts_single(schema: dict, kind: str, defs: dict, indent: str, where: str) -> s
         return array
     if kind == "object":
         if "properties" not in schema:
-            if schema.get("additionalProperties") is True:
+            loose = schema.get("additionalProperties")
+            if loose is True:
                 return "{ [key: string]: unknown }"
+            # A map keyed by name, such as a `BTreeMap<String, T>` (#1528).
+            if isinstance(loose, dict):
+                value = ts_type(loose, defs, indent, f"{where}[key]")
+                return f"{{ [key: string]: {value} }}"
             raise SchemaError(f"{where}: an object with no properties and no stated looseness")
         inner = indent + "  "
         body = object_body(schema, defs, inner, where)

@@ -744,9 +744,11 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
     // The most keys a directory can count, 65 535, in descending order: all
     // distinct, then the same with the last id repeating the first. A scan
     // per key compares about two billion pairs on the distinct one (6 s in a
-    // debug build); a sort takes milliseconds. Only the read is timed.
-    let n = u16::MAX;
-    let directory = |repeat: bool| {
+    // debug build); a sort takes milliseconds. Only the read is timed, and as
+    // a scaling: eight times the keys read in under 24 times the time (a sort
+    // is n log n, which measures about 10 here). A scan per key is quadratic,
+    // which is 64.
+    let directory = |n: u16, repeat: bool| {
         let mut dir: Vec<u16> = vec![1, 1, 0, n];
         for k in 0..n {
             let id = if repeat && k == n - 1 {
@@ -759,20 +761,28 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
         build_file(&[], LATLON, Some(&dir))
     };
     for repeat in [false, true] {
-        let bytes = directory(repeat);
-        let tiff = Tiff::read(&bytes[..]).unwrap();
-        let start = std::time::Instant::now();
-        let read = tiff.ifds()[0].geo_keys();
-        let elapsed = start.elapsed();
-        match (repeat, read) {
-            (false, Ok(Some(keys))) => assert_eq!(keys.keys().len(), usize::from(n)),
-            (true, Err(err)) => assert!(
-                matches!(err.kind(), FieldglassError::Parse(m) if m.contains("is stored twice")),
-                "{err:?}"
-            ),
-            (repeat, other) => panic!("repeat {repeat}: {other:?}"),
+        let (small, big) = (directory(8191, repeat), directory(u16::MAX, repeat));
+        let (small, big) = (
+            Tiff::read(&small[..]).unwrap(),
+            Tiff::read(&big[..]).unwrap(),
+        );
+        for (tiff, n) in [(&small, 8191u16), (&big, u16::MAX)] {
+            match (repeat, tiff.ifds()[0].geo_keys()) {
+                (false, Ok(Some(keys))) => assert_eq!(keys.keys().len(), usize::from(n)),
+                (true, Err(err)) => assert!(
+                    matches!(err.kind(), FieldglassError::Parse(m) if m.contains("is stored twice")),
+                    "{err:?}"
+                ),
+                (repeat, other) => panic!("repeat {repeat}: {other:?}"),
+            }
         }
-        assert!(elapsed.as_secs() < 2, "repeat {repeat}: {elapsed:?}");
+        let (small, big) = alternating(
+            9,
+            36,
+            || small.ifds()[0].geo_keys(),
+            || big.ifds()[0].geo_keys(),
+        );
+        assert_scales_linearly(&format!("repeat {repeat}"), 8, small, big);
     }
 }
 

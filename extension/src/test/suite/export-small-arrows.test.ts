@@ -19,7 +19,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
-import { exportColumnHeight, exportMapScale } from "../../render-panel";
+import { EXPORT_FOOTER_H, exportColumnHeight, exportMapScale } from "../../render-panel";
 import {
   decodePng,
   extensionPath,
@@ -106,7 +106,7 @@ suite("Export PNG of a small grid with arrows (#1944)", function () {
     assert.strictEqual(off.mapH, 31);
     // The scale the page used, from the PNG's height: the map's rows times it,
     // held to the color bar's column height.
-    const mapRows = on.png.height - 2 * MARGIN - TITLE_H;
+    const mapRows = on.png.height - 2 * MARGIN - TITLE_H - EXPORT_FOOTER_H;
     let scale = 0;
     for (let s = 1; s <= 16; s++) if (exportColumnHeight(off.mapH * s, true) === mapRows) scale = s;
     assert.ok(scale >= 1, `the PNG's map height ${mapRows} is a whole number of times ${off.mapH}`);
@@ -138,7 +138,7 @@ suite("Export PNG of a small grid with arrows (#1944)", function () {
       const file = path.join(dir, "pair.grib2");
       fs.writeFileSync(file, Buffer.concat([one, one]));
       const on = await exported(file, true, "gfs_arrows");
-      assert.strictEqual(on.png.height, 2 * MARGIN + TITLE_H + on.mapH, "the map is not scaled");
+      assert.strictEqual(on.png.height, 2 * MARGIN + TITLE_H + on.mapH + EXPORT_FOOTER_H, "the map is not scaled");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

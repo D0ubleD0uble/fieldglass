@@ -42,6 +42,7 @@ use napi::JsValue;
 use napi::bindgen_prelude::{
     Float64ArraySlice, FromNapiValue, Function, Object, Uint8Array, Uint32ArraySlice, Unknown,
 };
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 /// Open a GRIB1, GRIB2, NetCDF or GeoTIFF file, or a Zarr store zipped into
 /// one file (`.zarr.zip`, #2066), from its bytes. The format is detected from
@@ -187,8 +188,19 @@ pub fn wire_dispose(exports: Object, env: Env) -> napi::Result<()> {
 #[napi]
 #[derive(Debug)]
 pub struct Handle {
-    /// `None` once closed.
-    inner: Option<Inner>,
+    /// `None` once closed. Shared with the calls running off the host's
+    /// thread (`runOffThread`, #1527). `close` takes `&self`, so it works
+    /// while one runs: napi-rs holds a borrow of the handle until such a call
+    /// settles, and a `&mut self` method throws during it. It lets go of this
+    /// handle's share at once, and the call in flight finishes on its own.
+    /// The mutex is held only to take or copy the share, never during a call.
+    ///
+    /// Never take the read lock while this thread already holds it: std's
+    /// `RwLock` lets a waiting writer (`attachGrid`) in first, so the second
+    /// read would wait on the writer, which waits on the first read. Each
+    /// twin below takes it once, through [`inner`](Self::inner), and calls
+    /// no other twin while it holds it.
+    inner: Mutex<Option<Arc<RwLock<Inner>>>>,
 }
 
 /// The container a handle holds.
@@ -199,6 +211,47 @@ enum Inner {
     // Boxed: a NetCDF file carries its header reader beside its store.
     Netcdf(Box<NetcdfFile>),
     Zarr(ZarrStore),
+}
+
+/// A handle's container, shared: what one call reads through. Read it within
+/// the statement or block that asked for it.
+struct Shared(Arc<RwLock<Inner>>);
+
+impl Shared {
+    /// The container, held for reading.
+    fn read(&self) -> RwLockReadGuard<'_, Inner> {
+        // A panic under the lock leaves nothing half-changed: only
+        // `attachGrid` writes, and `Session::attach_grid` stages before it
+        // keeps.
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A GRIB container's message stream, held for reading. Only on a
+    /// container [`Handle::messages`] has checked.
+    fn stream(&self) -> Stream<'_> {
+        Stream(self.read())
+    }
+}
+
+/// A GRIB handle's container, held for reading: its message stream.
+struct Stream<'a>(RwLockReadGuard<'a, Inner>);
+
+impl std::ops::Deref for Stream<'_> {
+    type Target = MessageStream;
+
+    fn deref(&self) -> &MessageStream {
+        match &*self.0 {
+            Inner::Grib1(h) => &h.stream,
+            Inner::Grib2(h) => &h.stream,
+            // `messages` makes one of a GRIB file only.
+            Inner::Netcdf(_) | Inner::Zarr(_) => unreachable!("a stream of a GRIB file"),
+        }
+    }
+}
+
+/// A container, shared as [`Handle::inner`] holds it.
+fn shared(inner: Inner) -> Mutex<Option<Arc<RwLock<Inner>>>> {
+    Mutex::new(Some(Arc::new(RwLock::new(inner))))
 }
 
 /// A field a pipeline call draws: a message index, or one slice of a variable.
@@ -262,14 +315,25 @@ pub struct ContourSpacing {
     pub interval: Option<f64>,
 }
 
-/// Two messages drawn as arrows (#241), and how.
+/// Two fields drawn as arrows (#241), and how: two messages of a GRIB file, or
+/// two slices of a NetCDF or Zarr file (#1048).
 #[napi(object)]
 #[derive(Debug)]
 pub struct VectorPair {
-    /// The message holding the eastward (or grid-`x`) component.
-    pub u: u32,
-    /// The message holding the northward (or grid-`y`) component.
-    pub v: u32,
+    /// The field holding the eastward (or grid-`x`) component: a message
+    /// index, or a slice `{ variable, yDim, xDim, sliceIndices }`.
+    #[napi(ts_type = "GridField")]
+    pub u: serde_json::Value,
+    /// The field holding the northward (or grid-`y`) component, addressed as
+    /// `u` is.
+    #[napi(ts_type = "GridField")]
+    pub v: serde_json::Value,
+    /// The field the map colors, which the arrows are drawn over (#1048),
+    /// addressed as `u` is: for a combined map, its `a`. Given, `u` must line
+    /// up with it cell for cell, and a pair on another grid is refused in the
+    /// words a refused combine uses. Left out, nothing is asked of the map.
+    #[napi(ts_type = "GridField")]
+    pub over: Option<serde_json::Value>,
     /// Grid cells between arrows; left out, a spacing for about forty arrows
     /// across the raster.
     pub spacing: Option<u32>,
@@ -298,7 +362,7 @@ impl Handle {
     /// refusal kept. See `open_store`.
     pub(crate) fn from_store(path: String) -> Result<Self, RenderError> {
         Ok(Handle {
-            inner: Some(Inner::Zarr(ZarrStore::from_directory(path)?)),
+            inner: shared(Inner::Zarr(ZarrStore::from_directory(path)?)),
         })
     }
 
@@ -330,7 +394,9 @@ impl Handle {
                 });
             }
         };
-        Ok(Self { inner: Some(inner) })
+        Ok(Self {
+            inner: shared(inner),
+        })
     }
 
     /// How many warps this handle has planned (#1233): what a test counts to
@@ -338,7 +404,7 @@ impl Handle {
     /// same grid, does not warp again.
     #[cfg(test)]
     pub(crate) fn plans_made(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Grib1(h) => h.stream.warps.plans_made(),
             Inner::Grib2(h) => h.stream.warps.plans_made(),
             Inner::Netcdf(f) => f
@@ -354,7 +420,7 @@ impl Handle {
     /// (#1313).
     #[cfg(test)]
     pub(crate) fn probes_served(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Grib1(h) => h.stream.warps.probes_served(),
             Inner::Grib2(h) => h.stream.warps.probes_served(),
             Inner::Netcdf(f) => f
@@ -370,7 +436,7 @@ impl Handle {
     /// arrows no kept plan served (#1370, #1382).
     #[cfg(test)]
     pub(crate) fn targets_built(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Grib1(h) => h.stream.warps.targets_built(),
             Inner::Grib2(h) => h.stream.warps.targets_built(),
             Inner::Netcdf(f) => f
@@ -385,9 +451,9 @@ impl Handle {
     /// The store a store's handle holds, for a test that compares it with
     /// another; panics on any other container.
     #[cfg(test)]
-    pub(crate) fn zarr_store(&self) -> &ZarrStore {
-        match self.inner.as_ref().expect("an open handle") {
-            Inner::Zarr(h) => h,
+    pub(crate) fn with_zarr_store<R>(&self, read: impl FnOnce(&ZarrStore) -> R) -> R {
+        match &*self.held().read() {
+            Inner::Zarr(h) => read(h),
             _ => panic!("not a Zarr handle"),
         }
     }
@@ -396,7 +462,7 @@ impl Handle {
     /// to hold that a repaint of a slice already read decodes nothing.
     #[cfg(test)]
     pub(crate) fn zarr_decodes_made(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Zarr(h) => h.decodes.load(std::sync::atomic::Ordering::Relaxed),
             _ => panic!("not a Zarr handle"),
         }
@@ -406,7 +472,7 @@ impl Handle {
     /// slices or messages larger than it without millions of cells (#1319).
     #[cfg(test)]
     pub(crate) fn set_memo_cells(&self, cells: usize) {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Zarr(h) => h.slices.lock().expect("slice memo mutex").cells = cells,
             Inner::Netcdf(f) => {
                 let h = f.listed().expect("a NetCDF file with variables");
@@ -422,7 +488,7 @@ impl Handle {
     /// that a display read the kept entry.
     #[cfg(test)]
     pub(crate) fn memo_state(&self) -> (usize, u64) {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Zarr(h) => {
                 let m = h.slices.lock().expect("slice memo mutex");
                 (m.pair.len(), m.hits)
@@ -446,14 +512,26 @@ impl Handle {
     /// How many GRIB messages this handle has decoded or synthesized (#1803).
     #[cfg(test)]
     pub(crate) fn grib_decodes_made(&self) -> u64 {
-        let stream = self.messages("a test").expect("a GRIB handle");
+        let shared = self.messages("a test").expect("a GRIB handle");
+        let stream = shared.stream();
         stream.decodes.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Panic while holding a GRIB handle's value memo, poisoning it: what
+    /// `off_thread`'s panic test runs.
+    #[cfg(test)]
+    pub(crate) fn panic_holding_value_memo(&self) -> ! {
+        let shared = self.messages("a test").expect("a GRIB handle");
+        let stream = shared.stream();
+        let _held = stream.values.lock();
+        panic!("a test panic holding the value memo");
     }
 
     /// How many messages a GRIB handle's value memo holds (#1803).
     #[cfg(test)]
     pub(crate) fn memo_len(&self) -> usize {
-        let stream = self.messages("a test").expect("a GRIB handle");
+        let shared = self.messages("a test").expect("a GRIB handle");
+        let stream = shared.stream();
         stream
             .values
             .lock()
@@ -465,7 +543,7 @@ impl Handle {
     /// How many NetCDF planes this handle has decoded (#1319).
     #[cfg(test)]
     pub(crate) fn netcdf_decodes_made(&self) -> u64 {
-        match self.inner.as_ref().expect("an open handle") {
+        match &*self.held().read() {
             Inner::Netcdf(f) => f
                 .listed()
                 .expect("a NetCDF file with variables")
@@ -475,25 +553,46 @@ impl Handle {
         }
     }
 
-    /// The container, or the refusal a closed handle gives.
-    fn inner(&self) -> Result<&Inner, RenderError> {
+    /// The container, shared, or the refusal a closed handle gives. Its read
+    /// guard is not to be taken again while one is alive (see [`Handle`]).
+    fn inner(&self) -> Result<Shared, RenderError> {
+        // Nothing panics while the mutex is held: it only copies a pointer.
         self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .ok_or_else(|| Error::closed("handle").into())
+            .map(|inner| Shared(Arc::clone(inner)))
+            .ok_or_else(|| RenderError::from(Error::closed("handle")))
     }
 
-    /// The message stream behind a GRIB handle, or the refusal `called` gets on
-    /// a variable container.
-    fn messages(&self, called: &str) -> Result<&MessageStream, RenderError> {
-        match self.inner()? {
-            Inner::Grib1(h) => Ok(&h.stream),
-            Inner::Grib2(h) => Ok(&h.stream),
-            Inner::Netcdf(_) | Inner::Zarr(_) => Err(wrong_addressing(
+    /// [`inner`](Self::inner) of an open handle, for a test.
+    #[cfg(test)]
+    fn held(&self) -> Shared {
+        self.inner().expect("an open handle")
+    }
+
+    /// The handle a call off the host's thread works through: this one's
+    /// container, shared, so a `close` while it runs frees nothing under it.
+    pub(crate) fn share(&self) -> Result<Self, RenderError> {
+        let Shared(inner) = self.inner()?;
+        Ok(Self {
+            inner: Mutex::new(Some(inner)),
+        })
+    }
+
+    /// A GRIB handle's container, shared, whose stream [`Shared::stream`]
+    /// reads; or the refusal `called` gets on a variable container.
+    fn messages(&self, called: &str) -> Result<Shared, RenderError> {
+        let shared = self.inner()?;
+        if matches!(&*shared.read(), Inner::Grib1(_) | Inner::Grib2(_)) {
+            Ok(shared)
+        } else {
+            Err(wrong_addressing(
                 Addressing::Variables,
                 &format!(
                     "`{called}` addresses a message; call `decodeSlice` or `variables` instead"
                 ),
-            )),
+            ))
         }
     }
 }
@@ -642,7 +741,7 @@ impl Fields for ContourSpacing {
 }
 
 impl Fields for VectorPair {
-    const FIELDS: &'static [&'static str] = &["u", "v", "spacing", "componentFrame"];
+    const FIELDS: &'static [&'static str] = &["u", "v", "over", "spacing", "componentFrame"];
 }
 
 /// The keys of a decode options object, which serde reads (#1075). Checked
@@ -975,9 +1074,18 @@ impl Handle {
     /// collector runs. `[Symbol.dispose]` is the same method, so `using handle
     /// = open(bytes)` closes it at the end of the block. Calling it twice is
     /// harmless; any other call on a closed handle throws.
+    ///
+    /// It works while a `runOffThread` call runs: that call keeps its own
+    /// share and settles as usual, and only then is the file freed.
     #[napi]
-    pub fn close(&mut self) {
-        self.inner = None;
+    pub fn close(&self) {
+        let share = self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        // Freed here, with the mutex already released.
+        drop(share);
     }
 
     /// `"grib1"`, `"grib2"`, `"netcdf"`, `"zarr"` or `"geotiff"`.
@@ -1369,11 +1477,13 @@ impl Handle {
             .map_err(throw)
     }
 
-    /// Arrows for a vector field built from two messages (#241), in the pixel
-    /// space the coastlines come back in. One arrow is one run of five
-    /// vertices. Refused when the two are not on the same grid (#793) or state
-    /// different component frames (#805); drawn, with `pairing` saying so,
-    /// when they are not a u/v pair at all (#1049).
+    /// Arrows for a vector field built from two messages, or two slices of a
+    /// NetCDF or Zarr file (#241, #1048), in the pixel space the coastlines
+    /// come back in. One arrow is one run of five vertices. Refused when the
+    /// two are not on the same grid (#793), when `u` is not on the grid of the
+    /// field `over` names (#1048), or when they state different component
+    /// frames (#805); drawn, with `pairing` saying so, when they are not a u/v
+    /// pair at all (#1049).
     #[napi(js_name = "projectVectors")]
     pub fn project_vectors_for_js(
         &self,
@@ -1487,7 +1597,7 @@ impl Handle {
 impl Handle {
     /// See `format_for_js`.
     pub(crate) fn format(&self) -> Result<serde_json::Value, RenderError> {
-        let format = match self.inner()? {
+        let format = match &*self.inner()?.read() {
             Inner::Grib1(h) => h.stream.session.format(),
             Inner::Grib2(h) => h.stream.session.format(),
             Inner::Netcdf(_) => SourceFormat::NetCdf,
@@ -1498,7 +1608,7 @@ impl Handle {
 
     /// See `addressing_for_js`.
     pub(crate) fn addressing(&self) -> Result<serde_json::Value, RenderError> {
-        let addressing = match self.inner()? {
+        let addressing = match &*self.inner()?.read() {
             Inner::Grib1(_) | Inner::Grib2(_) => Addressing::Messages,
             Inner::Netcdf(_) | Inner::Zarr(_) => Addressing::Variables,
         };
@@ -1507,7 +1617,7 @@ impl Handle {
 
     /// See `count_for_js`.
     pub(crate) fn count(&self) -> Result<u32, RenderError> {
-        Ok(match self.inner()? {
+        Ok(match &*self.inner()?.read() {
             Inner::Grib1(h) => h.count(),
             Inner::Grib2(h) => h.count(),
             Inner::Netcdf(_) => 0,
@@ -1517,18 +1627,22 @@ impl Handle {
 
     /// See `message_for_js`.
     pub(crate) fn message(&self, index: u32) -> Result<serde_json::Value, RenderError> {
-        let stream = self.messages("message")?;
+        let shared = self.messages("message")?;
+        let stream = shared.stream();
         to_js(serde_json::to_value(stream.session.message(index)?))
     }
 
     /// See `attach_grid_for_js`.
     pub(crate) fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), RenderError> {
-        let stream = match self.inner.as_mut() {
-            None => return Err(Error::closed("handle").into()),
-            Some(Inner::Grib1(h)) => &mut h.stream,
-            Some(Inner::Grib2(h)) => &mut h.stream,
+        let shared = self.inner()?;
+        // The one writer, and a rare one. From JS it cannot overlap a
+        // `runOffThread` call: napi-rs refuses `&mut self` while one runs.
+        let mut inner = shared.0.write().unwrap_or_else(PoisonError::into_inner);
+        let stream = match &mut *inner {
+            Inner::Grib1(h) => &mut h.stream,
+            Inner::Grib2(h) => &mut h.stream,
             // As `Session::attach_grid` refuses a container of variables.
-            Some(Inner::Netcdf(_) | Inner::Zarr(_)) => {
+            Inner::Netcdf(_) | Inner::Zarr(_) => {
                 return Err(wrong_addressing(
                     Addressing::Variables,
                     "`attachGrid` places messages on a §3.101 grid, and a container of \
@@ -1542,13 +1656,14 @@ impl Handle {
 
     /// See `message_listing_for_js`.
     pub(crate) fn message_listing(&self, index: u32) -> Result<serde_json::Value, RenderError> {
-        let stream = self.messages("messageListing")?;
+        let shared = self.messages("messageListing")?;
+        let stream = shared.stream();
         to_js(serde_json::to_value(stream.session.message_listing(index)?))
     }
 
     /// See `variables_for_js`.
     pub(crate) fn variables(&self) -> Result<Vec<VariableInfo>, RenderError> {
-        Ok(match self.inner()? {
+        Ok(match &*self.inner()?.read() {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1560,7 +1675,7 @@ impl Handle {
 
     /// See `left_out_for_js`.
     pub(crate) fn left_out(&self) -> Result<serde_json::Value, RenderError> {
-        let arrays = match self.inner()? {
+        let arrays = match &*self.inner()?.read() {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f.listed().map(|h| h.session.left_out()).unwrap_or_default(),
             Inner::Zarr(h) => h.session.left_out(),
@@ -1570,7 +1685,7 @@ impl Handle {
 
     /// See `undecodable_for_js`.
     pub(crate) fn undecodable(&self) -> Result<serde_json::Value, RenderError> {
-        let arrays = match self.inner()? {
+        let arrays = match &*self.inner()?.read() {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1583,7 +1698,7 @@ impl Handle {
 
     /// See `undrawable_for_js`.
     pub(crate) fn undrawable(&self) -> Result<serde_json::Value, RenderError> {
-        let arrays = match self.inner()? {
+        let arrays = match &*self.inner()?.read() {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1596,7 +1711,7 @@ impl Handle {
 
     /// See `dimensions_for_js`.
     pub(crate) fn dimensions(&self) -> Result<serde_json::Value, RenderError> {
-        let dimensions = match self.inner()? {
+        let dimensions = match &*self.inner()?.read() {
             Inner::Grib1(_) | Inner::Grib2(_) => Vec::new(),
             Inner::Netcdf(f) => f
                 .listed()
@@ -1609,7 +1724,7 @@ impl Handle {
 
     /// See `vector_pairing_for_js`.
     pub(crate) fn vector_pairing(&self, u: u32, v: u32) -> Result<serde_json::Value, RenderError> {
-        let pairing = match self.inner()? {
+        let pairing = match &*self.inner()?.read() {
             Inner::Grib1(h) => h.stream.session.vector_pairing(u, v)?,
             Inner::Grib2(h) => h.stream.session.vector_pairing(u, v)?,
             Inner::Netcdf(f) => f.store()?.session.vector_pairing(u, v)?,
@@ -1620,7 +1735,7 @@ impl Handle {
 
     /// See `vector_mismatch_for_js`.
     pub(crate) fn vector_mismatch(&self, u: u32, v: u32) -> Result<serde_json::Value, RenderError> {
-        let mismatch = match self.inner()? {
+        let mismatch = match &*self.inner()?.read() {
             Inner::Grib1(h) => h.stream.session.vector_mismatch(u, v)?,
             Inner::Grib2(h) => h.stream.session.vector_mismatch(u, v)?,
             Inner::Netcdf(f) => f.store()?.session.vector_mismatch(u, v)?,
@@ -1633,7 +1748,7 @@ impl Handle {
     pub(crate) fn find_messages(&self, filter: serde_json::Value) -> Result<Vec<u32>, RenderError> {
         refuse_unknown_keys(&filter, MESSAGE_FILTER_FIELDS)?;
         let filter: MessageFilter = read_request(filter, "filter")?;
-        match self.inner()? {
+        match &*self.inner()?.read() {
             Inner::Grib1(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Grib2(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Zarr(h) => Ok(h.session.find_messages(&filter)?),
@@ -1646,7 +1761,7 @@ impl Handle {
 
     /// See `variable_for_js`.
     pub(crate) fn variable(&self, name: &str) -> Result<serde_json::Value, RenderError> {
-        let variable = match self.inner()? {
+        let variable = match &*self.inner()?.read() {
             Inner::Grib1(h) => h.stream.session.variable(name)?,
             Inner::Grib2(h) => h.stream.session.variable(name)?,
             Inner::Zarr(h) => h.session.variable(name)?,
@@ -1662,7 +1777,7 @@ impl Handle {
 
     /// See `metadata_for_js`.
     pub(crate) fn metadata(&self) -> Result<DatasetMeta, RenderError> {
-        match self.inner()? {
+        match &*self.inner()?.read() {
             Inner::Netcdf(h) => Ok(h.metadata()),
             _ => Err(Error::unsupported(
                 "`metadata` describes a NetCDF file, and this handle holds another \
@@ -1680,7 +1795,7 @@ impl Handle {
         options: Option<serde_json::Value>,
     ) -> Result<DecodedGrid, RenderError> {
         let options = decode_options(options)?;
-        on_messages!(self.inner()?, |h| h.decode(index, &options)).ok_or_else(|| {
+        on_messages!(&*self.inner()?.read(), |h| h.decode(index, &options)).ok_or_else(|| {
             wrong_addressing(
                 Addressing::Variables,
                 "`decode` addresses a message; call `decodeSlice` instead",
@@ -1696,7 +1811,7 @@ impl Handle {
     ) -> Result<DecodedGrid, RenderError> {
         let slice: SliceRequest = read_request(slice, "slice")?;
         let options = decode_options(options)?;
-        match self.inner()? {
+        match &*self.inner()?.read() {
             Inner::Netcdf(h) => h.store()?.decode_slice(&slice, &options),
             Inner::Zarr(h) => h.decode_slice(&slice, &options),
             Inner::Grib1(_) | Inner::Grib2(_) => Err(wrong_addressing(
@@ -1714,7 +1829,7 @@ impl Handle {
     ) -> Result<LineResult, RenderError> {
         let line: LineRequest = read_request(line, "line")?;
         let options = decode_options(options)?;
-        on_slices!(self.inner()?, |h| h.line(
+        on_slices!(&*self.inner()?.read(), |h| h.line(
             line.variable,
             line.along_dim,
             line.slice_indices.clone(),
@@ -1744,7 +1859,7 @@ impl Handle {
             .into());
         }
         let options = decode_options(options)?;
-        on_slices!(self.inner()?, |h| h
+        on_slices!(&*self.inner()?.read(), |h| h
             .line_combined(&a, &b, read_b, &op, &options))
         .ok_or_else(|| {
             wrong_addressing(
@@ -1761,6 +1876,7 @@ impl Handle {
         options: Option<serde_json::Value>,
     ) -> Result<DisplayGrid, RenderError> {
         self.messages("decodeDisplay")?
+            .stream()
             .decode_display(index, options)
     }
 
@@ -1771,7 +1887,7 @@ impl Handle {
         full_stats: Option<serde_json::Value>,
         options: &RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
-        self.inner()?;
+        drop(self.inner()?);
         render_display_grid(field, full_stats, options)
     }
 
@@ -1800,7 +1916,7 @@ impl Handle {
         let field = match grid_target(target)? {
             GridTarget::One(f) | GridTarget::Combined { a: f, .. } => f,
         };
-        match (self.inner()?, field) {
+        match (&*self.inner()?.read(), field) {
             (Inner::Grib1(h), GridField::Message(i)) => {
                 Ok(h.project_overlay(i, options, latlon, ring_lengths)?)
             }
@@ -1831,6 +1947,7 @@ impl Handle {
         let VectorPair {
             u,
             v,
+            over,
             spacing,
             component_frame,
         } = pair;
@@ -1838,24 +1955,57 @@ impl Handle {
             .map(|name| name.parse::<fieldglass::ComponentFrame>())
             .transpose()
             .map_err(Error::from)?;
-        on_messages!(self.inner()?, |h| h.project_vectors(
-            u,
-            v,
-            options,
-            spacing,
-            component_frame
-        ))
-        .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Variables,
-                "`projectVectors` pairs two messages, and this handle holds variables",
-            )
-        })?
+        // Under the read lock (#1527), as every other read of the handle is.
+        let shared = self.inner()?;
+        let guard = shared.read();
+        let inner: &Inner = &guard;
+        let fields = (
+            grid_field(u)?,
+            grid_field(v)?,
+            over.map(grid_field).transpose()?,
+        );
+        // The three are addressed as the handle's container is: all messages,
+        // or all slices.
+        let messages = || match fields.clone() {
+            (GridField::Message(u), GridField::Message(v), None) => Ok((u, v, None)),
+            (GridField::Message(u), GridField::Message(v), Some(GridField::Message(o))) => {
+                Ok((u, v, Some(o)))
+            }
+            _ => Err(wrong_target(inner)),
+        };
+        let slices = || match fields.clone() {
+            (GridField::Slice(u), GridField::Slice(v), None) => Ok((u, v, None)),
+            (GridField::Slice(u), GridField::Slice(v), Some(GridField::Slice(o))) => {
+                Ok((u, v, Some(o)))
+            }
+            _ => Err(wrong_target(inner)),
+        };
+        match inner {
+            Inner::Grib1(h) => {
+                let (u, v, over) = messages()?;
+                h.project_vectors(u, v, over, options, spacing, component_frame)
+            }
+            Inner::Grib2(h) => {
+                let (u, v, over) = messages()?;
+                h.project_vectors(u, v, over, options, spacing, component_frame)
+            }
+            Inner::Netcdf(h) => {
+                let (u, v, over) = slices()?;
+                h.store()?
+                    .project_vectors(&u, &v, over.as_ref(), options, spacing, component_frame)
+            }
+            Inner::Zarr(h) => {
+                let (u, v, over) = slices()?;
+                h.project_vectors(&u, &v, over.as_ref(), options, spacing, component_frame)
+            }
+        }
     }
 
     /// See `zonal_mean_for_js`.
     pub(crate) fn zonal_mean(&self, target: serde_json::Value) -> Result<LineResult, RenderError> {
-        let inner = self.inner()?;
+        let shared = self.inner()?;
+        let held = shared.read();
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => Ok(h.zonal_mean(i)?),
@@ -1895,7 +2045,9 @@ impl Handle {
         field: serde_json::Value,
         format: String,
     ) -> Result<Vec<u8>, RenderError> {
-        let inner = self.inner()?;
+        let shared = self.inner()?;
+        let held = shared.read();
+        let inner = &*held;
         let field = grid_field(field)?;
         let format: fieldglass::CsvFormat = format.parse().map_err(Error::from)?;
         Ok(match (inner, field) {
@@ -1915,7 +2067,7 @@ impl Handle {
     /// See `slice_grid_for_js`.
     pub(crate) fn slice_grid(&self, axes: &SliceAxes) -> Result<SliceGrid, RenderError> {
         let variable = axes.variable;
-        on_slices!(self.inner()?, |h| h
+        on_slices!(&*self.inner()?.read(), |h| h
             .slice_grid(variable, axes.y_dim, axes.x_dim))
         .ok_or_else(|| {
             wrong_addressing(
@@ -1932,7 +2084,7 @@ impl Handle {
         variable: u32,
         dim: u32,
     ) -> Result<serde_json::Value, RenderError> {
-        on_slices!(self.inner()?, |h| h.axis_values(variable, dim)).ok_or_else(|| {
+        on_slices!(&*self.inner()?.read(), |h| h.axis_values(variable, dim)).ok_or_else(|| {
             wrong_addressing(
                 Addressing::Messages,
                 "`axisValues` reads a variable's axis, and this handle holds messages",
@@ -1942,7 +2094,7 @@ impl Handle {
 
     /// See `set_p1_for_js`: the edited file's bytes.
     pub(crate) fn set_p1(&self, index: u32, value: u32) -> Result<Vec<u8>, RenderError> {
-        match self.inner()? {
+        match &*self.inner()?.read() {
             Inner::Grib1(h) => Ok(h.patched_p1_bytes(index, value)?),
             _ => Err(Error::unsupported(
                 "`setP1` edits a GRIB1 message, and this handle holds another container"
@@ -1961,7 +2113,9 @@ impl Handle {
         target: serde_json::Value,
         options: RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
-        let inner = self.inner()?;
+        let shared = self.inner()?;
+        let held = shared.read();
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.render_grid(i, options),
@@ -2020,7 +2174,9 @@ impl Handle {
         options: RenderOptions,
         interval: Option<f64>,
     ) -> Result<ProjectedOverlay, RenderError> {
-        let inner = self.inner()?;
+        let shared = self.inner()?;
+        let held = shared.read();
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => {
@@ -2095,7 +2251,9 @@ impl Handle {
         px: u32,
         py: u32,
     ) -> Result<Option<ProbeResult>, RenderError> {
-        let inner = self.inner()?;
+        let shared = self.inner()?;
+        let held = shared.read();
+        let inner = &*held;
         match grid_target(target)? {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.probe(i, options, px, py),
@@ -2371,7 +2529,7 @@ mod tests {
 
     #[test]
     fn a_closed_handle_refuses_every_call_and_closes_twice() {
-        let mut handle = Handle::from_vec(GRIB2.to_vec()).expect("opens");
+        let handle = Handle::from_vec(GRIB2.to_vec()).expect("opens");
         handle.close();
         handle.close();
         let e = handle.count().expect_err("closed");
@@ -2538,7 +2696,9 @@ mod tests {
         let forward = combined(sst, ssta);
         let backward = combined(ssta, sst);
         assert_eq!(forward.used_min.map(|v| -v), backward.used_max);
-        let Some(Inner::Netcdf(file)) = &handle.inner else {
+        let shared = handle.held();
+        let held = shared.read();
+        let Inner::Netcdf(file) = &*held else {
             panic!("a NetCDF handle");
         };
         // The file's store numbers variables as the listing does (#1807).
@@ -2987,8 +3147,9 @@ mod tests {
              (expected \"long\" or \"matrix\")",
         );
         let pair = |frame: &str| VectorPair {
-            u: 0,
-            v: 0,
+            u: 0.into(),
+            v: 0.into(),
+            over: None,
             spacing: None,
             component_frame: Some(frame.to_string()),
         };
@@ -3553,9 +3714,374 @@ mod tests {
         );
     }
 
+    /// The arrows' pair, the map's field and the alignment between them
+    /// (#1048): a GRIB pair drawn over another message on its grid is the
+    /// pair's arrows, and a pair on another grid than the map's is refused
+    /// in the words a refused combine uses, naming the map's grid as `A`.
+    #[test]
+    fn project_vectors_over_another_message_checks_its_grid() {
+        // uv_pairs.grib2's four messages share a grid; the appended message
+        // is regular_latlon_surface.grib2's, on another.
+        let grib = Handle::from_vec([UV_GRIB2, GRIB2].concat()).expect("opens");
+        let pair = |over: Option<u32>| VectorPair {
+            u: 0.into(),
+            v: 1.into(),
+            over: over.map(Into::into),
+            spacing: Some(8),
+            component_frame: None,
+        };
+        let alone = grib
+            .project_vectors(pair(None), opts("source"))
+            .expect("the pair alone");
+        let over = grib
+            .project_vectors(pair(Some(2)), opts("source"))
+            .expect("over a message on the pair's grid");
+        assert!(!alone.xy.is_empty(), "arrows were drawn");
+        assert_eq!(over.xy.to_vec(), alone.xy.to_vec(), "the pair's own arrows");
+        assert_eq!(over.pairing, alone.pairing);
+
+        let e = grib
+            .project_vectors(pair(Some(4)), opts("source"))
+            .expect_err("a map on another grid");
+        assert_eq!(code(&e), Some("unsupported"), "{e}");
+        let text = e.to_string();
+        assert!(
+            text.contains("the two fields are on different grids and cannot be combined"),
+            "{text}"
+        );
+        // The map's grid is A and the pair's u is B: the other way round
+        // names the pair's shape first.
+        let reversed = Handle::from_vec([UV_GRIB2, GRIB2].concat())
+            .expect("opens")
+            .project_vectors(
+                VectorPair {
+                    u: 4.into(),
+                    v: 4.into(),
+                    over: Some(0.into()),
+                    spacing: Some(8),
+                    component_frame: None,
+                },
+                opts("source"),
+            )
+            .expect_err("the other way round");
+        let shapes = |t: &str| {
+            let a = t.split("(A: ").nth(1).expect("names A");
+            let (a, b) = a.split_once(", B: ").expect("names B");
+            (a.to_string(), b.trim_end_matches(')').to_string())
+        };
+        let (a, b) = shapes(&text);
+        assert_ne!(a, b, "{text}");
+        assert_eq!(shapes(&reversed.to_string()), (b, a), "{reversed}");
+
+        // A slice is not a message.
+        let e = grib
+            .project_vectors(
+                VectorPair {
+                    over: Some(
+                        json!({ "variable": 0, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                    ),
+                    ..pair(None)
+                },
+                opts("source"),
+            )
+            .expect_err("a slice over a message");
+        assert_eq!(code(&e), Some("wrong_addressing"), "{e}");
+    }
+
+    /// A classic NetCDF file on a CF Lambert conformal grid (the `lcc`
+    /// mapping of `cf_projected_mappings.nc`, 3 x 4 cells of 1000 km), with
+    /// one wind given twice: as `x_wind` / `y_wind`, along the grid's axes,
+    /// and as `eastward_wind` / `northward_wind`. Built here because no
+    /// committed file has components on a projected grid.
+    fn lambert_winds() -> Vec<u8> {
+        enum Value<'a> {
+            Text(&'a str),
+            Doubles(&'a [f64]),
+        }
+        fn name(b: &mut Vec<u8>, s: &str) {
+            b.extend(u32::try_from(s.len()).expect("short").to_be_bytes());
+            b.extend(s.as_bytes());
+            b.resize(b.len().next_multiple_of(4), 0);
+        }
+        fn attributes(b: &mut Vec<u8>, attrs: &[(&str, Value)]) {
+            b.extend(0x0Cu32.to_be_bytes());
+            b.extend(u32::try_from(attrs.len()).expect("few").to_be_bytes());
+            for (n, v) in attrs {
+                name(b, n);
+                match v {
+                    Value::Text(t) => {
+                        b.extend(2u32.to_be_bytes());
+                        name(b, t);
+                    }
+                    Value::Doubles(d) => {
+                        b.extend(6u32.to_be_bytes());
+                        b.extend(u32::try_from(d.len()).expect("few").to_be_bytes());
+                        for x in *d {
+                            b.extend(x.to_be_bytes());
+                        }
+                    }
+                }
+            }
+        }
+        let wind = |standard: &'static str| {
+            vec![
+                ("standard_name", Value::Text(standard)),
+                ("units", Value::Text("m s-1")),
+                ("grid_mapping", Value::Text("crs")),
+            ]
+        };
+        // A wind of 10 along the grid's x axis everywhere, so its arrows lie
+        // along grid x, which leans away from east off the central meridian.
+        let along_x = vec![10.0; 12];
+        let zero = vec![0.0; 12];
+        /// A variable: its name, dimension ids, attributes and values.
+        type Variable<'a> = (&'a str, Vec<u32>, Vec<(&'a str, Value<'a>)>, Vec<f64>);
+        let vars: Vec<Variable> = vec![
+            (
+                "x",
+                vec![1],
+                vec![
+                    ("standard_name", Value::Text("projection_x_coordinate")),
+                    ("units", Value::Text("m")),
+                ],
+                vec![0.0, 1.0e6, 2.0e6, 3.0e6],
+            ),
+            (
+                "y",
+                vec![0],
+                vec![
+                    ("standard_name", Value::Text("projection_y_coordinate")),
+                    ("units", Value::Text("m")),
+                ],
+                vec![0.0, 1.0e6, 2.0e6],
+            ),
+            (
+                "crs",
+                vec![],
+                vec![
+                    ("grid_mapping_name", Value::Text("lambert_conformal_conic")),
+                    ("standard_parallel", Value::Doubles(&[33.0, 45.0])),
+                    ("longitude_of_central_meridian", Value::Doubles(&[-97.0])),
+                    ("latitude_of_projection_origin", Value::Doubles(&[40.0])),
+                    ("false_easting", Value::Doubles(&[500_000.0])),
+                    ("false_northing", Value::Doubles(&[300_000.0])),
+                    ("earth_radius", Value::Doubles(&[6_371_229.0])),
+                ],
+                vec![0.0],
+            ),
+            ("gx", vec![0, 1], wind("x_wind"), along_x.clone()),
+            ("gy", vec![0, 1], wind("y_wind"), zero.clone()),
+            ("ue", vec![0, 1], wind("eastward_wind"), along_x),
+            ("vn", vec![0, 1], wind("northward_wind"), zero),
+        ];
+        let mut head = b"CDF\x01".to_vec();
+        head.extend(0u32.to_be_bytes());
+        head.extend(0x0Au32.to_be_bytes());
+        head.extend(2u32.to_be_bytes());
+        for (n, len) in [("y", 3u32), ("x", 4)] {
+            name(&mut head, n);
+            head.extend(len.to_be_bytes());
+        }
+        head.extend([0u8; 8]); // no global attributes
+        head.extend(0x0Bu32.to_be_bytes());
+        head.extend(u32::try_from(vars.len()).expect("few").to_be_bytes());
+        // Each variable's `begin`, written once the header's length is known.
+        let mut begins = Vec::new();
+        for (n, dims, attrs, values) in &vars {
+            name(&mut head, n);
+            head.extend(u32::try_from(dims.len()).expect("few").to_be_bytes());
+            for d in dims {
+                head.extend(d.to_be_bytes());
+            }
+            attributes(&mut head, attrs);
+            head.extend(6u32.to_be_bytes()); // NC_DOUBLE
+            head.extend(
+                u32::try_from(values.len() * 8)
+                    .expect("small")
+                    .to_be_bytes(),
+            );
+            begins.push(head.len());
+            head.extend(0u32.to_be_bytes());
+        }
+        let mut at = head.len();
+        let mut data = Vec::new();
+        for ((_, _, _, values), slot) in vars.iter().zip(begins) {
+            head[slot..slot + 4].copy_from_slice(&u32::try_from(at).expect("small").to_be_bytes());
+            for v in values {
+                data.extend(v.to_be_bytes());
+            }
+            at += values.len() * 8;
+        }
+        head.extend(data);
+        head
+    }
+
+    /// CF's `x_wind` and `y_wind` run along the grid's axes (#1048): on a
+    /// Lambert grid they are drawn rotated to true north, as the same pair
+    /// asked for in the grid-relative frame is, and not as east and north.
+    /// `eastward_wind` and `northward_wind` stay east and north, and a pair
+    /// of one of each is refused as a GRIB pair whose flags differ is.
+    #[test]
+    fn x_and_y_winds_are_drawn_along_a_lambert_grid() {
+        let handle = Handle::from_vec(lambert_winds()).expect("opens");
+        let listed = handle.variables().expect("lists");
+        let at = |name: &str| {
+            listed
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.index)
+                .expect("listed")
+        };
+        let slice = |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+        let draw = |u: &str, v: &str, frame: Option<&str>| {
+            handle.project_vectors(
+                VectorPair {
+                    u: slice(u),
+                    v: slice(v),
+                    over: Some(slice("ue")),
+                    spacing: Some(1),
+                    component_frame: frame.map(str::to_string),
+                },
+                opts("source"),
+            )
+        };
+        let grid = draw("gx", "gy", None).expect("x_wind and y_wind");
+        assert_eq!(grid.pairing, "recognized");
+        assert_eq!(grid.component_frame, "grid_relative");
+        let asked = draw("gx", "gy", Some("grid_relative")).expect("asked grid-relative");
+        assert_eq!(
+            grid.xy.to_vec(),
+            asked.xy.to_vec(),
+            "drawn as the grid-relative frame draws them"
+        );
+        let east = draw("ue", "vn", None).expect("eastward and northward");
+        assert_eq!(east.component_frame, "earth_relative");
+        let asked = draw("gx", "gy", Some("earth_relative")).expect("asked earth-relative");
+        assert_eq!(east.xy.to_vec(), asked.xy.to_vec());
+        assert_ne!(
+            grid.xy.to_vec(),
+            east.xy.to_vec(),
+            "grid x is not east on this grid"
+        );
+        let e = draw("gx", "vn", None).expect_err("two frames");
+        assert_eq!(code(&e), Some("unsupported"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("their component frame differs (u: grid-relative, v: earth-relative)"),
+            "{e}"
+        );
+    }
+
+    /// Arrows from two variables of a store, on the slice the map draws
+    /// (#1048): their own `pairing`, the map's grid checked, and a message
+    /// index refused as on every slice call.
+    #[test]
+    fn project_vectors_draws_two_slices_of_a_store() {
+        let store = UvStore::new(
+            "slice_arrows",
+            &[
+                ("u10", Some("eastward_wind")),
+                ("v10", Some("northward_wind")),
+                ("t", Some("air_temperature")),
+            ],
+        );
+        // A variable on a grid of its own, which no coordinate places.
+        let far = store.0.join("far");
+        std::fs::create_dir_all(&far).expect("a directory");
+        std::fs::write(
+            far.join(".zarray"),
+            r#"{"zarr_format":2,"shape":[3,3],"chunks":[3,3],"dtype":"<f8","compressor":null,"fill_value":null,"order":"C","filters":null}"#,
+        )
+        .expect("written");
+        std::fs::write(far.join(".zattrs"), r#"{"_ARRAY_DIMENSIONS":["y","x"]}"#).expect("written");
+        std::fs::write(
+            far.join("0.0"),
+            (0..9)
+                .flat_map(|i| f64::from(i).to_le_bytes())
+                .collect::<Vec<u8>>(),
+        )
+        .expect("written");
+        let handle = store.open();
+        let at = |name: &str| {
+            handle
+                .variables()
+                .expect("lists")
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.index)
+                .expect("listed")
+        };
+        let slice = |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+        let pair = |u: &str, v: &str, over: Option<&str>| VectorPair {
+            u: slice(u),
+            v: slice(v),
+            over: over.map(slice),
+            spacing: Some(1),
+            component_frame: None,
+        };
+        let alone = handle
+            .project_vectors(pair("u10", "v10", None), opts("source"))
+            .expect("two slices");
+        assert_eq!(alone.pairing, "recognized");
+        assert_eq!(alone.seg_lengths.len(), 4, "one arrow a cell");
+        let over = handle
+            .project_vectors(pair("u10", "v10", Some("t")), opts("source"))
+            .expect("over another variable on the grid");
+        assert_eq!(over.xy.to_vec(), alone.xy.to_vec());
+        let swapped = handle
+            .project_vectors(pair("v10", "u10", Some("t")), opts("source"))
+            .expect("swapped");
+        assert_eq!(swapped.pairing, "swapped");
+
+        for (u, v, over) in [("u10", "v10", Some("far")), ("u10", "far", None)] {
+            let e = handle
+                .project_vectors(pair(u, v, over), opts("source"))
+                .expect_err("another grid");
+            assert_eq!(code(&e), Some("unsupported"), "{e}");
+            assert!(
+                e.to_string().contains(
+                    "the two fields are on different grids and cannot be combined: \
+                     their raster shape differs"
+                ),
+                "{e}"
+            );
+        }
+        // A v on another grid is named before the map's, as the GRIB handles
+        // name it: u is A, v is B.
+        let e = handle
+            .project_vectors(pair("u10", "far", Some("far")), opts("source"))
+            .expect_err("v and the map on another grid");
+        assert!(e.to_string().contains("(A: 2x2, B: 3x3)"), "{e}");
+        let e = handle
+            .project_vectors(
+                VectorPair {
+                    u: 0.into(),
+                    v: 1.into(),
+                    over: None,
+                    spacing: None,
+                    component_frame: None,
+                },
+                opts("source"),
+            )
+            .expect_err("message indices on a store");
+        assert_eq!(code(&e), Some("wrong_addressing"), "{e}");
+        // A store's variables state no frame: one asked for is used.
+        assert!(
+            handle
+                .project_vectors(
+                    VectorPair {
+                        component_frame: Some("grid_relative".into()),
+                        ..pair("u10", "v10", Some("t"))
+                    },
+                    opts("source"),
+                )
+                .is_ok()
+        );
+    }
+
     #[test]
     fn a_closed_handle_refuses_dimensions_and_vector_pairing() {
-        let mut handle = Handle::from_vec(UV_GRIB2.to_vec()).expect("opens");
+        let handle = Handle::from_vec(UV_GRIB2.to_vec()).expect("opens");
         handle.close();
         for e in [
             handle.dimensions().expect_err("closed"),

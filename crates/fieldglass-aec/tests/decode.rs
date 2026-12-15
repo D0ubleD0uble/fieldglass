@@ -473,3 +473,59 @@ fn max_samples_follows_the_identifier_width() {
     // Saturates rather than wrapping on a 32-bit target.
     assert!(params(8, 256, 1, Flags::empty()).max_samples(usize::MAX) == usize::MAX);
 }
+
+/// A sink that asks to stop once it holds `after` samples.
+struct StopAfter {
+    samples: Vec<u32>,
+    after: usize,
+}
+
+impl Sink for StopAfter {
+    fn samples(&mut self, block: &[u32]) {
+        self.samples.extend_from_slice(block);
+    }
+
+    fn repeat(&mut self, value: u32, count: usize) {
+        self.samples.extend(std::iter::repeat_n(value, count));
+    }
+
+    fn stopped(&self) -> bool {
+        self.samples.len() >= self.after
+    }
+}
+
+/// A sink that asks to stop ends the decode at the next reference sample
+/// interval, with the samples it already holds counted (#1527).
+#[test]
+fn a_sink_that_asks_to_stop_ends_the_decode_at_the_next_interval() {
+    // One block per interval, so the decode asks before each block.
+    let p = params(8, 4, 1, Flags::empty());
+    let stream = two_raw_blocks();
+    let mut sink = StopAfter {
+        samples: Vec::new(),
+        after: 1,
+    };
+    let err = decode(&stream, &p, 8, &mut sink).unwrap_err();
+    assert_eq!(err, AecError::Stopped { decoded: 4 });
+    assert_eq!(sink.samples, [1, 2, 3, 4]);
+
+    // Asked before the first interval: nothing reaches the sink.
+    let mut sink = StopAfter {
+        samples: Vec::new(),
+        after: 0,
+    };
+    assert_eq!(
+        decode(&stream, &p, 8, &mut sink).unwrap_err(),
+        AecError::Stopped { decoded: 0 }
+    );
+
+    // Two blocks in one interval: the decode asks only between intervals,
+    // so the whole interval decodes.
+    let p = params(8, 4, 2, Flags::empty());
+    let mut sink = StopAfter {
+        samples: Vec::new(),
+        after: 1,
+    };
+    decode(&stream, &p, 8, &mut sink).expect("one interval, asked once before it");
+    assert_eq!(sink.samples.len(), 8);
+}

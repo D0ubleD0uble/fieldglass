@@ -186,7 +186,7 @@ suite("A standard-calendar CF time is dated on the mixed Julian/Gregorian calend
       await panel.waitSent(isType("gridReady"), from, "the render at 12:00");
       const state = await panel.drive([]);
       assert.strictEqual(state.steppers?.main.find((s) => s.dim === 0)?.coordinate, "1948-01-01 12:00");
-      assert.ok(state.subtitle.endsWith(" · time 1948-01-01 12:00"), state.subtitle);
+      assert.ok(state.breadcrumb.endsWith(" › time 1948-01-01 12:00"), state.breadcrumb);
     } finally {
       panel.dispose();
       editor.close();
@@ -386,7 +386,7 @@ suite("Round months and years on the mixed Julian/Gregorian calendar, and number
         await panel.waitSent(isType("gridReady"), from, `the render at time ${k}`);
         const state = await panel.drive([]);
         assert.strictEqual(state.steppers?.main.find((s) => s.dim === 0)?.coordinate, want, `stepper at ${k}`);
-        assert.ok(state.subtitle.endsWith(" · time " + want), `subtitle at ${k}: ${state.subtitle}`);
+        assert.ok(state.breadcrumb.endsWith(" › time " + want), `subtitle at ${k}: ${state.breadcrumb}`);
       }
     } finally {
       close();

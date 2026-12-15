@@ -69,6 +69,10 @@ fn interp(pa: (f64, f64), va: f64, pb: (f64, f64), vb: f64, level: f64) -> (f64,
 /// whose column `ni - 1` is adjacent to column `0`, use
 /// [`contour_segments_global`] instead — otherwise the isolines break at the
 /// seam meridian.
+///
+/// Under a [`cancel`](crate::cancel) flag that is set, both stop at the next
+/// row and return the segments of the rows before it; check the flag before
+/// using them (#1527).
 pub fn contour_segments(
     values: &[Option<f64>],
     ni: usize,
@@ -145,6 +149,11 @@ fn contour_segments_impl(
     // the caller's forward map sees a monotonic coordinate and can wrap it.
     let cells_i = if periodic_i { ni } else { ni - 1 };
     for j in 0..nj - 1 {
+        // Once a row. A canceled march returns the rows before it; the
+        // caller refuses them with `cancel::check` (#1527).
+        if crate::cancel::is_canceled() {
+            break;
+        }
         for i in 0..cells_i {
             // Value columns wrap; position coordinates do not. On the seam cell
             // `i_east` is column 0 while the x coordinate still reads `ni`.

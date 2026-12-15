@@ -12,7 +12,9 @@ import * as vscode from "vscode";
 
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import { notYetReason } from "./grid-names";
 import { INVENTORY_CSS } from "./inventory";
+import { steppedWidthCss } from "./stepped-width";
 import type { PickerColormap } from "./color-tables";
 import type { ViewSource } from "./webview/render-panel/view-record";
 import type {
@@ -25,6 +27,7 @@ import type {
 } from "./native";
 import {
   axisDecimals,
+  composeBreadcrumb,
   composeSubtitle,
   displayUnits,
   DRAWER_HIDE_TITLE,
@@ -34,6 +37,7 @@ import {
   NO_VARIABLE_HEADING,
   type PanelPageData,
   GRID_RELATIVE_NOTE,
+  VECTOR_SEARCH_NOTE,
   noteLine,
   projectionOptionsHtml,
   type SliceNotePart,
@@ -43,7 +47,10 @@ import {
   unavailableSummary,
 } from "./webview/render-panel/shared";
 
+import { COLORBAR_ABOVE_TEXT, COLORBAR_BELOW_TEXT, NO_DATA_LABEL } from "./webview/render-panel/colorbar";
+
 export * from "./webview/render-panel/shared";
+export * from "./webview/render-panel/colorbar";
 
 /** What the render panel reads of the field it draws (#574).
  *
@@ -99,6 +106,35 @@ export interface SlicePanelData {
    *  and none is picked yet (#839): the page is written with no variable's
    *  heading, as a GRIB panel is with no message's (#1230). */
   picking?: boolean;
+  /** The two variables the Vectors row starts on (#1048): a u/v pair Rust
+   *  recognizes among the variables held on the slice the panel opened on,
+   *  or nothing when there is none, and the row then starts on the drawn
+   *  variable and the first other. */
+  vectorPair?: { u: number; v: number } | null;
+  /** Set when the search for that pair stopped before it had looked at
+   *  every pair (#1048), which the row says. */
+  vectorPairCapped?: boolean;
+}
+
+/** The Vectors row's choices on a slice panel (#1048): every variable with
+ *  two dimensions or more, by name, the pair it starts on marked. Each is
+ *  held at the slice the map draws when the arrows are asked for. */
+export function sliceVectorFields(slice: SlicePanelData): CompareFieldOption[] {
+  const maps = slice.variables.filter((v) => v.dims.length >= 2);
+  const own = slice.initial.variableIndex;
+  const pair = slice.vectorPair ?? {
+    u: own,
+    v: maps.find((v) => v.index !== own)?.index ?? own,
+  };
+  return maps.map((v) => ({
+    index: v.index,
+    label: v.name,
+    // By name, so a file read again that numbers its variables otherwise
+    // restores U and V by name, or reports them lost (#839).
+    key: JSON.stringify({ variable: v.name }),
+    ...(pair.u === v.index ? { pairsAsU: true } : {}),
+    ...(pair.v === v.index ? { pairsAsV: true } : {}),
+  }));
 }
 
 /** What a render panel's page is written with beyond its field (#1055). */
@@ -114,6 +150,20 @@ export interface PanelExtra {
   /** The file or store drawn from, which the page saves in its view so a
    *  window reload opens the panel on it again (#1065). */
   source?: ViewSource;
+  /** Set when the search for the pair the Vectors row starts on stopped
+   *  before it had looked at every pair (#1048), which the row says. */
+  vectorPairCapped?: boolean;
+  /** The file's format as the header's badge names it (#1057): `GRIB2`,
+   *  `NetCDF`, `Zarr`. No badge when absent. */
+  badge?: string;
+}
+
+/** This extension's version, as its manifest states it: the Fieldglass
+ *  version a saved view and an exported PNG name (#1528). Empty when VS Code
+ *  does not list the extension, which only a test host outside it does. */
+export function fieldglassVersion(): string {
+  const version: unknown = vscode.extensions.getExtension("fieldglass.fieldglass")?.packageJSON?.version;
+  return typeof version === "string" ? version : "";
 }
 
 /** Said over a picture left on screen by a render that failed or was refused
@@ -130,15 +180,26 @@ export interface CompareFieldOption {
    *  file that changed finds its Field B by it rather than by an index the
    *  new file may give another field (#959). */
   key?: string;
-  /** Set on the message that pairs with the panel's own as its v: the other
-   *  component of the same vector, on the same grid, at the same level and
-   *  time (#1843). The V component starts on the first one so marked, and on
-   *  the first message when none is. Compare's Field B ignores it. */
+  /** Set on the v of the pair the arrows start on: the other component of
+   *  the same vector, on the same grid, at the same level and time (#1843),
+   *  as the provider's `defaultVectorPair` finds it. The V component starts
+   *  on the first one so marked, and on the first message when none is.
+   *  Compare's Field B ignores it. */
   pairsAsV?: boolean;
-  /** Set on a message that cannot be V for the panel's own: the panel's own
+  /** Set on the u of that pair (#1048), or on the panel's own message when
+   *  there is none, so the U component starts where it was before it could
+   *  be picked. The U component starts on the first one so marked, and on
+   *  the first message when none is. */
+  pairsAsU?: boolean;
+  /** Set on a message that states its components along the grid's axes
+   *  (`MessageInfo.uvRelativeToGrid`). The Vectors row's note follows the
+   *  pair's u, not the map (#1048). */
+  uvRelativeToGrid?: boolean;
+  /** Set on a message that cannot pair with the panel's own: the panel's own
    *  message, and any on another grid (#1856). The Vectors row is offered only
    *  when some message in the file is not so marked, a u/v pair or not. Left
-   *  off, a message counts as a candidate. */
+   *  off, a message counts as a candidate. Either component may still be
+   *  picked from any message; one on another grid is refused (#1048). */
   notV?: boolean;
 }
 
@@ -277,14 +338,17 @@ ${options}
 `;
 }
 
-/** The Vectors row (#241): the second component of a u/v pair, the arrow
+/** The Vectors row (#241): the two components of a u/v pair, the arrow
  *  spacing, and the usual color and weight.
  *
  *  GRIB carries wind as two messages, so the pair is picked the way Compare
- *  picks its second field. The row only appears when the file holds another
- *  message on the drawn grid, which is what a V component needs (#1856). `uvRelativeToGrid` decides whether the
- *  components are read along the grid's axes; it comes from the message rather
- *  than from the user, because the file states it. */
+ *  picks its second field: both of them, whatever the map colors (#1048). A
+ *  slice panel picks two variables, held at the slice the map draws. The row
+ *  only appears when the file holds another message on the drawn grid, which
+ *  is what a pair needs (#1856). `gridRelative` says whether the pair the row
+ *  starts on states its components along the grid's axes, which its note
+ *  says; it comes from the pair's u rather than from the user, because the
+ *  file states it, and the page updates it from each answer (#1048). */
 function vectorFieldsetHtml(
   fields: CompareFieldOption[],
   gridRelative: boolean,
@@ -293,6 +357,8 @@ function vectorFieldsetHtml(
   // is written for any file of two messages or more, and hidden while the
   // message drawn has none on its grid to pair with.
   viewer = false,
+  // The search for the pair the row starts on stopped early (#1048).
+  capped = false,
 ): string {
   // Nothing to pair with: fewer than two messages, or none that shares the
   // drawn grid (#1856).
@@ -305,16 +371,24 @@ function vectorFieldsetHtml(
   // (#1843). The first message, where it started before, is often this one,
   // and arrows of u against itself mean nothing.
   const options = messageOptionsHtml(fields, fields.find((f) => f.pairsAsV)?.index);
+  // U starts on that pair's u (#1048), which is this message when it is a u
+  // with a partner, as U was before it could be picked.
+  const optionsU = messageOptionsHtml(fields, fields.find((f) => f.pairsAsU)?.index);
   // Arrows are drawn along the grid's own geometry, so a message nothing
   // places takes none (#840), and neither does a placed one the library
   // cannot yet map to the Earth point by point (#945, #979). The row is then
   // `hidden` and the "Not available" line says why (#1036). A GRIB panel
-  // draws one message, so this is settled when the panel is written. The V
-  // component and the arrow spacing are written hidden, as Arrows starts
+  // draws one message, so this is settled when the panel is written. The two
+  // components and the arrow spacing are written hidden, as Arrows starts
   // unticked, and keep their room while it is (#1715, #1260).
   return `    <fieldset id="vector-fieldset"${hidden ? " hidden" : ""}>
       <legend>Vectors:</legend>
       <label><input type="checkbox" id="overlay-vectors"> Arrows</label>
+      <label id="vector-field-u-label" hidden>U component
+        <select id="vector-field-u">
+${optionsU}
+        </select>
+      </label>
       <label id="vector-field-v-label" hidden>V component
         <select id="vector-field-v">
 ${options}
@@ -331,6 +405,7 @@ ${options}
         // are (#1945).
         gridRelative && !hidden ? GRID_RELATIVE_NOTE : ""
       }</span>
+      <span class="picker-note" id="vector-search-note" hidden>${capped ? VECTOR_SEARCH_NOTE : ""}</span>
       <span class="picker-note" id="vector-pair-note" aria-live="polite"></span>
       <span class="picker-note" id="vector-key-note" aria-live="polite"></span>
     </fieldset>
@@ -366,7 +441,7 @@ export const EXPORT_CSV_TITLE = "Export the values as CSV. With Compare on, this
 export const CSV_FIELD_A_NOTE = "Compare is on: the CSV holds Field A, not the difference.";
 
 /** The file types the render panel exports. */
-export type ExportExtension = "png" | "csv";
+export type ExportExtension = "png" | "csv" | "fgview.json";
 
 /** Reduce an export filename to a safe basename ending in `.<ext>`: strip any
  *  path, keep only `[A-Za-z0-9._-]`, and fall back to `render` when nothing
@@ -411,11 +486,14 @@ export function offersOverlays(placement: Placement | null | undefined): boolean
 export const NO_SUPPORT: GridSupport = { contours: false, vectors: false, longCsv: false, zonalMean: false, bilinear: false };
 
 /** Said in the CSV layout prompt when a placed field's grid does not take the
- *  long layout (#945). Today that is every satellite view; see
- *  {@link SATELLITE_NOT_YET_REASON}. */
-export const NO_LONG_CSV_NOTE = "The long layout isn't available for satellite-view grids yet.";
+ *  long layout (#945), in the words the panel's "Not available" line uses for
+ *  the same control (#1057): `The long layout is not yet supported for
+ *  satellite view grids.` `label` is the grid's family token. */
+export function noLongCsvNote(label: string | null | undefined): string {
+  return `The long layout is ${notYetReason(label)}`;
+}
 
-/** {@link NO_LONG_CSV_NOTE} for a field nothing places on the Earth, where no
+/** {@link noLongCsvNote} for a field nothing places on the Earth, where no
  *  point has a position. */
 export const UNPLACED_LONG_CSV_NOTE = "The long layout needs a grid placed on the Earth, and this one isn't.";
 
@@ -445,11 +523,13 @@ export const NO_ZONAL_REASON = "this grid's rows aren't circles of latitude.";
  *  answer (`GridSupport.bilinear`), not a list kept here. */
 export const NO_BILINEAR_REASON = "this grid places each cell by its own coordinates, so the map always shows the nearest cell.";
 
-/** Why a placed grid takes no contours, arrows or long CSV (#945). Which grids
- *  those are is Rust's answer (`GridSupport`), not a list kept here. Today it
- *  is every satellite view (a geostationary grid), whatever its extent: the
- *  library has no map from such a grid to the Earth yet (#979). */
-export const SATELLITE_NOT_YET_REASON = "not yet supported for satellite-view grids.";
+/** Why a placed grid takes no contours, arrows or long CSV (#945), for a
+ *  satellite view: {@link notYetReason} of its family. Which grids those are
+ *  is Rust's answer (`GridSupport`), not a list kept here, and the line names
+ *  the grid's own family. Today the only such family is the satellite view (a
+ *  geostationary grid), whatever its extent: the library has no map from such
+ *  a grid to the Earth yet (#979). */
+export const SATELLITE_NOT_YET_REASON = notYetReason("space_view");
 
 /** Why a placed grid takes no contours or arrows although it takes the long CSV
  *  (#1986): it has a single row or column, so each cell has a position and
@@ -472,8 +552,10 @@ export const NO_NEIGHBORS_REASON = "this grid has a single row or column, so the
  *  gives no reason beyond `reprojectable`, so the line says only that.
  *  Everything else is not placed on the Earth.
  *
- *  `label` is the grid's family, `null` when there is no grid. It is the
- *  file's text, which {@link unavailableHtml} escapes. */
+ *  `label` is the grid's family token, `null` when there is no grid. The
+ *  reason names it by its display name ({@link notYetReason}, #1057); a
+ *  token the table does not know is the file's text, which
+ *  {@link unavailableHtml} escapes. */
 export function projectionReason(
   reprojectable: boolean,
   placement: Placement | null | undefined,
@@ -481,7 +563,7 @@ export function projectionReason(
 ): { kind: UnavailableGroup["kind"]; reason: string } | null {
   if (reprojectable) return null;
   if (placement === "unsupported") {
-    return { kind: "notYet", reason: "not yet supported for " + (label === null ? "this grid" : label + " grids") + "." };
+    return { kind: "notYet", reason: notYetReason(label) };
   }
   if (placement === "placed") {
     return { kind: "notYet", reason: "not yet supported for this grid's layout." };
@@ -510,7 +592,8 @@ export function unavailableControls(
 ): UnavailableGroup[] {
   const placed = offersOverlays(field.placement);
   const notPlaced = { kind: "structural", reason: UNPLACED_REASON } as const;
-  const notYet = { kind: "notYet", reason: SATELLITE_NOT_YET_REASON } as const;
+  // Named by the grid's own family (#1057), not assumed to be a satellite view.
+  const notYet = { kind: "notYet", reason: notYetReason(field.label) } as const;
   const found: Array<{ key: UnavailableKey; kind: UnavailableGroup["kind"]; reason: string }> = [];
   const projection = projectionReason(field.reprojectable, field.placement, field.label);
   if (projection) {
@@ -842,6 +925,13 @@ export function composeTruncationNote(meta: Pick<PanelField, "truncation">): str
   return t != null ? `shown at T${t.truncatedTo} of T${t.declared}` : null;
 }
 
+/** A line of the header escaped for HTML, each separator kept with the text
+ *  before it by a no-break space ahead of it, as the page's script writes the
+ *  line again (#1429). */
+function keepSeparatorsHtml(line: string): string {
+  return escapeHtml(line).replace(/ (·|›) /g, "&nbsp;$1 ");
+}
+
 /** Returns the full HTML for the render-panel webview. The DOM mounts,
  *  the script posts `ready`, the provider responds with `gridReady`
  *  carrying paint-ready RGBA, and the canvas blits it. Picker changes
@@ -866,11 +956,25 @@ export function composeTruncationNote(meta: Pick<PanelField, "truncation">): str
  *  being picked: with several panels open on twins of the same data, it is
  *  what tells them apart (#1038). */
 export function composeSubBase(meta: PanelField, sourceName: string): string {
+  return [sourceName, ...fieldPlaceParts(meta)].filter((s) => !!s).join(" · ");
+}
+
+/** {@link composeSubBase}'s parts after the source, the ones it has: the
+ *  level, the reference time, the forecast, and the ensemble member or
+ *  derived forecast. */
+function fieldPlaceParts(meta: PanelField): string[] {
   const levelDescription = meta.level && meta.level !== meta.levelType
     ? [meta.level, meta.levelType].filter((s) => !!s).join(" ")
     : meta.levelType;
-  return [sourceName, levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta)]
-    .filter((s) => !!s).join(" · ");
+  return [levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta)]
+    .filter((s): s is string => !!s);
+}
+
+/** A GRIB message's crumbs in the header's breadcrumb (#1057): the file, the
+ *  message, then where it sits, `gfs.grib2 › message 0 › 500 (hPa) Isobaric
+ *  level › 2024-01-01 00:00`. The page joins them ({@link composeBreadcrumb}). */
+export function gribCrumbBase(meta: PanelField, sourceName: string): string[] {
+  return [sourceName, `message ${meta.index}`, ...fieldPlaceParts(meta)].filter((s) => !!s);
 }
 
 export function renderImagePanelHtml(
@@ -913,6 +1017,15 @@ export function renderImagePanelHtml(
       : composeTitleLine(meta, source.kind);
   const subBase = composeSubBase(meta, source.name);
   const subLine = picking ? source.name : composeSubtitle(subBase, composeTruncationNote(meta));
+  // The header's breadcrumb (#1057). A GRIB panel's trail is the file, the
+  // message and where it sits; a slice panel's starts at the file or store,
+  // and the page adds the variable and the slice each render draws. While a
+  // pick is awaited it names the source alone.
+  const crumbBase = slice ? [source.name] : gribCrumbBase(meta, source.name);
+  const crumbs = picking
+    ? composeBreadcrumb([source.name])
+    : composeBreadcrumb(slice ? [source.name, meta.parameter] : crumbBase, [composeTruncationNote(meta)]);
+  const badge = extra.badge ?? "";
   // A HEALPix grid drawn turned from the standard one says so under the
   // heading, beside the map (#2103), in Rust's words. The editor's page
   // follows each message it moves to (`PickedMessage.gridTurned`).
@@ -938,9 +1051,15 @@ export function renderImagePanelHtml(
       },
       // Every panel has Export CSV (#1039), so every panel can list its long
       // layout as unavailable.
-      { arrows: !slice && (compareFields ?? []).length >= 2, csv: true },
+      // A slice panel picks its pair from the variables (#1048).
+      { arrows: (slice ? sliceVectorFields(slice) : compareFields ?? []).length >= 2, csv: true },
     );
   const hides = (key: UnavailableKey) => unavailable.some((g) => g.controls.some((c) => c.key === key));
+  // The frame the Vectors row's note speaks of: the u the row starts on's,
+  // which is not always the map's own (#1048). A slice panel's is known only
+  // once its arrows are drawn.
+  const startU = slice ? undefined : (compareFields ?? []).find((f) => f.pairsAsU);
+  const pairGridRelative = slice ? false : (startU ? startU.uvRelativeToGrid : meta.uvRelativeToGrid) === true;
 
   // The page's script is `out/webview/render-panel.js`, built from
   // `src/webview/render-panel/` (#1809). What it needs of this panel goes in
@@ -954,10 +1073,13 @@ export function renderImagePanelHtml(
     wholeNumbers: meta.wholeNumbers === true,
     titleLine,
     subBase,
+    badge,
+    crumbBase,
     subLine,
     sourceName: source.name,
+    fieldglassVersion: fieldglassVersion(),
     defaultPngName,
-    uvRelativeToGrid: meta.uvRelativeToGrid === true,
+    uvRelativeToGrid: pairGridRelative,
     reprojectable: meta.reprojectable,
     placed,
     supports,
@@ -1016,7 +1138,11 @@ ${codiconStyles(webview)}
       top: 1.5rem;
       /* Whole pixels wide, so the Bounds fields, which scroll a page at a
          time, end on the drawer's edge and not a fraction past it. Wide
-         enough at its narrowest for the Animate buttons on one line. */
+         enough at its narrowest for the Animate buttons on one line.
+         Chromium before 125, which VS Code down to the 1.85 floor runs,
+         has no round() and drops that line; the clamp() before it stands
+         there, and the steps after this rule keep it whole (#2125). */
+      width: clamp(18rem, 34cqi, 26rem);
       width: round(down, clamp(18rem, 34cqi, 26rem), 1px);
       max-height: calc(100vh - 3rem);
       overflow-y: auto;
@@ -1033,6 +1159,9 @@ ${codiconStyles(webview)}
       flex-direction: column;
       gap: 0.4rem;
     }
+    /* The steps start at a panel about 52.9rem wide, above the 40rem where the
+       drawer goes under the map with no width of its own. */
+${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
     /* Closed, the drawer is its button, and the map takes the room. */
     .drawer.closed { width: auto; }
     .drawer-head { display: flex; justify-content: flex-end; }
@@ -1074,7 +1203,20 @@ ${codiconStyles(webview)}
     .panel-header { height: calc(1.35 * (1.1rem + 0.85rem + 0.8rem + 0.8rem) + 3 * 0.2rem); margin-bottom: 0.6rem; }
     .panel-header > * { line-height: 1.35; height: 1lh; margin: 0 0 0.2rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     h1 { font-size: 1.1rem; }
-    .subtitle { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
+    /* The breadcrumb (#1057) stands where the line under the heading stood,
+       one line high: the format badge, then the trail. */
+    .breadcrumb { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
+    .format-badge {
+      display: inline-block;
+      padding: 0 0.35em;
+      margin-right: 0.2em;
+      border-radius: 2px;
+      font-size: 0.75rem;
+      line-height: 1.3;
+      vertical-align: 0.05em;
+      color: var(--vscode-badge-foreground);
+      background: var(--vscode-badge-background);
+    }
     .grid-note { color: var(--vscode-descriptionForeground); font-size: 0.85rem; font-style: italic; }
     .projection { color: var(--vscode-descriptionForeground); font-size: 0.8rem; }
     /* The controls this grid can't use (#1036), right under the caption it
@@ -1296,21 +1438,39 @@ ${codiconStyles(webview)}
       pointer-events: none;
     }
     .colorbar-wrap {
-      display: flex;
-      align-items: stretch;
-      gap: 0.4rem;
+      position: relative;
       /* As tall as the image beside it (#1054), never taller (#1393):
-         fitColorbar sets --image-h to the image's height. */
+         fitColorbar sets --image-h to the image's height, and the width
+         the bar's layout needs. */
       height: var(--image-h, 320px);
       flex: 0 0 auto;
+      font-size: 0.75rem;
     }
-    /* The gradient is painted by syncColorbar() from the Rust colormap
-       registry (top = max, bottom = min) — never hardcoded here, so the strip
-       cannot drift from the colors the grid is actually painted with. */
-    .cb {
-      width: 24px;
-      height: 100%;
-      border: 1px solid var(--vscode-panel-border);
+    /* The bar is drawn onto this canvas by paintColorbar, the paint Export
+       PNG draws it with too (#1064), in the colors of the Rust colormap
+       registry, so it cannot drift from the colors the grid is painted
+       with. */
+    #cb-canvas { position: absolute; left: 0; top: 0; }
+    /* The bar's words, laid over the canvas where it draws them and
+       unseen: a screen reader reads them, and a selection copies them
+       (#1390). Forced colors (Windows high contrast) would paint them
+       over the canvas's own words, so they keep their transparency. */
+    .cb-word {
+      position: absolute;
+      color: transparent;
+      white-space: nowrap;
+      forced-color-adjust: none;
+    }
+    .cb-word::selection { color: transparent; background: var(--vscode-editor-selectionBackground, Highlight); }
+    /* The caption runs up the bar, as the canvas draws it. */
+    .cb-caption { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; overflow: hidden; }
+    /* Said to a screen reader only: the triangles past the ramp's ends. */
+    .cb-marker {
+      position: absolute;
+      width: 1px; height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
     .contour-key-line {
       display: block;
@@ -1331,13 +1491,6 @@ ${codiconStyles(webview)}
       color: var(--vscode-descriptionForeground);
     }
     .palette-note {
-      font-size: 0.75rem;
-      color: var(--vscode-descriptionForeground);
-    }
-    .colorbar-labels {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
       font-size: 0.75rem;
       color: var(--vscode-descriptionForeground);
     }
@@ -1614,8 +1767,8 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
 <div class="panel-grid">
 <main class="map-pane" id="map-pane">
   <header class="panel-header" id="panel-header">
+    <div class="breadcrumb" id="breadcrumb" role="group" aria-label="Where the field comes from"><span class="format-badge" id="format-badge"${badge ? "" : " hidden"}>${escapeHtml(badge)}</span> <span class="crumbs" id="crumbs">${keepSeparatorsHtml(crumbs)}</span></div>
     <h1 id="title-line">${escapeHtml(titleLine)}</h1>
-    <div class="subtitle">${escapeHtml(subLine).replace(/ · /g, "&nbsp;· ")}</div>
     <div class="grid-note" id="grid-turned-note" role="note"${turnedNote ? "" : " hidden"}>${escapeHtml(turnedNote)}</div>
     <div class="projection" id="projection-summary">${pickMessages ? "" : escapeHtml(projectionSummary)}</div>
     <details class="unavailable" id="unavailable"${unavailable.length === 0 ? " hidden" : ""}>${unavailableHtml(unavailable)}</details>
@@ -1641,12 +1794,17 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
     <!-- Hidden until an image with a range is drawn: a page whose first
          render fails has no range to show (#1053), as a field with no values
          has none (#871). -->
-    <div class="colorbar-wrap" id="colorbar" hidden>
-      <div class="cb" aria-label="colormap"></div>
-      <div class="colorbar-labels">
-        <div id="cb-max">—</div>
-        <div id="cb-min">—</div>
-      </div>
+    <!-- The bar is drawn on the canvas; the words after it are the bar's
+         own, laid over it, for a screen reader and a copy (#1064). -->
+    <div class="colorbar-wrap" id="colorbar" role="group" aria-label="Color bar" hidden>
+      <canvas id="cb-canvas" width="0" height="0" aria-hidden="true"></canvas>
+      <span class="cb-word cb-caption" id="cb-caption"></span>
+      <span class="cb-marker" id="cb-above" hidden>${escapeHtml(COLORBAR_ABOVE_TEXT)}</span>
+      <span class="cb-word" id="cb-max">—</span>
+      <span id="cb-ticks"></span>
+      <span class="cb-word" id="cb-min">—</span>
+      <span class="cb-marker" id="cb-below" hidden>${escapeHtml(COLORBAR_BELOW_TEXT)}</span>
+      <span class="cb-word" id="cb-nodata" hidden>${escapeHtml(NO_DATA_LABEL)}</span>
     </div>
   </div>
   <div class="status-strip" id="status-strip">
@@ -1676,6 +1834,8 @@ ${viewer ? `    <button type="button" id="open-new-panel" title="${escapeHtml(OP
     <div class="toolbar-row" id="export-row">
       <button type="button" id="export-png">Export PNG…</button>
       <button type="button" id="export-csv" title="${escapeHtml(EXPORT_CSV_TITLE)}">Export CSV…</button>
+      <button type="button" id="copy-view" title="Copy this view to the clipboard as JSON, to share or reopen">Copy View as JSON</button>
+      <button type="button" id="save-view" title="Save this view as a .fgview.json file, which Fieldglass: Open View reopens">Save View…</button>
     </div>
 ${drawerSectionOpen("data")}
 ${slice
@@ -1801,7 +1961,9 @@ ${drawerSectionOpen("overlays")}
         <label id="contours-only-label" hidden><input type="checkbox" id="contours-only"> only</label>
       </span>
     </fieldset>
-${slice ? "" : vectorFieldsetHtml(compareFields ?? [], meta.uvRelativeToGrid === true, hides("arrows") || picking, viewer)}
+${slice
+    ? vectorFieldsetHtml(sliceVectorFields(slice), false, hides("arrows") || slice.picking === true, false, slice.vectorPairCapped === true)
+    : vectorFieldsetHtml(compareFields ?? [], pairGridRelative, hides("arrows") || picking, viewer, extra.vectorPairCapped === true)}
 ${DRAWER_SECTION_CLOSE}
 ${drawerSectionOpen("compare")}
 ${slice ? netcdfCompareFieldsetHtml(combineOps, picking) : gribCompareFieldsetHtml(compareFields ?? [], combineOps, picking)}
