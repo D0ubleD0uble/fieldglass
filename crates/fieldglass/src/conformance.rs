@@ -1690,10 +1690,10 @@ pub fn cases() -> Vec<Case> {
     // `tools/build_conformance_error_class_fixtures.py`.
     for (file, index, name) in [
         // GRIB2 IEEE precision 0, which Code Table 5.7 reserves, in a message
-        // that follows tables version 35, and in one that follows 36, which
+        // that follows tables version 37, and in one that follows 38, which
         // may define it.
-        ("error_classes.grib2", 0, "reserved_under_tables_35"),
-        ("error_classes.grib2", 1, "reserved_under_tables_36"),
+        ("error_classes.grib2", 0, "reserved_under_tables_37"),
+        ("error_classes.grib2", 1, "reserved_under_tables_38"),
         // Values Code Tables 5.5 and 5.6 reserve.
         (
             "error_classes.grib2",

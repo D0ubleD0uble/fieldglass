@@ -752,12 +752,12 @@ changes. No encoder writes any of these values, so they are hand-built, and
 is refused for its change.
 
 `error_classes.grib2`, 7,771 bytes, SHA-256
-`99a020f85a4127c517459b0586e5b80e84f9a4863dd7a2456281e048f3121012`:
+`2035037ddec07d9c64c1874a3fac5986c7cc698dc62782208e21fc3a9f43a128`:
 
 | Message | Cut from | Change | Decode |
 |---|---|---|---|
-| 0 | `ieee32_regular_latlon.grib2` | §1 octet 10, master tables version, 35; §5 octet 12, IEEE precision, 0, which Code Table 5.7 reserves | `decode` |
-| 1 | `ieee32_regular_latlon.grib2` | the same, tables version 36, which may define it | `unsupported` |
+| 0 | `ieee32_regular_latlon.grib2` | §1 octet 10, master tables version, 37; §5 octet 12, IEEE precision, 0, which Code Table 5.7 reserves | `decode` |
+| 1 | `ieee32_regular_latlon.grib2` | the same, tables version 38, which may define it | `unsupported` |
 | 2 | `complex_regular_latlon.grib2` | §5 octet 23, missing-value management, 3, which Code Table 5.5 reserves | `decode` |
 | 3 | `complex_spd2_regular_latlon.grib2` | §5 octet 48, order of spatial differencing, 3, which Code Table 5.6 reserves | `decode` |
 | 4 | `regular_latlon_surface.grib2` | §5 octet 20, bits per value, 33 | `unsupported` |

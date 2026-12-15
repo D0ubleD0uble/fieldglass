@@ -2187,6 +2187,13 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   reserved value under a newer master tables version, or a local-use HEALPix
   ordering, so none is a manual step. `damaged_is_decode.rs` patches them
   into committed fixtures and reads them through `Session`.
+- **#2156, the known tables edition is version 37.** The same change to an
+  error's code, now at version 37 rather than 35, and version 0 counted as
+  unknown. The two committed ECMWF AIFS fixtures state version 36 and hold
+  no reserved value, so nothing a user sees changes.
+  `every_reserved_value_follows_the_wmo_snapshot` in `damaged_is_decode.rs`
+  reads every value of the ten tables through the decoder under versions 0,
+  1, 37, 38, 254 and 255 against the WMO snapshot.
 - **#2155, a GRIB message packed 33 to 64 bits wide is `unsupported`.**
   A change to the code an error carries, which the extension does not show,
   and a matrix of values with 0 bits per value, which the extension does not

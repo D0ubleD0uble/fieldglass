@@ -57,6 +57,9 @@ from pathlib import Path
 
 # Pinned upstream. Bump deliberately, and re-run the spot-check test: WMO
 # fast-track updates land twice a year (see docs/planning/standards-watch-list.md).
+# `Tables::KNOWN_VERSION` in crates/fieldglass-grib2/src/code_table.rs names the
+# same edition and moves with it; a unit test there holds the two equal through
+# the code-table snapshot (#2156).
 WMO_TAG = "v37"
 OUT = Path("crates/fieldglass-grib2/src/tables_wmo.rs")
 SOURCE_URL = "https://github.com/wmo-im/GRIB2/archive/refs/tags/v37.tar.gz"

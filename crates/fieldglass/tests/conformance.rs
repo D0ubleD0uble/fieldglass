@@ -391,8 +391,8 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error_class/grib2/bits_per_value_33",
     "error_class/grib2/reserved_missing_value_management",
     "error_class/grib2/reserved_spatial_differencing_order",
-    "error_class/grib2/reserved_under_tables_35",
-    "error_class/grib2/reserved_under_tables_36",
+    "error_class/grib2/reserved_under_tables_37",
+    "error_class/grib2/reserved_under_tables_38",
     // A line's refusals (#172): the three a slice has, plus an axis to read
     // along that the variable does not have.
     "ersst/decode_line/no_such_axis",
