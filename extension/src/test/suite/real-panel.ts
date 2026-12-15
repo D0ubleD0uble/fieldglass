@@ -1997,6 +1997,9 @@ export async function openReal(
 ): Promise<RealPanel> {
   const received: Msg[] = [];
   const sent: Msg[] = [];
+  // Where in `received` the page's latest load starts: it is written, or
+  // shown again after it was hidden. Its `ready` says it has loaded.
+  let loadFrom = 0;
   let made: vscode.WebviewPanel | undefined;
   let nextWrite: (() => void) | undefined;
   let holding: ((m: Msg) => boolean) | undefined;
@@ -2008,6 +2011,8 @@ export async function openReal(
     const webview = panel.webview;
     // The provider writes the page through `html`; the driver goes in on the way.
     interceptHtml(webview, (html) => withDriver(html, opts.presetState), () => {
+      // A page written anew loads from here (see `ask`).
+      loadFrom = received.length;
       const cb = nextWrite;
       nextWrite = undefined;
       cb?.();
@@ -2059,9 +2064,18 @@ export async function openReal(
   const build = builders.get(panel);
   assert.ok(build, "the panel is tracked for rebuilds");
   let tag = 0;
+  // A question for the page, posted once the page has loaded. On VS Code
+  // 1.85 a message posted to a page still loading can go unanswered, and
+  // the test would wait on it until it timed out (#2125).
+  const loaded = () =>
+    waitUntil(() => (received.slice(loadFrom).some((m) => m && m.type === "ready") ? true : undefined), "the page loaded");
+  const ask = async (m: Msg): Promise<void> => {
+    await loaded();
+    await panel.webview.postMessage(m);
+  };
   const gesture = async (m: Msg): Promise<Msg> => {
     const mine = ++tag;
-    await panel.webview.postMessage({ ...m, tag: mine });
+    await ask({ ...m, tag: mine });
     const reply = await waitUntil(
       () => received.find((r) => r.type === "test:gestured" && r.tag === mine),
       `the page's gesture ${mine}`,
@@ -2073,7 +2087,7 @@ export async function openReal(
   // reply also says the page has handled everything posted before it.
   const controls = async (): Promise<Record<string, string | boolean>> => {
     const mine = ++tag;
-    await panel.webview.postMessage({ type: "test:controls", tag: mine });
+    await ask({ type: "test:controls", tag: mine });
     const reply = await waitUntil(
       () => received.find((m) => m.type === "test:controls" && m.tag === mine),
       `the page's controls ${mine}`,
@@ -2082,7 +2096,7 @@ export async function openReal(
   };
   const click = async (where: { fy?: number; fx?: number; client?: [number, number] }): Promise<Pointed> => {
     const mine = ++tag;
-    await panel.webview.postMessage({ type: "test:probe", tag: mine, ...where });
+    await ask({ type: "test:probe", tag: mine, ...where });
     const reply = await waitUntil(
       () => received.find((m) => m.type === "test:probed" && m.tag === mine),
       `the page's click ${mine}`,
@@ -2095,7 +2109,7 @@ export async function openReal(
     sent,
     drive: async (actions) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:drive", tag: mine, actions });
+      await ask({ type: "test:drive", tag: mine, actions });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:state" && m.tag === mine),
         `the page's report ${mine}`,
@@ -2122,7 +2136,7 @@ export async function openReal(
     sendAsPage: async (m) => {
       const from = received.length;
       const wire = JSON.stringify(m);
-      await panel.webview.postMessage({ type: "test:send", message: m });
+      await ask({ type: "test:send", message: m });
       // The provider's handler and this recorder hear the same event.
       await waitUntil(
         () => (received.slice(from).some((r) => JSON.stringify(r) === wire) ? true : undefined),
@@ -2131,7 +2145,7 @@ export async function openReal(
     },
     deliverFrom: async (origin, m) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:deliver", tag: mine, origin, message: m });
+      await ask({ type: "test:deliver", tag: mine, origin, message: m });
       await waitUntil(
         () => received.find((r) => r.type === "test:delivered" && r.tag === mine),
         `the page's delivery ${mine}`,
@@ -2140,7 +2154,7 @@ export async function openReal(
     controls,
     saved: async () => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:saved", tag: mine });
+      await ask({ type: "test:saved", tag: mine });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:saved" && m.tag === mine),
         `the page's saved state ${mine}`,
@@ -2149,7 +2163,7 @@ export async function openReal(
     },
     theme: async (spec) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:theme", tag: mine, spec });
+      await ask({ type: "test:theme", tag: mine, spec });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:theme" && m.tag === mine),
         `the page's theme report ${mine}`,
@@ -2159,7 +2173,7 @@ export async function openReal(
     },
     pageTimer: async (ms) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:timer", tag: mine, ms });
+      await ask({ type: "test:timer", tag: mine, ms });
       await waitUntil(
         () => received.find((m) => m.type === "test:timer" && m.tag === mine),
         `the page's timer ${mine}`,
@@ -2168,7 +2182,7 @@ export async function openReal(
     },
     perturb: async (skip, values) => {
       const mine = ++tag;
-      await panel.webview.postMessage({ type: "test:perturb", tag: mine, skip, values });
+      await ask({ type: "test:perturb", tag: mine, skip, values });
       const reply = await waitUntil(
         () => received.find((m) => m.type === "test:perturbed" && m.tag === mine),
         `the page's perturbation ${mine}`,
@@ -2189,8 +2203,11 @@ export async function openReal(
       const doc = await vscode.workspace.openTextDocument({ content: "" });
       await vscode.window.showTextDocument(doc, { viewColumn: column, preview: false });
       await waitUntil(() => (panel.visible ? undefined : true), "the panel hidden");
+      // Shown again, the page is loaded again (see `ask`).
+      loadFrom = received.length;
       panel.reveal(column, false);
       await waitUntil(() => (panel.visible ? true : undefined), "the panel shown");
+      await loaded();
       // The editor that hid it goes, unsaved.
       for (const group of vscode.window.tabGroups.all) {
         for (const tab of group.tabs) {
