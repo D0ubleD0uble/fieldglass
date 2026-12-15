@@ -556,6 +556,55 @@ export function applyReprojectable(
   return { offered: reprojectable, moved };
 }
 
+/** What the picker's choice is held as, when the picker is about to stop
+ *  showing it (#1099, #2134). The first one held stands: it is the user's, and
+ *  what replaces it is not. `source` is held like a map is: a field that has
+ *  no source view (#2083) moves the picker onto a map, and the next field that
+ *  takes the source view goes back to it. */
+export function holdChoice(held: string | null, value: string | null | undefined): string | null {
+  return held === null && typeof value === "string" && value !== "" ? value : held;
+}
+
+/** The held choice to put back on the picker, or `null` to leave it. It goes
+ *  back where the axes are a map and the picker offers it: a map target also
+ *  needs the map targets on offer, the source view only itself (#2134). */
+export function releasedChoice(
+  held: string | null,
+  offers: ReadonlyArray<string>,
+  mapsOffered: boolean,
+  crossSection: boolean,
+): string | null {
+  if (held === null || crossSection || !offers.includes(held)) return null;
+  return held === "source" || mapsOffered ? held : null;
+}
+
+/** The picker and the choice held for it, moved to a slice render's answer
+ *  (#822, #1099, #2134): what the answer takes off the picker is held, and a
+ *  held choice goes back on once the answer offers it. Returns the new state
+ *  and whether the selection moved. Takes its element as an argument, as
+ *  {@link applyReprojectable} does. */
+export function followSliceGrid(
+  picker: { value: string; innerHTML: string; options: ArrayLike<{ value: string }> } | null,
+  sliceGrid: { reprojectable: boolean; supports?: { sourceView?: boolean | null } | null },
+  state: { held: string | null; mapsOffered: boolean },
+  targets: ReadonlyArray<{ value: string; label: string }>,
+  crossSection: boolean,
+): { held: string | null; mapsOffered: boolean; moved: boolean } {
+  const before = picker ? picker.value : "source";
+  const next = applyReprojectable(picker, sliceGrid, state.mapsOffered, targets);
+  let held = next.moved ? holdChoice(state.held, before) : state.held;
+  let moved = next.moved;
+  if (picker) {
+    const back = releasedChoice(held, Array.from(picker.options, (o) => o.value), next.offered, crossSection);
+    if (back !== null) {
+      picker.value = back;
+      held = null;
+      moved = true;
+    }
+  }
+  return { held, mapsOffered: next.offered, moved };
+}
+
 /** A panel control a grid can't use (#1036). The panel hides it, rather than
  *  disabling it, and names it in the "Not available for this grid" line under
  *  the grid caption. `longCsv` is the long layout of a slice panel's CSV
