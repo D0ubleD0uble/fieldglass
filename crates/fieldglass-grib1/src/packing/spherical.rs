@@ -172,8 +172,15 @@ pub(crate) fn decode_spectral(
     let spherical = header.spherical_extended.ok_or_else(|| {
         FieldglassError::Parse("spectral BDS is missing its follow-on header".to_string())
     })?;
-    // Before the sizes, which a wide field would fail first (#2155).
-    if header.bits_per_value > 32 {
+    // Before the sizes, which a wide field would fail first (#2155), and only
+    // when a value is packed: a complex message whose sub-truncation is the
+    // whole truncation (KS = J) stores every coefficient unpacked and never
+    // reads bits per value, as eccodes does not.
+    let packs_values = match spherical {
+        SphericalExtendedHeader::Simple { .. } => true,
+        SphericalExtendedHeader::Complex { ks, .. } => u16::from(ks) < j,
+    };
+    if packs_values && header.bits_per_value > 32 {
         return Err(FieldglassError::packed_width(
             "spectral BDS bits_per_value",
             header.bits_per_value.into(),
@@ -216,18 +223,21 @@ pub(crate) fn spectral_counts_disagree(
     k: u16,
     m: u16,
 ) -> Option<String> {
-    if j != k || j != m || header.bits_per_value > 32 {
+    if j != k || j != m {
         return None;
     }
     let n = triangular_value_count(j).ok()?;
     let bits = usize::from(header.bits_per_value);
+    let wide = header.bits_per_value > 32;
     let (offset, read) = match header.spherical_extended? {
-        SphericalExtendedHeader::Simple { .. } => (
+        SphericalExtendedHeader::Simple { .. } if !wide => (
             SPECTRAL_SIMPLE_DATA_OFFSET,
             (n - 1).checked_mul(bits)?.div_ceil(8),
         ),
+        SphericalExtendedHeader::Simple { .. } => return None,
         SphericalExtendedHeader::Complex { js, ks, ms, .. } => {
-            if js != ks || js != ms || u16::from(ks) > j {
+            // A wide width is refused only where a value is packed (KS < J).
+            if js != ks || js != ms || u16::from(ks) > j || (wide && u16::from(ks) < j) {
                 return None;
             }
             let unpacked = triangular_value_count(u16::from(ks)).ok()?;

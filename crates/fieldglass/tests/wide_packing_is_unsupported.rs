@@ -323,3 +323,85 @@ fn a_grib1_bits_per_value_from_33_to_64_is_unsupported() {
         assert_widths(&format!("{GRIB1}/{file}"), |b| grib1_bds(b) + 10, field);
     }
 }
+
+/// Spectral complex packing whose sub-truncation is the whole truncation
+/// (KS = J) stores every coefficient unpacked and reads no packed value, so
+/// its bits per value is never used: a wide one still decodes to the same
+/// field, as eccodes does not check it. With one more degree in the
+/// truncation a value is packed, and the same width is refused.
+fn assert_fully_unpacked_ignores_bits_per_value(
+    at_truncation: impl Fn(&mut Vec<u8>, u8),
+    bytes: &[u8],
+    bpv_at: usize,
+    what: &str,
+) {
+    let decode = |bytes: Vec<u8>| {
+        Session::open(bytes)
+            .expect("opens")
+            .decode(0, &DecodeOptions::default())
+    };
+    let mut whole = bytes.to_vec();
+    at_truncation(&mut whole, 20);
+    let want = decode(whole.clone()).unwrap_or_else(|e| panic!("{what} at T20: {e}"));
+    for bits in [40, 64, 65, 255] {
+        let mut patched = whole.clone();
+        patched[bpv_at] = bits;
+        let got = decode(patched).unwrap_or_else(|e| panic!("{what}, {bits} bits: {e}"));
+        assert_eq!(got.values, want.values, "{what}, {bits} bits");
+    }
+    let mut packed = bytes.to_vec();
+    at_truncation(&mut packed, 21);
+    packed[bpv_at] = 40;
+    let err = decode_error(packed);
+    assert_code(&err, "unsupported", &format!("{what} at T21"));
+    // The packing's own check, not the bit reader's.
+    assert!(
+        err.message().contains("bits_per_value of 40 bits"),
+        "{what} at T21: {}",
+        err.message()
+    );
+}
+
+/// Set J, K and M, three big-endian fields `width` octets wide from `at`.
+fn set_truncation(bytes: &mut [u8], at: usize, width: usize, t: u8) {
+    for i in 0..3 {
+        let field = &mut bytes[at + i * width..at + (i + 1) * width];
+        field.fill(0);
+        field[width - 1] = t;
+    }
+}
+
+/// GRIB1: GDS octets 7 to 12 hold J, K and M; BDS octet 17 holds KS, 20 in
+/// this fixture.
+#[test]
+fn a_fully_unpacked_grib1_spectral_complex_message_ignores_its_bits_per_value() {
+    let bytes = std::fs::read(format!("{GRIB1}/spectral_complex_t63.grib1")).unwrap();
+    assert_eq!(bytes[grib1_bds(&bytes) + 16], 20, "the fixture's KS");
+    let pds_len = u32::from_be_bytes([0, bytes[8], bytes[9], bytes[10]]) as usize;
+    let gds = 8 + pds_len;
+    assert_fully_unpacked_ignores_bits_per_value(
+        |b, t| set_truncation(b, gds + 6, 2, t),
+        &bytes,
+        grib1_bds(&bytes) + 10,
+        "GRIB1",
+    );
+}
+
+/// GRIB2: §3 octets 15 to 26 hold J, K and M; §5 octets 27 to 28 hold KS, 20
+/// in this fixture, and octets 6 to 9 the value count, which must agree.
+#[test]
+fn a_fully_unpacked_grib2_spectral_complex_message_ignores_its_bits_per_value() {
+    let bytes = std::fs::read(format!("{GRIB2}/spectral_complex_t63.grib2")).unwrap();
+    let (s3, s5) = (grib2_section(&bytes, 3), grib2_section(&bytes, 5));
+    assert_eq!(bytes[s5 + 26..s5 + 28], [0, 20], "the fixture's KS");
+    assert_fully_unpacked_ignores_bits_per_value(
+        |b, t| {
+            set_truncation(b, s3 + 14, 4, t);
+            let count = (u32::from(t) + 1) * (u32::from(t) + 2);
+            b[s5 + 5..s5 + 9].copy_from_slice(&count.to_be_bytes());
+        },
+        &bytes,
+        s5 + 19,
+        "GRIB2",
+    );
+}

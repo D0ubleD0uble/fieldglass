@@ -50,8 +50,9 @@ use vstd::prelude::*;
 /// `width` is 0, else `reference + X` for each of the next `len` `width`-bit
 /// fields of `reader`.
 ///
-/// A width above 32 is an error whatever `len` is: the bit reader returns a
-/// `u32`, so such a group is malformed. `reference` and each field are
+/// A width above 32 is an error whatever `len` is, since the bit reader
+/// returns a `u32`: [`FieldglassError::packed_width`]'s, `UnsupportedSection`
+/// up to 64 bits (valid, not read here) and `Parse` above. `reference` and each field are
 /// unsigned 32-bit values, so their sum always fits an `i64`. On an error `out`
 /// may hold placeholder values; every caller discards it.
 ///
@@ -467,7 +468,9 @@ pub struct ComplexGroupLayout {
 /// An error, never a panic, when: a field width is over 32; `NG` is 0 (the
 /// constant-field case, which the caller handles) or exceeds `present_count`;
 /// a group length overflows `usize`; the lengths do not sum to
-/// `present_count`; a group's width is over 32; or the reader runs out.
+/// `present_count`; a group's width is over 32; or the reader runs out. A
+/// width over 32 is [`FieldglassError::packed_width`]'s refusal,
+/// `UnsupportedSection` up to 64 bits.
 ///
 /// Proved (see the module docs): on `Ok`, the group lengths sum to
 /// `present_count` and the result has that many values; every group's width is
