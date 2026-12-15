@@ -47,7 +47,10 @@ import {
   unavailableSummary,
 } from "./webview/render-panel/shared";
 
+import { COLORBAR_ABOVE_TEXT, COLORBAR_BELOW_TEXT, NO_DATA_LABEL } from "./webview/render-panel/colorbar";
+
 export * from "./webview/render-panel/shared";
+export * from "./webview/render-panel/colorbar";
 
 /** What the render panel reads of the field it draws (#574).
  *
@@ -1435,21 +1438,39 @@ ${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
       pointer-events: none;
     }
     .colorbar-wrap {
-      display: flex;
-      align-items: stretch;
-      gap: 0.4rem;
+      position: relative;
       /* As tall as the image beside it (#1054), never taller (#1393):
-         fitColorbar sets --image-h to the image's height. */
+         fitColorbar sets --image-h to the image's height, and the width
+         the bar's layout needs. */
       height: var(--image-h, 320px);
       flex: 0 0 auto;
+      font-size: 0.75rem;
     }
-    /* The gradient is painted by syncColorbar() from the Rust colormap
-       registry (top = max, bottom = min) — never hardcoded here, so the strip
-       cannot drift from the colors the grid is actually painted with. */
-    .cb {
-      width: 24px;
-      height: 100%;
-      border: 1px solid var(--vscode-panel-border);
+    /* The bar is drawn onto this canvas by paintColorbar, the paint Export
+       PNG draws it with too (#1064), in the colors of the Rust colormap
+       registry, so it cannot drift from the colors the grid is painted
+       with. */
+    #cb-canvas { position: absolute; left: 0; top: 0; }
+    /* The bar's words, laid over the canvas where it draws them and
+       unseen: a screen reader reads them, and a selection copies them
+       (#1390). Forced colors (Windows high contrast) would paint them
+       over the canvas's own words, so they keep their transparency. */
+    .cb-word {
+      position: absolute;
+      color: transparent;
+      white-space: nowrap;
+      forced-color-adjust: none;
+    }
+    .cb-word::selection { color: transparent; background: var(--vscode-editor-selectionBackground, Highlight); }
+    /* The caption runs up the bar, as the canvas draws it. */
+    .cb-caption { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; overflow: hidden; }
+    /* Said to a screen reader only: the triangles past the ramp's ends. */
+    .cb-marker {
+      position: absolute;
+      width: 1px; height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
     .contour-key-line {
       display: block;
@@ -1470,13 +1491,6 @@ ${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
       color: var(--vscode-descriptionForeground);
     }
     .palette-note {
-      font-size: 0.75rem;
-      color: var(--vscode-descriptionForeground);
-    }
-    .colorbar-labels {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
       font-size: 0.75rem;
       color: var(--vscode-descriptionForeground);
     }
@@ -1780,12 +1794,17 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
     <!-- Hidden until an image with a range is drawn: a page whose first
          render fails has no range to show (#1053), as a field with no values
          has none (#871). -->
-    <div class="colorbar-wrap" id="colorbar" hidden>
-      <div class="cb" aria-label="colormap"></div>
-      <div class="colorbar-labels">
-        <div id="cb-max">—</div>
-        <div id="cb-min">—</div>
-      </div>
+    <!-- The bar is drawn on the canvas; the words after it are the bar's
+         own, laid over it, for a screen reader and a copy (#1064). -->
+    <div class="colorbar-wrap" id="colorbar" role="group" aria-label="Color bar" hidden>
+      <canvas id="cb-canvas" width="0" height="0" aria-hidden="true"></canvas>
+      <span class="cb-word cb-caption" id="cb-caption"></span>
+      <span class="cb-marker" id="cb-above" hidden>${escapeHtml(COLORBAR_ABOVE_TEXT)}</span>
+      <span class="cb-word" id="cb-max">—</span>
+      <span id="cb-ticks"></span>
+      <span class="cb-word" id="cb-min">—</span>
+      <span class="cb-marker" id="cb-below" hidden>${escapeHtml(COLORBAR_BELOW_TEXT)}</span>
+      <span class="cb-word" id="cb-nodata" hidden>${escapeHtml(NO_DATA_LABEL)}</span>
     </div>
   </div>
   <div class="status-strip" id="status-strip">
