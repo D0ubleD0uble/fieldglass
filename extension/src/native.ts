@@ -560,9 +560,15 @@ export interface Handle {
    *  for an ICON grid (#420). Each must match a field's grid by UUID, number,
    *  reference and point count; once both halves are there the field is
    *  placed. Throws, keeping nothing, when they match no field, are not GRIB2,
-   *  or the session already has them. The extension doesn't call it yet
-   *  (#1987). */
+   *  or the session already has other values for them. The same file again
+   *  changes nothing (#1987). */
   attachGrid(bytes: Uint8Array): void;
+  /** {@link attachGrid} from the file at `path`, read by range (#1987): a
+   *  file that holds no coordinates for this file is refused from its
+   *  headers, and a grid NetCDF file is read for its `clat` and `clon` only.
+   *  Throws `decode` when the file can't be read, when more than
+   *  `readLimit` bytes of it would be read, or when reading it panicked. */
+  attachGridFile(path: string, readLimit?: number | null): void;
   /** The variables a slice can be drawn from, as the browser package lists
    *  them (#1073): `index` is the position every slice request names, and
    *  `units` is the file's own spelling, which {@link FieldglassNative.typesetUnits}

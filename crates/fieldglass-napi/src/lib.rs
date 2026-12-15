@@ -37,6 +37,7 @@ use std::sync::Mutex;
 #[cfg(test)]
 mod characterization;
 mod directory_store;
+mod file_source;
 // The one handle this addon exports, and the module functions that open one
 // (#1073).
 mod handle;

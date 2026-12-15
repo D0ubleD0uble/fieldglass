@@ -28,6 +28,16 @@ fn clat() -> Vec<u8> {
 fn clon() -> Vec<u8> {
     read("icon_d2_clon.grib2")
 }
+/// D2's CLAT with every latitude a tenth of a degree further north: the same
+/// grid key, other values. The reference value (§5 octets 12-15, IEEE
+/// float) is raised.
+fn other_clat() -> Vec<u8> {
+    let mut lat = clat();
+    let s5 = section(&lat, 5);
+    let reference = f32::from_be_bytes(lat[s5 + 11..s5 + 15].try_into().expect("4"));
+    lat[s5 + 11..s5 + 15].copy_from_slice(&(reference + 0.1).to_be_bytes());
+    lat
+}
 
 /// The offset of section `number` of the one-message file `bytes`.
 fn section(bytes: &[u8], number: u8) -> usize {
@@ -586,14 +596,19 @@ fn attach_grid_refuses_what_is_no_coordinate_it_can_use() {
     assert_eq!(e.code(), "invalid_option", "{e}");
     assert!(e.to_string().contains("the CLAT of grid 47"), "{e}");
     assert!(e.to_string().contains("twice"), "{e}");
-    // A half the session already has.
+    // A half the session already has, with other values.
     session.attach_grid(clat()).expect("attaches");
-    let e = session.attach_grid(clat()).expect_err("refused");
+    let e = session.attach_grid(other_clat()).expect_err("refused");
     assert_eq!(e.code(), "invalid_option", "{e}");
-    assert!(e.to_string().contains("already has the CLAT"), "{e}");
-    // Both halves in one call, one of which the session has: neither kept.
+    assert!(
+        e.to_string()
+            .contains("already has other values for the CLAT"),
+        "{e}"
+    );
+    // Both halves in one call, one of which the session has with other
+    // values: neither kept.
     let e = session
-        .attach_grid(concat(&[clon(), clat()]))
+        .attach_grid(concat(&[clon(), other_clat()]))
         .expect_err("refused");
     assert_eq!(e.code(), "invalid_option", "{e}");
     assert_eq!(
@@ -606,6 +621,46 @@ fn attach_grid_refuses_what_is_no_coordinate_it_can_use() {
     let e = other.attach_grid(clat()).expect_err("refused");
     assert_eq!(e.code(), "invalid_option", "{e}");
     assert!(e.to_string().contains("no message in this session"), "{e}");
+}
+
+/// A half the session already has, given again with the same values,
+/// changes nothing and is not refused (owner decision on #1987): from a
+/// second call, in a file with both halves, or matching the session's own
+/// file. Other values for it are still refused, and the first kept.
+#[test]
+fn the_same_half_given_again_changes_nothing() {
+    // The CLAT twice, then the CLON: placed.
+    let mut session = Session::open(t_2m()).expect("opens");
+    session.attach_grid(clat()).expect("CLAT");
+    session.attach_grid(clat()).expect("the same CLAT again");
+    assert_eq!(
+        session.message(0).expect("message").placement,
+        Placement::GridUnresolved
+    );
+    session.attach_grid(clon()).expect("CLON");
+    assert_placed(&session, 0);
+    let centers = |s: &Session| {
+        let field = s.decode(0, &DecodeOptions::default()).expect("decodes");
+        format!("{:?}", s.probe(&field, 50.0, 10.0).expect("probes"))
+    };
+    let first = centers(&session);
+    // Both again in one file, once the grid is placed.
+    session
+        .attach_grid(concat(&[clon(), clat()]))
+        .expect("both again");
+    assert_placed(&session, 0);
+    // Other values for a half it has: refused, and the first kept.
+    let e = session.attach_grid(other_clat()).expect_err("other values");
+    assert_eq!(e.code(), "invalid_option", "{e}");
+    assert_eq!(first, centers(&session));
+
+    // A half the session's own file has.
+    let mut own = Session::open(concat(&[clat(), clon(), t_2m()])).expect("opens");
+    own.attach_grid(clat()).expect("the file's own CLAT again");
+    assert_placed(&own, 2);
+    let e = own.attach_grid(other_clat()).expect_err("other values");
+    assert_eq!(e.code(), "invalid_option", "{e}");
+    assert!(e.to_string().contains("other values for the CLAT"), "{e}");
 }
 
 /// A latitude past a pole is no position: refused before it is kept.

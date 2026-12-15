@@ -91,3 +91,22 @@ export function displayProjectionSummary(summary: string): string {
   const target = rest.startsWith(`${family} (`) ? gridFamilyName(family) + rest.slice(family.length) : rest;
   return `${gridFamilyName(family)} ${size} → ${target}`;
 }
+
+/** An ICON grid as the panel's copy names it (#1987): its number and, where
+ *  this build knows it, its model, `grid 47 (ICON-D2)`. The number is the
+ *  originating center's own (`numberOfGridUsed`), which is how DWD names its
+ *  grids. */
+export function unstructuredGridName(g: { numberOfGridUsed: number; model: string | null }): string {
+  return g.model ? `grid ${g.numberOfGridUsed} (${g.model})` : `grid ${g.numberOfGridUsed}`;
+}
+
+/** Where DWD publishes the CLAT and CLON of a model's grid, as text the panel
+ *  shows (ADR-0019 D6): `https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLAT/`
+ *  and the same with `CLON`. `null` for a grid whose model this build doesn't
+ *  know. Nothing is fetched from it. */
+export function gridPublishedAt(model: string | null): { clat: string; clon: string } | null {
+  // DWD names its ICON models `ICON`, `ICON-D2`, `ICON-EU`: a folder name.
+  if (!model || !/^[A-Z0-9-]+$/.test(model) || model.split("-")[0] !== "ICON") return null;
+  const base = `https://opendata.dwd.de/weather/nwp/v1/m/${model.toLowerCase()}/p/`;
+  return { clat: `${base}CLAT/`, clon: `${base}CLON/` };
+}

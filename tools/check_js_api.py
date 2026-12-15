@@ -108,6 +108,10 @@ NAPI_ONLY: dict[str, str] = {
     "sliceGrid": "the slice picker's placement answers, without the geometry",
     "axisValues": "a cross-section's axis labels",
     "setP1": "the GRIB1 P1 edit",
+    "attachGridFile": (
+        "an ICON grid file read by range from disk (#1987); the browser has "
+        "no paths and passes bytes to `attachGrid`"
+    ),
     "runOffThread": (
         "the extension's long calls as napi AsyncTasks off the host's thread (#1527); "
         "internal, not the reserved *Async layer (#1085)"

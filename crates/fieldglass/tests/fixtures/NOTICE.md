@@ -709,7 +709,7 @@ Wetterdienst". Remapped as described.
 
 ## Built ICON coordinate files that `attach_grid` refuses (#2083)
 
-Four small files cut from DWD's ICON-D2 CLAT and CLON,
+Five small files cut from DWD's ICON-D2 CLAT and CLON,
 `crates/fieldglass-grib2/tests/fixtures/icon_d2_clat.grib2` and
 `icon_d2_clon.grib2` (provenance in that directory's `NOTICE.md`), by
 `tools/build_icon_attach_refusal_fixtures.py`. Each message keeps §0 to §4 as
@@ -717,10 +717,15 @@ DWD wrote them, with one header field changed where noted, and replaces §5 to
 §7 with simple packing (template 5.0) at zero bits a value and no bitmap: one
 constant for all 542,040 points. Each is refused from its header, before any
 value is decoded, so the real 586 kB of positions is not needed. The
+exception is `icon_d2_clat_other_values.grib2` (#1987): it stores one bit a
+value, all zero, so it is decoded as 10° N at every point, and is refused
+only because the session already holds the real CLAT. A constant packing
+would be refused `decode` before that comparison. The
 conformance suite's `attach_grid/*` cases attach them to
 `icon_d2_t_2m.grib2`. eccodes 2.34.1 `grib_ls` reads each as the CLAT
-(`tlat`) or CLON (`tlon`) of grid 47, `grid_simple` at 0 bits, 542,040
-values.
+(`tlat`) or CLON (`tlon`) of grid 47, `grid_simple` at 0 bits (1 bit for
+`icon_d2_clat_other_values.grib2`, whose `grib_get -p max,min` reads 10 10),
+542,040 values.
 
 | File | Messages | Refused as | Bytes | SHA-256 |
 |---|---|---|---|---|
@@ -728,9 +733,47 @@ values.
 | `icon_d2_clat_twice.grib2` | CLAT, twice | `invalid_option`, one half twice | 338 | `089cd5a6d6fe36771ef5b1617440aa848006046023b79df993fbc27f1c622282` |
 | `icon_d2_clat_ecmwf.grib2` | CLAT, originating center 98 (ECMWF) | `unsupported`, not DWD's | 169 | `225f9e97354bde0998d63e81a487095683aea0f5b723026059cbd39f49124cfc` |
 | `icon_d2_coordinates_constant.grib2` | CLAT and CLON | `decode`, one place for every point | 338 | `dde6cc3e0887310a9b453683a62ecc8f2eda6112f7d8432aeed029e2c9c44eeb` |
+| `icon_d2_clat_other_values.grib2` | CLAT, 10° N at one bit a value, every bit zero | `invalid_option`, after the real CLAT: other values for it (#1987) | 67,924 | `8abbbd65efbc657331e6d58e4a6557464ecb9d599538a47975868ce1cbabac8c` |
 
 The headers are DWD's data: CC BY 4.0, "Source: Deutscher Wetterdienst".
 Modified as described.
+
+## Built error-class fixtures (#2155)
+
+Two files whose messages each fail to decode with one error class, built by
+`tools/build_conformance_error_class_fixtures.py`, so the conformance suite's
+`error_class/*` cases hold every host to the classes #1061 and #2155 set: a
+section the format does not allow is `decode`, and a valid one Fieldglass
+does not read is `unsupported`. Each GRIB2 message is a committed fixture of
+`crates/fieldglass-grib2/tests/fixtures/` with one or two octets changed, and
+the builder checks each source's SHA-256 and the old value of every octet it
+changes. No encoder writes any of these values, so they are hand-built, and
+`crates/fieldglass/tests/wide_packing_is_unsupported.rs` checks each message
+is refused for its change.
+
+`error_classes.grib2`, 7,771 bytes, SHA-256
+`2035037ddec07d9c64c1874a3fac5986c7cc698dc62782208e21fc3a9f43a128`:
+
+| Message | Cut from | Change | Decode |
+|---|---|---|---|
+| 0 | `ieee32_regular_latlon.grib2` | §1 octet 10, master tables version, 37; §5 octet 12, IEEE precision, 0, which Code Table 5.7 reserves | `decode` |
+| 1 | `ieee32_regular_latlon.grib2` | the same, tables version 38, which may define it | `unsupported` |
+| 2 | `complex_regular_latlon.grib2` | §5 octet 23, missing-value management, 3, which Code Table 5.5 reserves | `decode` |
+| 3 | `complex_spd2_regular_latlon.grib2` | §5 octet 48, order of spatial differencing, 3, which Code Table 5.6 reserves | `decode` |
+| 4 | `regular_latlon_surface.grib2` | §5 octet 20, bits per value, 33 | `unsupported` |
+
+`error_classes.grib1`, 292 bytes, SHA-256
+`3c0a791942f0f547c1a971e89a4c63a0ed411a0d8da957fdc36a51e72b60dc73`:
+
+| Message | Built from | Decode |
+|---|---|---|
+| 0 | a 28-octet PDS of zeros but its length and grid number 255, no GDS or bitmap, and a 12-octet BDS at 0 bits a value | `decode`: 255 says the grid is in a GDS there is not |
+| 1 | the same with grid number 7, a predefined grid Fieldglass doesn't know | `unsupported` |
+| 2 | `crates/fieldglass-grib1/tests/fixtures/j_consecutive_latlon.grib1`, BDS octet 11, bits per value, 33 | `unsupported` |
+
+The sources are ECMWF eccodes test data and an eccodes sample (Apache 2.0);
+their provenance is in the `NOTICE.md` of their directories. Modified as
+described.
 
 ## Built default-palette fixtures (#1972)
 

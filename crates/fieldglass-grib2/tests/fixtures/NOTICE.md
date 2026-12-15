@@ -681,6 +681,16 @@ reanalysis and Destination Earth, carried as climate-record labels) and Table
 4.10 codes 12-13 (return period and median, carried as confidence index and
 quality indicator).
 
+Its `refused` block holds ten more tables from the same release: Code Tables
+3.8, 3.11, 3.12, 3.25, 5.4, 5.5, 5.6, 5.7 and 5.25, and Flag Table 3.13. Those
+are the tables whose reserved values the decoder refuses (#1061). It reads them
+in a message that follows version 37 or an earlier one as damage, and
+`crates/fieldglass/tests/damaged_is_decode.rs` reads every value of each through
+the decoder against this block (#2156). The ten are the same in the `wmo-im/GRIB2`
+releases v35 to v38, and eccodes 2.45.0's copies of them for table versions 1 to 35 only
+ever add entries, so no value they reserve at v37 was defined in an earlier
+edition.
+
 Built by `tools/gen_wmo_code_table_snapshot.py`, which reuses the parameter
 generator's pinned tag and download so the two cannot drift apart; committed so
 `tests/wmo_code_tables.rs` needs no network. Divergences in that test record
