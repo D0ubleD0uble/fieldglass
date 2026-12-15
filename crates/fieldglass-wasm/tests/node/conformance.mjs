@@ -422,6 +422,8 @@ function observe(caseSpec) {
     };
     // The suite records an `ambiguous_variable`'s candidates (#1071).
     if (error.code === 'ambiguous_variable') error.candidates = e.candidates;
+    // A refused color range's fields (#1193).
+    if (e && e.rangeRefusal) error.rangeRefusal = e.rangeRefusal;
     return { error };
   }
 }
