@@ -469,8 +469,13 @@ fn a_reduced_grid_list_is_read_only_as_numbers_of_points() {
         "the fixture's list counts points"
     );
     for value in [0u8, 1, 2] {
-        Session::open(patched(&fixture, at, &[value]))
-            .expect("opens")
+        let session = Session::open(patched(&fixture, at, &[value])).expect("opens");
+        assert_eq!(
+            session.message(0).expect("listed").placement,
+            fieldglass::Placement::Placed,
+            "3.11 code {value}"
+        );
+        session
             .decode(0, &DecodeOptions::default())
             .unwrap_or_else(|e| panic!("3.11 code {value}: {e}"));
     }
@@ -485,6 +490,18 @@ fn a_reduced_grid_list_is_read_only_as_numbers_of_points() {
         (255, 36, "decode"),
     ] {
         let bytes = patched(&with_tables_version(&fixture, version), at, &[value]);
+        // Listed with no grid size, and nothing to place, as the CHANGELOG
+        // promises: the list is not read as numbers of points.
+        let info = Session::open(bytes.clone())
+            .expect("opens")
+            .message(0)
+            .expect("listed");
+        let grid = info.grid.as_ref().expect("§3 declares a grid");
+        assert_eq!(
+            (grid.ni, grid.nj, info.placement),
+            (None, None, fieldglass::Placement::NoRaster),
+            "3.11 code {value} under version {version}"
+        );
         let err = decode_error(bytes);
         assert_code(
             &err,
