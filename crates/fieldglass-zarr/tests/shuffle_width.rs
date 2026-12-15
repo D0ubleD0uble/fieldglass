@@ -19,9 +19,13 @@ use fieldglass_zarr::ChunkDecoder;
 /// a 32-bit target too, where a wider one is not read as a width at all.
 const HUGE: u64 = u32::MAX as u64;
 
-/// The time a short chunk may take. Generous for a debug build on a loaded
-/// machine; the walk this replaced took far longer unoptimized.
-const BUDGET: Duration = Duration::from_secs(2);
+/// The time a short chunk may take: a hang detector, not a speed assertion.
+/// There is nothing to scale, because the correct cost is a width comparison,
+/// microseconds at any width, and the walk this replaced is linear in a width
+/// the tests cannot grow in proportion. Ten seconds is millions of times the
+/// correct cost, which no instrumented build closes, and under the walk's 90
+/// seconds at [`HUGE`] in a debug build.
+const BUDGET: Duration = Duration::from_secs(10);
 
 /// A `.zarray` for four `<f4` elements in one chunk under a `shuffle` of
 /// `elementsize`. At [`HUGE`] it is byte for byte the fuzz corpus's

@@ -4127,6 +4127,44 @@ mod reduced_jpeg2000_tests {
         sections_of_bytes(&bytes)
     }
 
+    /// Hold a refusal to ten times a real decode: `refuse` is timed against
+    /// `decode_jpeg2000_packing` on the small committed 16×31 field,
+    /// alternately (decode, refuse, decode, ...) for five runs each, the least
+    /// of each, so a burst of load falls on both and a slow or instrumented
+    /// runner moves both. The refusals stand in for decoding an image of tens
+    /// of millions of samples, which takes seconds where they take
+    /// microseconds. A decode too quick to measure would make the ceiling
+    /// noise, so it is at least 1 ms, and a decode under 1 ms leaves the
+    /// refusal that floor of 10 ms; the failure message prints the ceiling
+    /// that was used.
+    #[track_caller]
+    fn assert_refusal_costs_little(what: &str, mut refuse: impl FnMut()) {
+        let (payload, template) = sections_of("jpeg2000_regular_latlon.grib2");
+        let mut decode = std::time::Duration::MAX;
+        let mut refusal = std::time::Duration::MAX;
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            std::hint::black_box(
+                decode_jpeg2000_packing(&payload, &template, None, 16 * 31).expect("decodes"),
+            );
+            decode = decode.min(start.elapsed());
+            let start = std::time::Instant::now();
+            refuse();
+            refusal = refusal.min(start.elapsed());
+        }
+        let ceiling = decode.max(std::time::Duration::from_millis(1)) * 10;
+        println!(
+            "margin {}: {:.2}",
+            what,
+            ceiling.as_secs_f64() / refusal.as_secs_f64()
+        );
+        assert!(
+            refusal <= ceiling,
+            "{what} took {refusal:?}, over the {ceiling:?} that ten times a real decode \
+             ({decode:?}, at least 1 ms) allows"
+        );
+    }
+
     /// [`sections_of`] over a message already in memory.
     fn sections_of_bytes(bytes: &[u8]) -> (Vec<u8>, Jpeg2000PackingTemplate) {
         let mut offset = 16usize;
@@ -4239,24 +4277,24 @@ mod reduced_jpeg2000_tests {
         assert_eq!(payload.len(), 337);
         assert_eq!(&payload[4..8], b"jP  ", "the premise: a JP2 signature box");
 
-        let start = std::time::Instant::now();
-        let err = decode_jpeg2000_packing(&payload, &template, None, 1).expect_err("not SOC");
-        // Not the codestream 5.40 carries, so damage at every level (#1061).
-        assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
-            "{err:?}"
-        );
-        for reduction in [0u8, 1, 5] {
-            let err =
-                decode_jpeg2000_reduced(&payload, &template, reduction, 1, 1).expect_err("not SOC");
-            // Not a level refusal: no level of this §7 decodes.
+        let refusals = || {
+            let err = decode_jpeg2000_packing(&payload, &template, None, 1).expect_err("not SOC");
+            // Not the codestream 5.40 carries, so damage at every level (#1061).
             assert!(
                 matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
-                "reduction {reduction}: {err:?}"
+                "{err:?}"
             );
-        }
-        let elapsed = start.elapsed();
-        assert!(elapsed.as_millis() < 100, "took {elapsed:?}");
+            for reduction in [0u8, 1, 5] {
+                let err = decode_jpeg2000_reduced(&payload, &template, reduction, 1, 1)
+                    .expect_err("not SOC");
+                // Not a level refusal: no level of this §7 decodes.
+                assert!(
+                    matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
+                    "reduction {reduction}: {err:?}"
+                );
+            }
+        };
+        assert_refusal_costs_little("four refusals", refusals);
 
         // The same bytes from SOC on are the codestream the JP2 wraps, and the
         // SIZ pre-check refuses that one as before.
@@ -4692,17 +4730,15 @@ mod reduced_jpeg2000_tests {
             0,
             "the premise: the probe would decode the whole image"
         );
-        let start = std::time::Instant::now();
-        let err = jpeg2000_prefix_level(&cs, &template, 0).expect_err("over the limit");
+        let probe = || jpeg2000_prefix_level(&cs, &template, 0);
+        let err = probe().expect_err("over the limit");
         assert!(
             matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("sample limit")),
             "{err:?}"
         );
-        assert!(
-            start.elapsed().as_millis() < 100,
-            "took {:?}",
-            start.elapsed()
-        );
+        assert_refusal_costs_little("the refusal", || {
+            let _ = probe();
+        });
     }
 
     /// A COC for component 0 outranks the COD (A.6.2); one for another

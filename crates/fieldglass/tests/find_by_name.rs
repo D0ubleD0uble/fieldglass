@@ -798,20 +798,82 @@ fn every_variable_is_found_by_its_own_name() {
 
 /// The filter reads each message once and compares a handful of strings, so a
 /// stream of thousands of messages is filtered in time linear in its length.
+///
+/// Timed as a scaling: a stream eight times as long is filtered in under 24
+/// times the time. A quadratic scan is 64.
 #[test]
 fn a_long_stream_is_filtered_in_linear_time() {
-    let copies = 2_000;
-    let session = Session::open(UV1.repeat(copies)).expect("opens");
     let filter = MessageFilter::new()
         .abbreviation(one_of(&["10v"]))
         .level(one_of(&["850", "10"]));
-    let started = std::time::Instant::now();
-    let kept = found(&session, &filter);
-    let took = started.elapsed();
-    assert_eq!(kept.len(), 4 * copies);
-    // Generous: about 0.1 s in a debug build here. A quadratic scan of 16,000
-    // messages would take minutes.
-    assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+    let (small, big) = (
+        Session::open(UV1.repeat(250)).expect("opens"),
+        Session::open(UV1.repeat(2_000)).expect("opens"),
+    );
+    assert_eq!(found(&small, &filter).len(), 4 * 250);
+    assert_eq!(found(&big, &filter).len(), 4 * 2_000);
+    let (small, big) = alternating(9, 36, || found(&small, &filter), || found(&big, &filter));
+    assert_scales_linearly("a stream of messages", 8, small, big);
+}
+
+/// The least of `runs` timings each of `small` and `big`, taken alternately
+/// (small, big, small, big, ...), so a burst of load on the machine falls on
+/// both sides and not on one. The least is the run a busy runner, or a
+/// coverage build, disturbed least.
+/// If the least big run so far, after the second round or any later one, is
+/// already over `give_up` times the least small run (taken as at least 2 ms),
+/// the rounds stop there:
+/// the caller's assertion fails on those timings at once, instead of the
+/// remaining rounds running a regression that takes minutes each, which under
+/// a slow coverage job would end in the job's timeout and not in the
+/// assertion.
+fn alternating<S, B>(
+    runs: u32,
+    give_up: u32,
+    mut small: impl FnMut() -> S,
+    mut big: impl FnMut() -> B,
+) -> (std::time::Duration, std::time::Duration) {
+    use std::time::{Duration, Instant};
+    let (mut least_small, mut least_big) = (Duration::MAX, Duration::MAX);
+    for round in 1..=runs {
+        let start = Instant::now();
+        std::hint::black_box(small());
+        least_small = least_small.min(start.elapsed());
+        let start = Instant::now();
+        std::hint::black_box(big());
+        least_big = least_big.min(start.elapsed());
+        if round >= 2 && least_big > least_small.max(Duration::from_millis(2)) * give_up {
+            break;
+        }
+    }
+    (least_small, least_big)
+}
+
+/// Work on `k` times the input must not cost much more than `k` times the
+/// time: a linear cost gives a ratio near `k` and a quadratic one near
+/// `k * k`, so the ceiling is three times `k`. The ratio is of two timings
+/// from this run on this machine, so a slow or instrumented runner moves
+/// both. The 2 ms floor on the small timing keeps a case too quick to measure
+/// from making the ratio noise; the failure message prints the ceiling that
+/// was used.
+#[track_caller]
+fn assert_scales_linearly(
+    what: &str,
+    k: u32,
+    small: std::time::Duration,
+    big: std::time::Duration,
+) {
+    let ceiling = small.max(std::time::Duration::from_millis(2)) * (3 * k);
+    println!(
+        "margin {}: {:.2}",
+        what,
+        ceiling.as_secs_f64() / big.as_secs_f64()
+    );
+    assert!(
+        big <= ceiling,
+        "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
+         {ceiling:?} that three times a linear cost allows"
+    );
 }
 
 /// A long list of values costs each message a lookup, not a pass over the
@@ -825,26 +887,29 @@ fn a_long_stream_is_filtered_in_linear_time() {
 fn a_long_list_of_values_is_looked_up_not_scanned() {
     let copies = 2_700;
     let session = Session::open(grib1_periods().repeat(copies)).expect("opens");
-    let many = |extra: &str| -> Vec<String> {
-        (0..600_000)
-            .map(|i| match i % 3 {
-                0 => format!("{i}.5"),
-                1 => format!("{i}m"),
-                _ => format!("{}-{}", i + 100, i + 101),
-            })
-            .chain([extra.to_string()])
-            .collect()
+    // A filter on level and step with `values` of each. Whatever the count,
+    // it keeps level 850 and a step other than 6.
+    let filter = |values: usize| {
+        let many = |extra: &str| -> Vec<String> {
+            (0..values)
+                .map(|i| match i % 3 {
+                    0 => format!("{i}.5"),
+                    1 => format!("{i}m"),
+                    _ => format!("{}-{}", i + 100, i + 101),
+                })
+                .chain([extra.to_string()])
+                .collect()
+        };
+        // A level is a number or `missing` (#2053), so its list is numbers alone.
+        let levels = (0..values)
+            .map(|i| format!("{i}.5"))
+            .chain(["850.0".to_string()]);
+        MessageFilter::new()
+            .level(KeyCondition::one_of(levels))
+            .step(KeyCondition::none_of(many("6")))
     };
-    // A level is a number or `missing` (#2053), so its list is numbers alone.
-    let levels = (0..600_000)
-        .map(|i| format!("{i}.5"))
-        .chain(["850.0".to_string()]);
-    let filter = MessageFilter::new()
-        .level(KeyCondition::one_of(levels))
-        .step(KeyCondition::none_of(many("6")));
-    let started = std::time::Instant::now();
-    let kept = found(&session, &filter);
-    let took = started.elapsed();
+    let (short, long) = (filter(1), filter(600_000));
+    let kept = found(&session, &long);
     // Level 850 and a step other than 6: the 6-12h and 0-12h periods, the
     // third and fifth message of each copy.
     assert_eq!(kept.len(), 2 * copies);
@@ -853,7 +918,25 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
         "{:?}",
         &kept[..4]
     );
-    assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+    assert_eq!(found(&session, &short), kept);
+    // Timed against the same session and the same two keys with one value
+    // each, in the same run, alternately, five runs each, the least of each, so a
+    // burst of load falls on both and a slow or instrumented runner moves
+    // both. The 600,000 values are read once into sets, which costs a few times the
+    // 16,200 messages' own filtering; a scan of them per message is
+    // thousands of times it.
+    let (cheap, dear) = alternating(5, 60, || found(&session, &short), || found(&session, &long));
+    println!("long list {dear:?}, short list {cheap:?}");
+    let ceiling = cheap.max(std::time::Duration::from_millis(2)) * 40;
+    println!(
+        "margin long list: {:.2}",
+        ceiling.as_secs_f64() / dear.as_secs_f64()
+    );
+    assert!(
+        dear <= ceiling,
+        "a list of 600,000 values took {dear:?}, over the {ceiling:?} that 40 times the \
+         {cheap:?} for one value each (at least 2 ms) allows"
+    );
 }
 
 const FILTER1: &[u8] = include_bytes!("fixtures/message_filter.grib1");
