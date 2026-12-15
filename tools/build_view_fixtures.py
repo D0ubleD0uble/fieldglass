@@ -17,6 +17,8 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
                            pair of other messages (#1048)
     slice_arrows.fgview.json  a NetCDF variable with arrows from two other
                            variables held at its slice (#1048)
+    arrows_elsewhere.fgview.json  slice_arrows.fgview.json with u held at
+                           another time step than the map, which is refused
     no_view.png            a 2 x 2 RGB picture with no view chunk
     with_view.png          no_view.png with message.fgview.json in an iTXt
                            chunk, written here rather than by the code under
@@ -280,6 +282,12 @@ SLICE_ARROWS = {
 }
 
 
+# A u held at another step than the map's: arrows are drawn at the map's
+# slice, so a reader refuses it rather than draw it there.
+ARROWS_ELSEWHERE = json.loads(json.dumps(SLICE_ARROWS))
+ARROWS_ELSEWHERE["overlays"]["vectors"]["u"]["indices"]["time"] = 0
+
+
 def chunk(kind: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
@@ -339,6 +347,7 @@ def main() -> None:
         "newer_writer.fgview.json": NEWER_WRITER,
         "arrows.fgview.json": ARROWS,
         "slice_arrows.fgview.json": SLICE_ARROWS,
+        "arrows_elsewhere.fgview.json": ARROWS_ELSEWHERE,
     }
     compact = json.dumps(MESSAGE, separators=(",", ":"), ensure_ascii=False)
     files = {name: pretty(doc).encode("utf-8") for name, doc in docs.items()}

@@ -512,8 +512,9 @@ suite("A saved record as a ViewSpec (#1528)", () => {
       overlays: { vectors: { on: true, u: "5", uKey: { variable: "u10" }, v: "6", vKey: { variable: "v10" }, colorUserSet: false } },
     };
     const spec = viewSpecOf(rec, null, [T, U10, V10]);
-    // u10 has no level, so its selection holds none.
-    assert.deepStrictEqual(spec.overlays?.vectors?.u, { kind: "variable", variable: "u10", y: "lat", x: "lon", indices: { time: 3, lat: 0, lon: 0 } });
+    // Held where the map is, whole, though u10 has no level: a reader
+    // refuses a component held anywhere else.
+    assert.deepStrictEqual(spec.overlays?.vectors?.u, { kind: "variable", variable: "u10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
     assert.deepStrictEqual(spec.overlays?.vectors?.v, { kind: "variable", variable: "v10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
     assert.deepStrictEqual(recordOfView(spec, [T, U10, V10]), rec);
     // Opened against a file that numbers them otherwise, the names hold and

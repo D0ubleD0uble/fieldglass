@@ -501,23 +501,18 @@ function specSelection(selection: ViewSelection): SpecSelection | null {
 /** An arrow component as a ViewSpec names it (#1048). On a GRIB panel it is
  *  a message, by index and identity. On a slice panel the page keys it by
  *  its variable's name, and it is held at the map's slice, so it is that
- *  variable at the map's held indices, by dimension name: those of its own
- *  dimensions when `variables` has it. `null` when neither names it. */
+ *  variable with the map's axes and held indices, whole: a reader refuses
+ *  any other. `null` when neither names it. */
 function componentSelection(
   index: string | undefined,
   key: SavedFingerprint | undefined,
   map: ViewSelection | undefined,
-  variables?: readonly RecordVariable[],
 ): SpecSelection | null {
   const name = key?.variable;
   if (typeof name !== "string" || key?.edition !== undefined) return messageSelection(index, key);
   if (map?.kind !== "variable") return null;
-  const own = variables?.find((x) => x.name === name);
-  const names = own ? new Set(dimensionKeys(own)) : null;
   const indices: Record<string, number> = {};
-  for (const [n, at] of Object.entries(map.indices)) {
-    if (!names || names.has(n)) setKey(indices, n, at);
-  }
+  for (const [n, at] of Object.entries(map.indices)) setKey(indices, n, at);
   return { kind: "variable", variable: name, y: map.y, x: map.x, indices };
 }
 
@@ -627,8 +622,8 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
       vectors: v
         ? {
             on: v.on === true,
-            u: componentSelection(v.u, v.uKey, record.selection, variables),
-            v: componentSelection(v.v, v.vKey, record.selection, variables),
+            u: componentSelection(v.u, v.uKey, record.selection),
+            v: componentSelection(v.v, v.vKey, record.selection),
             picked: v.picked === true,
             spacing: numberOf(v.spacing),
             color: pickedColor(v.color, v.colorUserSet),

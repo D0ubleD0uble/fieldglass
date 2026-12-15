@@ -6010,7 +6010,7 @@
             }
           ],
           "default": null,
-          "description": "The u component, named as [`ViewSpec::selection`] names a field: a\nmessage, or a variable held at the steps it names, as the field drawn\nis (#1048). `null` is the field drawn, which is what a view written\nbefore u could be picked drew."
+          "description": "The u component, named as [`ViewSpec::selection`] names a field: a\nmessage, or a variable (#1048). `null` is the field drawn, which is\nwhat a view written before u could be picked drew.\n\nArrows are drawn at the slice the map draws, so a variable is held\nwhere the map is: its `y`, `x` and `indices` must equal those of\n[`selection`](ViewSpec::selection), which must be a variable too, even\non a dimension the component does not have. A view that says anything\nelse is refused, naming the key, rather than drawn at the map's slice."
         },
         "v": {
           "anyOf": [
@@ -6022,7 +6022,7 @@
             }
           ],
           "default": null,
-          "description": "The v component, named as [`ViewSpec::selection`] names a field."
+          "description": "The v component, named as [`ViewSpec::selection`] names a field, and\nheld where the map is as [`u`](Self::u) is."
         },
         "width": {
           "default": null,

@@ -2235,6 +2235,10 @@ fn view_cases() -> Vec<Case> {
         read("error/read/unknown_target", "unknown_target.fgview.json"),
         read("error/read/short_identity", "short_identity.fgview.json"),
         read("error/read/newer_writer", "newer_writer.fgview.json"),
+        read(
+            "error/read/arrows_elsewhere",
+            "arrows_elsewhere.fgview.json",
+        ),
         case(
             "error/read/not_json",
             "message.fgview.json",

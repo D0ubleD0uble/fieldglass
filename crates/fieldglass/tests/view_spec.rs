@@ -130,6 +130,42 @@ fn arrows_name_their_u_and_v_and_whether_they_were_picked() {
     assert_eq!(vectors["u"], serde_json::Value::Null);
     assert_eq!(vectors["picked"], false);
 
+    // A variable u or v is held where the map is, or the view is refused,
+    // naming the key that differs (#1048).
+    refused_with(
+        &text("arrows_elsewhere.fgview.json"),
+        "overlays.vectors.u.indices",
+    );
+    let held = |key: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&text("slice_arrows.fgview.json")).unwrap();
+        edit(&mut doc);
+        refused_with(&doc.to_string(), key);
+    };
+    held("overlays.vectors.v.indices", &|d| {
+        d["overlays"]["vectors"]["v"]["indices"]["lat"] = 1.into();
+    });
+    held("overlays.vectors.v.indices", &|d| {
+        d["overlays"]["vectors"]["v"]["indices"]
+            .as_object_mut()
+            .unwrap()
+            .remove("time");
+    });
+    held("overlays.vectors.u.y", &|d| {
+        d["overlays"]["vectors"]["u"]["y"] = "time".into();
+    });
+    held("overlays.vectors.v.x", &|d| {
+        d["overlays"]["vectors"]["v"]["x"] = "time".into();
+    });
+    held("overlays.vectors.u is a variable", &|d| {
+        d["selection"] = serde_json::from_str(&text("arrows.fgview.json"))
+            .map(|a: serde_json::Value| a["selection"].clone())
+            .unwrap();
+    });
+    held("overlays.vectors.u is a variable", &|d| {
+        d.as_object_mut().unwrap().remove("selection");
+    });
+
     // A u is checked as v is: an identity that does not say which message is
     // refused, named by its key.
     refused_with(
@@ -910,6 +946,10 @@ fn the_committed_views_never_change() {
         (
             "arrows.fgview.json",
             "8376ee3efe856e1636d219b592be94fda7e42f3ae6e8c0e519edb642cdf05f3f",
+        ),
+        (
+            "arrows_elsewhere.fgview.json",
+            "a53d53c1f7a13438dbb9f07a7fa90eb9b0661e4c1d072194f5b0e83e1b75d6b5",
         ),
         (
             "compressed_view.png",

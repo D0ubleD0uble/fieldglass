@@ -56222,6 +56222,53 @@
       }
     },
     {
+      "id": "view/error/read/arrows_elsewhere",
+      "fixture": "fieldglass/tests/fixtures/views/arrows_elsewhere.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null
+        }
+      }
+    },
+    {
       "id": "view/error/read/not_json",
       "fixture": "fieldglass/tests/fixtures/views/message.fgview.json",
       "op": "readView",

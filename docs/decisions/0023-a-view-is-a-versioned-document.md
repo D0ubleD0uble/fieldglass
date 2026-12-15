@@ -70,7 +70,10 @@ name their source, and a migration for the version 1 records.
    slice panel's Field B is a variable selection of the same kind, not a
    list of positions. The arrows' u and v components are named the same way
    (#1048): messages, or on a slice panel their variables at the steps the
-   map holds. `overlays.vectors.u` and `picked` were added within version 2,
+   map holds: a variable component's `y`, `x` and `indices` must equal the
+   selection's, or the reader refuses the view naming the key, since arrows
+   are drawn at the map's slice whatever a view says.
+   `overlays.vectors.u` and `picked` were added within version 2,
    as decision 2 allows. A view without `u` draws the field shown as u, as
    every view written before them did. `picked` says whether the user chose
    the pair, which a host keeps when the view steps to another field, or

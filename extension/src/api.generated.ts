@@ -5661,13 +5661,19 @@ export interface ViewVectors {
   spacing?: number | null;
   /**
    * The u component, named as `ViewSpec::selection` names a field: a
-   * message, or a variable held at the steps it names, as the field drawn
-   * is (#1048). `null` is the field drawn, which is what a view written
-   * before u could be picked drew.
+   * message, or a variable (#1048). `null` is the field drawn, which is
+   * what a view written before u could be picked drew.
+   *
+   * Arrows are drawn at the slice the map draws, so a variable is held
+   * where the map is: its `y`, `x` and `indices` must equal those of
+   * `selection`, which must be a variable too, even
+   * on a dimension the component does not have. A view that says anything
+   * else is refused, naming the key, rather than drawn at the map's slice.
    */
   u?: ViewSelection | null;
   /**
-   * The v component, named as `ViewSpec::selection` names a field.
+   * The v component, named as `ViewSpec::selection` names a field, and
+   * held where the map is as `u` is.
    */
   v?: ViewSelection | null;
   /**
