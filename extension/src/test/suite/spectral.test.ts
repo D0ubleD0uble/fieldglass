@@ -355,7 +355,7 @@ suite("Compare map band-limit label (#814)", () => {
       /function updateSubtitle\(\) \{\s*SUB_LINE = composeSubtitle\(composeSubtitle\(SUB_BASE, drawnSliceNote\(\)\), drawnTruncation\);/.test(html),
       "updateSubtitle composes SUB_LINE from the base, the slice and the note",
     );
-    const subtitle = /<div class="subtitle">([^<]*)<\/div>/.exec(html);
+    const subtitle = /<span class="crumbs" id="crumbs">([^<]*)<\/span>/.exec(html);
     assert.ok(subtitle && subtitle[1].endsWith("shown at T359 of T383"), subtitle?.[1] ?? "no subtitle");
   });
 });

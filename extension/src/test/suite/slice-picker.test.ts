@@ -267,7 +267,7 @@ suite("Slice panel projection picker", () => {
     // the structural reasons (#1036).
     assert.deepStrictEqual(projectionReason(false, "unsupported", "unsupported(3.4)"), {
       kind: "notYet",
-      reason: "not yet supported for unsupported(3.4) grids.",
+      reason: "not yet supported for grid template 3.4.",
     });
     assert.deepStrictEqual(projectionReason(false, "unsupported", null), {
       kind: "notYet",

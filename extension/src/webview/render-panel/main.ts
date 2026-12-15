@@ -20,8 +20,10 @@ import {
   composeProbeProvenance,
   composeProbeValue,
   composeRangeText,
+  composeBreadcrumb,
   composeSliceNote,
   composeSubtitle,
+  sliceNoteParts,
   composeVectorMismatchNote,
   composeVectorUnitsNote,
   composeVectorPairingNote,
@@ -466,6 +468,10 @@ let TITLE_LINE = DATA.titleLine;
 // answer for a message picked from its list brings that message's.
 let SUB_BASE = DATA.subBase;
 let SUB_LINE = DATA.subLine;
+// The header's breadcrumb trail before what the page adds (#1057): a
+// GRIB message's file, message, level and times, which a pick from the
+// editor's list replaces; a slice panel's file or store.
+let CRUMB_BASE = DATA.crumbBase;
 // The file or store, which stays on the line under the heading even
 // while no message is drawn (#1038).
 const SOURCE_NAME = DATA.sourceName;
@@ -1784,12 +1790,13 @@ function setupSlice() {
   }
 }
 
-// A line joined by ' · ' keeps each dot with the text before it: a
-// no-break space ahead of the dot, so a narrow panel never starts a
+// A line joined by ' · ' (or a breadcrumb's ' › ', #1057) keeps each
+// separator with the text before it: a no-break space ahead of it, so
+// a narrow panel never starts a
 // line with one (#1429), as the steppers and the axis caption keep
 // theirs (#1393). Only for text written to the page: the host's own
 // strings also name the tab, the PNG header and the export file.
-function keepDot(s: string) { return String(s).replace(/ · /g, '\u00a0· '); }
+function keepDot(s: string) { return String(s).replace(/ (·|\u203a) /g, '\u00a0$1 '); }
 
 function setStatus(text: string) {
   const el = document.getElementById('status');
@@ -2357,25 +2364,49 @@ function drawnCompareRequest() {
 // the line never names a slice by index and then by value. The export
 // name is built host-side from the same parts (heldSliceParts).
 function drawnSliceNote() {
+  const parts = drawnSliceParts();
+  return parts ? composeSliceNote(parts.a, parts.b) : '';
+}
+
+// drawnSliceNote's held dimensions, for each line that states them, or
+// null while they are not all known.
+function drawnSliceParts() {
   const v = drawnSlice && sliceVariable(drawnSlice.variableIndex);
-  if (!v) return '';
+  if (!v) return null;
   const names = v.dims.map((d) => d.name);
   const axisOf = (i: number) => axisCache[drawnSlice!.variableIndex + ':' + i];
   const parts = (indices: number[]) => heldSliceParts(
     names, { yDim: drawnSlice!.yDim, xDim: drawnSlice!.xDim, sliceIndices: indices }, axisOf, cachedAxisDecimals);
   const a = parts(drawnSlice!.sliceIndices);
   const b = drawnSliceB ? parts(drawnSliceB) : null;
-  if (!a || (drawnSliceB && !b)) return '';
-  return composeSliceNote(a, b);
+  if (!a || (drawnSliceB && !b)) return null;
+  return { a, b };
 }
 
-// The line under the heading: the source and the field's level and
-// times, the slice drawn (#1041), then the band-limit note of the map
-// on screen. The PNG export draws the same line.
+// The header's breadcrumb (#1057): the file or store, the field drawn
+// and where it sits, as crumbs, then the notes about the picture. A
+// GRIB panel's crumbs come from the host; a slice panel's variable and
+// slice are the ones the map on screen was drawn from.
+function drawnBreadcrumb() {
+  if (!SLICE) return composeBreadcrumb(CRUMB_BASE, [drawnTruncation]);
+  const v = drawnSlice && sliceVariable(drawnSlice.variableIndex);
+  const parts = drawnSliceParts();
+  const note = parts ? sliceNoteParts(parts.a, parts.b) : { held: [], fieldB: null };
+  return composeBreadcrumb([...CRUMB_BASE, v ? v.name : '', ...note.held], [note.fieldB, drawnTruncation]);
+}
+
+// Write the breadcrumb's trail.
+function setCrumbs(text: string) {
+  const crumbs = document.getElementById('crumbs');
+  if (crumbs) crumbs.textContent = keepDot(text);
+}
+
+// The line the PNG export draws under the heading: the source and the
+// field's level and times, the slice drawn (#1041), then the band-limit
+// note of the map on screen. On screen the breadcrumb says the same.
 function updateSubtitle() {
   SUB_LINE = composeSubtitle(composeSubtitle(SUB_BASE, drawnSliceNote()), drawnTruncation);
-  const subtitle = document.querySelector('.subtitle');
-  if (subtitle) subtitle.textContent = keepDot(SUB_LINE);
+  setCrumbs(drawnBreadcrumb());
 }
 
 // A slice page written while a pick was awaited opens waiting, and is
@@ -2404,6 +2435,7 @@ function takePickedMessage(p: PickedMessage) {
   currentKey = p.key;
   if (askedMessage === p.index) askedMessage = null;
   SUB_BASE = p.subBase;
+  CRUMB_BASE = p.crumbBase;
   // The note of a HEALPix grid drawn turned (#2103) is the message's own, so
   // it follows the message the editor moved to, and goes when it has none.
   const turned = document.getElementById('grid-turned-note');
@@ -2839,8 +2871,7 @@ function headNothingDrawn(heading: string) {
   SUB_LINE = SOURCE_NAME;
   const h1 = document.getElementById('title-line');
   if (h1) h1.textContent = TITLE_LINE;
-  const subtitle = document.querySelector('.subtitle');
-  if (subtitle) subtitle.textContent = keepDot(SUB_LINE);
+  setCrumbs(composeBreadcrumb([SOURCE_NAME]));
   const proj = document.getElementById('projection-summary');
   if (proj) proj.textContent = '';
   setNothingDrawn(true);
@@ -5672,7 +5703,7 @@ function setupDrawer() {
   // rewrites it.
   const header = document.getElementById('panel-header');
   if (header) {
-    const lines = Array.from(header.querySelectorAll<HTMLElement>(':scope > h1, :scope > .subtitle, :scope > .projection'));
+    const lines = Array.from(header.querySelectorAll<HTMLElement>(':scope > .breadcrumb, :scope > h1, :scope > .projection'));
     const tip = () => {
       for (const line of lines) {
         const text = line.textContent!.trim();

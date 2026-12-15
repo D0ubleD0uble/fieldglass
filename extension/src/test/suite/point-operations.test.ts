@@ -20,7 +20,7 @@ import * as vscode from "vscode";
 
 import { loadNative, type GridSupport, type Handle } from "../../native";
 import {
-  NO_LONG_CSV_NOTE,
+  noLongCsvNote,
   NO_ZONAL_REASON,
   SATELLITE_NOT_YET_REASON,
   UNPLACED_LONG_CSV_NOTE,
@@ -375,9 +375,16 @@ suite("Point operations follow the grid (#945)", function () {
       vscode.window.showQuickPick = orig;
     }
     assert.deepStrictEqual(offered, [["matrix"], ["long", "matrix"], ["matrix"], ["long", "matrix"]]);
-    assert.strictEqual(placeholders[0], `CSV layout. ${NO_LONG_CSV_NOTE}`, "a placed space view: not supported yet");
-    assert.match(NO_LONG_CSV_NOTE, /satellite-view grids yet/);
-    assert.doesNotMatch(NO_LONG_CSV_NOTE, /position|none/);
+    // In the words the panel's "Not available" line uses for the same
+    // control, with the family by its display name (#1057).
+    assert.strictEqual(
+      placeholders[0],
+      "CSV layout. The long layout is not yet supported for satellite view grids.",
+      "a placed space view: not supported yet",
+    );
+    assert.strictEqual(placeholders[0], `CSV layout. ${noLongCsvNote("space_view")}`);
+    assert.ok(placeholders[0].endsWith(SATELLITE_NOT_YET_REASON), "the panel's reason, word for word");
+    assert.doesNotMatch(placeholders[0], /position|none|space_view/);
     assert.strictEqual(placeholders[1], "CSV layout");
     assert.strictEqual(placeholders[2], `CSV layout. ${UNPLACED_LONG_CSV_NOTE}`, "an unplaced slice: not placed");
     assert.strictEqual(placeholders[3], "CSV layout");

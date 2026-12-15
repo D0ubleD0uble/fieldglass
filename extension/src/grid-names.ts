@@ -1,0 +1,87 @@
+// The one table of grid family names a person reads (#1057), apart from
+// `provider.ts` and `render-panel.ts` so a plain-mocha test can hold it
+// against every family token the Rust readers produce without loading
+// `vscode`. See docs/copy-standard.md.
+
+/** Each family token Rust can report as a grid's label (`Georef.label`,
+ *  `SliceGrid.label`) or kind, by the name the panel's copy uses. The tokens
+ *  are the decoders' own (`GridGeometry::kind` and `label` in core, the GRIB2
+ *  §3 template names, the GRIB1 grid type names, CF's `source` for a slice
+ *  nothing places); `grid-names.test.ts` reads them out of the Rust sources,
+ *  so a new one fails until it is named here. A template the readers do not
+ *  model, `unsupported(3.4)` or `unsupported(90)`, is named by
+ *  {@link gridFamilyName} from its number instead. */
+export const GRID_FAMILY_NAMES: Readonly<Record<string, string>> = {
+  latlon: "lat/lon",
+  reduced_latlon: "reduced lat/lon",
+  rotated_latlon: "rotated lat/lon",
+  gaussian: "Gaussian",
+  reduced_gaussian: "reduced Gaussian",
+  mercator: "Mercator",
+  transverse_mercator: "transverse Mercator",
+  lambert: "Lambert conformal",
+  lambert_azimuthal: "Lambert azimuthal equal-area",
+  polar_stereo: "polar stereographic",
+  space_view: "satellite view",
+  // A grid placed by its 2-D coordinate arrays: `lookup` is its kind and
+  // `curvilinear` its label.
+  lookup: "2-D coordinate",
+  curvilinear: "2-D coordinate",
+  unstructured: "unstructured",
+  unstructured_grid: "unstructured",
+  spherical_harmonic: "spherical harmonic",
+  healpix: "HEALPix",
+  bifourier: "bi-Fourier",
+  // A slice with no coordinates to place it by.
+  source: "unplaced",
+  // `GridGeometry::kind` of a template the readers do not model, whose label
+  // is `unsupported(…)`.
+  unsupported: "unsupported",
+};
+
+/** A template the readers do not model: `unsupported(3.4)` from GRIB2, where
+ *  the number is the §3 template, and `unsupported(90)` from GRIB1, where it
+ *  is the grid type. */
+const UNMODELED = /^unsupported\((.+)\)$/;
+
+/** The name the panel's copy gives a grid family token: `lat/lon` for
+ *  `latlon`, `satellite view` for `space_view`, `grid template 3.4` for
+ *  `unsupported(3.4)` and `grid type 90` for `unsupported(90)`. A token not
+ *  in {@link GRID_FAMILY_NAMES} is shown as it is rather than dropped, so a
+ *  family added on the Rust side still reads as something. */
+export function gridFamilyName(label: string): string {
+  const named = Object.prototype.hasOwnProperty.call(GRID_FAMILY_NAMES, label) ? GRID_FAMILY_NAMES[label] : undefined;
+  if (named !== undefined) return named;
+  const number = UNMODELED.exec(label)?.[1];
+  if (number !== undefined) return number.includes(".") ? `grid template ${number}` : `grid type ${number}`;
+  return label;
+}
+
+/** The grids a reason speaks of: `satellite view grids`, or for a template
+ *  the readers do not model `grid template 3.4`, which already says what it
+ *  is. `this grid` when there is no family to name. */
+export function gridsOfFamily(label: string | null | undefined): string {
+  if (label == null || label === "") return "this grid";
+  return UNMODELED.test(label) ? gridFamilyName(label) : `${gridFamilyName(label)} grids`;
+}
+
+/** Why a control the grid's family does not take yet is hidden, as the
+ *  panel's "Not available" line and the CSV layout prompt both say it:
+ *  `not yet supported for satellite view grids.` */
+export function notYetReason(label: string | null | undefined): string {
+  return `not yet supported for ${gridsOfFamily(label)}.`;
+}
+
+/** Rust's projection caption with its family token in display words
+ *  (#1057). Rust writes `source: {family} {ni}×{nj} → {target} ({how})`,
+ *  where `source` means the grid as the file stores it and `{target}` is the
+ *  family again for the source view; this reads
+ *  `satellite view 3712×3712 → web mercator (nearest)`. A caption in any
+ *  other shape is Rust's own wording and is left as it is. */
+export function displayProjectionSummary(summary: string): string {
+  const m = /^source: (\S+) (\S+) → (.*)$/.exec(summary);
+  if (!m) return summary;
+  const [, family, size, rest] = m;
+  const target = rest.startsWith(`${family} (`) ? gridFamilyName(family) + rest.slice(family.length) : rest;
+  return `${gridFamilyName(family)} ${size} → ${target}`;
+}

@@ -65,7 +65,7 @@ function lambert(): Buffer {
 function aboutDrawn(state: PageState) {
   return {
     title: state.title,
-    subtitle: state.subtitle,
+    breadcrumb: state.breadcrumb,
     current: state.inventory?.rows.map((r) => r.current),
     projections: state.projectionOffers,
     controls: state.drawnControlsShown,
@@ -290,7 +290,7 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       const state = await panel.drive([]);
       assert.deepStrictEqual(state.inventory?.rows.map((r) => r.current), [true, false, false], "the list marks the message drawn");
       assert.match(state.title, /^Message 0\b/);
-      assert.match(state.subtitle, /^inplace\.grib2 · /, "the line under the heading is the message's");
+      assert.match(state.breadcrumb, /^inplace\.grib2 › message \d+ › /, "the breadcrumb is the message's");
     } finally {
       await opened.close();
     }
@@ -354,7 +354,7 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       const drawn = await pickMessage(panel, 1);
       assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
       const onLambert = aboutDrawn(await panel.drive([]));
-      assert.notStrictEqual(onLambert.subtitle, onFirst.subtitle, "the two messages read differently");
+      assert.notStrictEqual(onLambert.breadcrumb, onFirst.breadcrumb, "the two messages read differently");
       assert.deepStrictEqual(onLambert.current, [false, true]);
 
       // The tab hidden and shown again loads the page from the HTML written
