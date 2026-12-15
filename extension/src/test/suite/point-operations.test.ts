@@ -100,7 +100,7 @@ suite("Point operations follow the grid (#945)", function () {
       assert.strictEqual(reasonFor(state, "Contours"), SATELLITE_NOT_YET_REASON, "with the reason");
       // The real reason (#979): this 6 x 6 sector is wholly on the Earth, so
       // no point of it lacks a position.
-      assert.match(String(reasonFor(state, "Contours")), /not yet supported for satellite-view grids/);
+      assert.match(String(reasonFor(state, "Contours")), /not yet supported for satellite view grids/);
       assert.doesNotMatch(String(reasonFor(state, "Contours")), /position|none/, "and no point is said to lack a position");
       assert.strictEqual(state.controlDisplay.zonal, "none", "Zonal average is hidden");
       assert.strictEqual(reasonFor(state, "Zonal average"), NO_ZONAL_REASON, "with the reason");
@@ -180,7 +180,7 @@ suite("Point operations follow the grid (#945)", function () {
       assert.strictEqual(reasonFor(state, "Vectors"), UNPLACED_REASON);
       assert.strictEqual(reasonFor(state, "Zonal average"), UNPLACED_REASON);
       for (const item of state.unavailable?.items ?? []) {
-        assert.doesNotMatch(item.text, /satellite-view/, "nothing blames a satellite view");
+        assert.doesNotMatch(item.text, /satellite[- ]view/, "nothing blames a satellite view");
       }
       assert.deepStrictEqual(
         panel.sent.filter((m: Msg) => m && /Error$|vectorResult|contourReady/.test(m.type)).map((m: Msg) => m.type),

@@ -19,6 +19,7 @@ import * as vscode from "vscode";
 
 import { GRID_FAMILY_NAMES } from "../../grid-names";
 import { loadNative } from "../../native";
+import { noLongCsvNote, SATELLITE_NOT_YET_REASON, unavailableControls } from "../../render-panel";
 import {
   extensionPath,
   fourDimensionStore,
@@ -77,10 +78,12 @@ function assertNoToken(state: PageState, what: string): void {
 }
 
 /** With FIELDGLASS_SHOTS_DIR set, the window as it is, for a reviewer. */
-function shot(name: string): void {
+async function shot(name: string): Promise<void> {
   const dir = process.env.FIELDGLASS_SHOTS_DIR;
   if (!dir || !process.env.DISPLAY) return;
   fs.mkdirSync(dir, { recursive: true });
+  // The webview paints a moment after the page reports what it shows.
+  await new Promise((r) => setTimeout(r, 1500));
   execFileSync("import", ["-window", "root", path.join(dir, `${name}.png`)]);
 }
 
@@ -102,7 +105,7 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
       await settled(panel);
       await panel.waitSent((m: Msg) => m && m.type === "axisResult", 0, "the time axis");
       const state = await panel.drive([]);
-      shot("netcdf-header");
+      await shot("netcdf-header");
       assert.strictEqual(state.badge, "NetCDF", "the format badge");
       assert.strictEqual(state.breadcrumb, `netcdf4_dimscale.nc${SEP}temperature${SEP}time 2020-01-01`);
       assert.strictEqual(panel.title(), "temperature · netcdf4_dimscale.nc", "the tab");
@@ -127,10 +130,11 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
     const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: rad.index }));
     try {
       // The caption the page was written with, before any render.
-      assert.match(panel.html(), /id="projection-summary">NetCDF slice — satellite view</, "the first caption");
+      const first = panel.html();
       await settled(panel);
       const state = await panel.drive([]);
-      shot("netcdf-satellite-header");
+      await shot("netcdf-satellite-header");
+      assert.match(first, /id="projection-summary">NetCDF slice — satellite view</, "the first caption");
       assert.strictEqual(state.badge, "NetCDF");
       assert.ok(state.breadcrumb.startsWith(`goes_geostationary.nc${SEP}Rad`), state.breadcrumb);
       assert.match(state.caption, /^satellite view \d+×\d+ → /, `the render's caption: ${state.caption}`);
@@ -157,7 +161,7 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
         await panel.waitSent((m: Msg) => m && m.type === "axisResult" && m.dim === dim, 0, `axis ${dim}`);
       }
       const state = await panel.drive([]);
-      shot("zarr-header");
+      await shot("zarr-header");
       assert.strictEqual(state.badge, "Zarr");
       assert.strictEqual(state.breadcrumb, `four_d.zarr${SEP}t${SEP}time 2000-01-01${SEP}level 1000 hPa`);
       assert.strictEqual(panel.title(), "t · four_d.zarr");
@@ -177,7 +181,7 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
     try {
       await settled(panel);
       const state = await panel.drive([]);
-      shot("zarr-root-array-header");
+      await shot("zarr-root-array-header");
       assert.strictEqual(state.badge, "Zarr");
       assert.strictEqual(state.breadcrumb, `v3_crc32c_zstd${SEP}v3_crc32c_zstd`);
       assert.ok(state.title === "v3_crc32c_zstd" || state.title.startsWith("v3_crc32c_zstd ("), state.title);
@@ -188,6 +192,23 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
     } finally {
       panel.dispose();
     }
+  });
+
+  test("a reason not yet supported names the grid's own family, and the CSV prompt says the same", () => {
+    // Today only a satellite view is placed and lacks contours; a family
+    // that joins it is named for itself, not called a satellite view.
+    const none = { contours: false, vectors: false, longCsv: false, zonalMean: true, bilinear: true };
+    const groups = unavailableControls(
+      { reprojectable: true, placement: "placed", label: "lambert", supports: none },
+      { arrows: true, csv: true },
+    );
+    const notYet = groups.filter((g) => g.kind === "notYet");
+    assert.deepStrictEqual(
+      notYet.map((g) => [g.controls.map((c) => c.key).join(","), g.reason]),
+      [["contours,arrows,longCsv", "not yet supported for Lambert conformal grids."]],
+    );
+    assert.strictEqual(noLongCsvNote("lambert"), "The long layout is not yet supported for Lambert conformal grids.");
+    assert.strictEqual(SATELLITE_NOT_YET_REASON, "not yet supported for satellite view grids.");
   });
 
   test("a GRIB panel keeps its word: badge, file, message, level and time", async () => {
@@ -206,7 +227,7 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
         await settled(panel);
         const state = await panel.drive([]);
         const source = path.basename(file);
-        shot(`grib-header-${badge}`);
+        await shot(`grib-header-${badge}`);
         assert.strictEqual(state.badge, badge, `${source}: the badge`);
         assert.ok(
           state.breadcrumb.startsWith(`${source}${SEP}message 0${SEP}`),
