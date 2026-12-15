@@ -1895,6 +1895,45 @@ wind speed from 0.21 to 75.2.
 
 ---
 
+## 33. A saved view names coastlines and arrows as the theme does (#2149)
+
+`view-file.test.ts` opens a panel on the state a 0.6.2 page saved and
+holds it to its coastlines and arrows, and
+`view-record.test.ts` maps the page's `coastline` and `vectors` to the
+view's `coastlines` and `arrows` and back. `tests/view_spec.rs` and the
+conformance suite hold each new refusal. 0.6.2 registered no serializer for
+its render panels, so a real 0.6.2 panel does not come back after a restart
+for an upgrade to be checked by hand.
+
+**`B: samples/0.6.0/gfs_t_wind.grib2`** (TMP, then UGRD and VGRD at 10 m).
+
+- [ ] **The view's keys are the theme's.** Draw message 0 (TMP), tick
+      Coastlines, pick a red coastline color, and tick Arrows. Press Copy
+      View as JSON and paste it: `overlays.layers` holds `coastlines` with
+      `"color": "#ff0000"`, and `overlays` holds `arrows` with `"on": true`.
+      Save View…, close the panel and Open View… on the file: Coastlines is
+      ticked in red and the arrows are drawn. Failure looks like
+      `coastline` or `vectors` in the text, or a reopened panel without its
+      coastlines or arrows.
+
+**`F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2`.**
+
+- [ ] **A damaged view says which key.** Save View… on its message, then
+      edit the file: set `selection.identity.parameterCategory` to `"1"`
+      (with the quotes) and run Open View… on it. The error names
+      `selection.identity.parameterCategory`, says it holds the text "1"
+      where a whole number is wanted, and nothing opens. Put it back, set
+      `camera` to `{"mode": "manual", "latMin": 60, "latMax": -10}` and
+      open it again: the error names `camera.latMin`. Failure looks like a
+      panel that opens, or an error that names no key or says `expected u8`.
+- [ ] **A mistyped Bounds box still saves.** Draw the message, pick
+      Manual under Bounds and type a south edge of 60 and a north edge of
+      -10. The map shows the grid's own window. Copy View as JSON works,
+      and its `camera` says `"mode": "auto"` with the edges typed. Failure
+      looks like an error from Copy View or Save View….
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

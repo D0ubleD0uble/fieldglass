@@ -51,9 +51,9 @@ use fieldglass::{
 use fieldglass::{Finding, Reference, Rule};
 // A view as a document (#1528), behind `view`, a default feature.
 use fieldglass::{
-    ViewAnimation, ViewCamera, ViewColormap, ViewCompare, ViewContours, ViewLayer, ViewMode,
-    ViewOverlays, ViewPlots, ViewProjection, ViewRange, ViewSelection, ViewSource, ViewSpec,
-    ViewVectors,
+    MessageIdentity, ViewAnimation, ViewArrows, ViewCamera, ViewColormap, ViewCompare,
+    ViewContours, ViewLayer, ViewMode, ViewOverlays, ViewPlots, ViewProjection, ViewRange,
+    ViewSelection, ViewSource, ViewSpec,
 };
 // The window planner's (#1083), behind `zarr`, a default feature.
 use fieldglass::{
@@ -352,6 +352,7 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("ViewSpec", Class::Wire, ""),
     ("ViewSource", Class::Wire, ""),
     ("ViewSelection", Class::Wire, ""),
+    ("MessageIdentity", Class::Wire, ""),
     ("ViewColormap", Class::Wire, ""),
     ("ViewMode", Class::Wire, ""),
     ("ViewRange", Class::Wire, ""),
@@ -360,7 +361,7 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("ViewOverlays", Class::Wire, ""),
     ("ViewLayer", Class::Wire, ""),
     ("ViewContours", Class::Wire, ""),
-    ("ViewVectors", Class::Wire, ""),
+    ("ViewArrows", Class::Wire, ""),
     ("ViewCompare", Class::Wire, ""),
     ("ViewAnimation", Class::Wire, ""),
     ("ViewPlots", Class::Wire, ""),
@@ -857,6 +858,22 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     let mut query = Query::abbreviation("TMP").at_level_text("2 m above ground");
     query.unqualified = true;
     assert_eq!(query.abbreviation.as_deref(), Some("TMP"));
+
+    // A view (#2149): each kind of source and selection has a constructor,
+    // and an identity is built from a fingerprint.
+    let fingerprint: MessageFingerprint =
+        serde_json::from_str(MESSAGE_FINGERPRINT_GRIB2_JSON).unwrap();
+    let identity = MessageIdentity::from(&fingerprint);
+    assert!(identity.matches(&fingerprint));
+    let mut view = ViewSpec::new(
+        ViewSource::file("./t.grib2"),
+        ViewSelection::message(0, identity),
+    );
+    assert_eq!(view.source.as_ref().map(ViewSource::uri), Some("./t.grib2"));
+    view.compare = None;
+    assert_eq!(ViewSource::store("s.zarr").uri(), "s.zarr");
+    let slice = ViewSelection::variable("t", "lat", "lon", BTreeMap::new());
+    assert!(matches!(slice, ViewSelection::Variable { ref variable, .. } if variable == "t"));
 }
 
 /// Every wire type survives a JSON round trip unchanged, from a document
@@ -1034,6 +1051,10 @@ fn every_wire_type_round_trips_through_json() {
         "ViewSelection",
         r#"{"kind":"variable","variable":"t","y":"lat","x":"lon","indices":{"lat":0,"time":2}}"#,
     );
+    // An identity keeps the fields a fingerprint of its edition has, each
+    // left out field left out, and a whole fingerprint as it is.
+    round_trip::<MessageIdentity>("MessageIdentity", r#"{"edition":"grib1","parameter":11}"#);
+    round_trip::<MessageIdentity>("MessageIdentity", MESSAGE_FINGERPRINT_GRIB2_JSON);
     round_trip::<ViewColormap>("ViewColormap", r#"{"name":"viridis","reverse":false}"#);
     round_trip::<ViewMode>("ViewMode", r#""auto""#);
     round_trip::<ViewMode>("ViewMode", r#""manual""#);
@@ -1054,13 +1075,13 @@ fn every_wire_type_round_trips_through_json() {
         "ViewContours",
         r#"{"on":true,"color":null,"width":0.8,"interval":null,"only":true}"#,
     );
-    round_trip::<ViewVectors>(
-        "ViewVectors",
+    round_trip::<ViewArrows>(
+        "ViewArrows",
         r##"{"on":true,"u":{"kind":"message","index":0,"identity":{"edition":"grib2"}},"v":{"kind":"message","index":1,"identity":{"edition":"grib2"}},"picked":true,"spacing":24.0,"color":"#ffffff","width":1.0}"##,
     );
     round_trip::<ViewOverlays>(
         "ViewOverlays",
-        r#"{"layers":{"coastline":{"on":true,"color":null,"width":null}},"graticuleSpacing":null,"contours":null,"vectors":null}"#,
+        r#"{"layers":{"coastlines":{"on":true,"color":null,"width":null}},"graticuleSpacing":null,"contours":null,"arrows":null}"#,
     );
     round_trip::<ViewCompare>("ViewCompare", r#"{"op":"ratio","fieldB":null}"#);
     round_trip::<ViewAnimation>(
@@ -1323,6 +1344,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "ViewSpec",
     "ViewSource",
     "ViewSelection",
+    "MessageIdentity",
     "ViewColormap",
     "ViewMode",
     "ViewRange",
@@ -1331,7 +1353,7 @@ const ROUND_TRIPPED: &[&str] = &[
     "ViewOverlays",
     "ViewLayer",
     "ViewContours",
-    "ViewVectors",
+    "ViewArrows",
     "ViewCompare",
     "ViewAnimation",
     "ViewPlots",
@@ -1884,7 +1906,16 @@ fn check(decl: &Decl, class: Class) -> Violations {
                 "{name}: does not derive schemars::JsonSchema under the `schema` feature"
             ));
         }
-        if !decl.attrs.iter().any(|a| a.contains("rename_all")) {
+        // A serde-transparent type is its one field on the wire, and has no
+        // keys of its own to case. Anchored as `attr` is, and read as an
+        // argument list: the attribute is `serde(...)` and one of its
+        // arguments is exactly `transparent`. A `#[repr(transparent)]`, a
+        // `cfg_attr`, a comment, `rename = "transparent"` and a second
+        // attribute on the same line are not.
+        let serde_transparent = decl.attrs.iter().any(|a| {
+            serde_arguments(a).is_some_and(|args| args.iter().any(|arg| arg == "transparent"))
+        });
+        if !(decl.attrs.iter().any(|a| a.contains("rename_all")) || serde_transparent) {
             out.push(format!(
                 "{name}: states no serde rename_all, so its wire casing is accidental"
             ));
@@ -2169,6 +2200,89 @@ fn the_planner_scan_rejects_a_type_without_its_derives() {
         found.iter().any(|v| v.contains("schemars::JsonSchema")),
         "{found:?}"
     );
+}
+
+/// The arguments of `attr` when it is a `#[serde(...)]` attribute, each
+/// trimmed: the text from `serde(` to its matching `)`, split at the commas
+/// outside any nested parentheses or string. `None` for any other
+/// attribute, or one whose parentheses do not close.
+fn serde_arguments(attr: &str) -> Option<Vec<String>> {
+    let body = attr
+        .trim_start_matches("#[")
+        .trim_start()
+        .strip_prefix("serde(")?;
+    let (mut args, mut current) = (Vec::new(), String::new());
+    let (mut depth, mut in_string, mut escaped) = (1_u32, false, false);
+    for c in body.chars() {
+        if in_string {
+            in_string = !(c == '"' && !escaped);
+            escaped = c == '\\' && !escaped;
+            current.push(c);
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    args.push(current.trim().to_string());
+                    return Some(args);
+                }
+            }
+            ',' if depth == 1 => {
+                args.push(std::mem::take(&mut current).trim().to_string());
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    None
+}
+
+/// Only `#[serde(transparent)]` stands in for `rename_all`: a type that is
+/// `#[repr(transparent)]`, or says the word in a doc or a `cfg_attr`, still
+/// has to state its casing (#2153).
+#[test]
+fn only_serde_transparent_stands_in_for_rename_all() {
+    let wire = |attr: &str| {
+        let text = format!(
+            "#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]\n\
+             #[cfg_attr(feature = \"schema\", derive(schemars::JsonSchema))]\n\
+             {attr}\n\
+             #[non_exhaustive]\n\
+             pub struct Wrapped {{\n    pub fields: String,\n}}\n"
+        );
+        let decl = declarations(&text).pop().expect("one declaration");
+        check(&decl, Class::Wire)
+            .iter()
+            .any(|v| v.contains("rename_all"))
+    };
+    assert!(!wire("#[serde(transparent)]"), "serde(transparent)");
+    assert!(
+        !wire("#[serde(deny_unknown_fields, transparent)]"),
+        "one argument of several"
+    );
+    assert!(!wire("#[serde(rename_all = \"camelCase\")]"), "rename_all");
+    for not_serde in [
+        "#[repr(transparent)]",
+        "/// This type is transparent.",
+        "#[cfg_attr(feature = \"x\", serde(transparent))]",
+        "#[serde(deny_unknown_fields)] // not transparent_ish",
+        "#[serde(rename = \"transparent\")]",
+        "#[serde(bound = \"T: transparent\")]",
+        "#[serde(deny_unknown_fields)] // transparent",
+        "#[serde(deny_unknown_fields)] #[repr(transparent)]",
+        "#[serde(rename = \"a, transparent\")]",
+        "#[serde(rename = \"a, transparent, b\")]",
+        "#[serde(bound(serialize = \"T: Copy\", deserialize = \"T: transparent\"))]",
+    ] {
+        assert!(
+            wire(not_serde),
+            "{not_serde} does not stand in for rename_all"
+        );
+    }
 }
 
 /// Every exemption states why.
@@ -2529,6 +2643,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<ViewSpec>("ViewSpec");
     check_schema::<ViewSource>("ViewSource");
     check_schema::<ViewSelection>("ViewSelection");
+    check_schema::<MessageIdentity>("MessageIdentity");
     check_schema::<ViewColormap>("ViewColormap");
     check_schema::<ViewMode>("ViewMode");
     check_schema::<ViewRange>("ViewRange");
@@ -2537,7 +2652,7 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<ViewOverlays>("ViewOverlays");
     check_schema::<ViewLayer>("ViewLayer");
     check_schema::<ViewContours>("ViewContours");
-    check_schema::<ViewVectors>("ViewVectors");
+    check_schema::<ViewArrows>("ViewArrows");
     check_schema::<ViewCompare>("ViewCompare");
     check_schema::<ViewAnimation>("ViewAnimation");
     check_schema::<ViewPlots>("ViewPlots");
@@ -2618,6 +2733,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "ViewSpec",
     "ViewSource",
     "ViewSelection",
+    "MessageIdentity",
     "ViewColormap",
     "ViewMode",
     "ViewRange",
@@ -2626,7 +2742,7 @@ const SCHEMA_CHECKED: &[&str] = &[
     "ViewOverlays",
     "ViewLayer",
     "ViewContours",
-    "ViewVectors",
+    "ViewArrows",
     "ViewCompare",
     "ViewAnimation",
     "ViewPlots",
@@ -3045,7 +3161,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
     register!(sent ["always"]:
         DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
-        ViewSpec, ViewSource, ViewSelection, ViewColormap, ViewMode, ViewRange, ViewProjection, ViewCamera, ViewOverlays, ViewLayer, ViewContours, ViewVectors, ViewCompare, ViewAnimation, ViewPlots,
+        ViewSpec, ViewSource, ViewSelection, MessageIdentity, ViewColormap, ViewMode, ViewRange, ViewProjection, ViewCamera, ViewOverlays, ViewLayer, ViewContours, ViewArrows, ViewCompare, ViewAnimation, ViewPlots,
         PaletteSubject,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);

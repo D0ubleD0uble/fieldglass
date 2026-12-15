@@ -2665,6 +2665,11 @@
         }
       ]
     },
+    "MessageIdentity": {
+      "additionalProperties": true,
+      "description": "A GRIB message's identity as a view saves it: the fields of its\n[`MessageFingerprint`] the writer's build reported, by their wire names,\n`edition` among them.\n\nIt is not a `MessageFingerprint`, because a view saved before the\nfingerprint gained a field leaves that field out, and a field left out is\nnot one stated `null`: a saved identity is compared with a file's\nfingerprint on the fields both have ([`matches`](Self::matches)), so the\nolder view still finds its message.\n\nRead from a view, it keeps only the fields `MessageFingerprint` has for\nits edition, and in a field that is an object, such as a surface or a\nstatistical step, only the keys that object has: a view read and written\nagain holds only keys this build knows, and a key left out stays left\nout. A surface states all three of its keys, and a statistical step its\nprocess, unit and length, `null` where the message has none: only the\nstep's increment keys, which 0.6.2 added, may be left out within a field\n([`ViewSpec::check`] refuses the rest). `check` also holds each field it\nstates to the type the fingerprint gives that field. Build one from a\nfingerprint with `From`.",
+      "type": "object"
+    },
     "MessageInfo": {
       "description": "One message's metadata, built on demand.\n\nLazy by design: a thousand-message file should not serialize a thousand\nof these to open.",
       "properties": {
@@ -5373,6 +5378,72 @@
       },
       "type": "object"
     },
+    "ViewArrows": {
+      "description": "Arrows of a vector field.",
+      "properties": {
+        "color": {
+          "default": null,
+          "description": "Their color as `#rrggbb`, when the user picked one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "default": false,
+          "description": "Whether they are drawn.",
+          "type": "boolean"
+        },
+        "picked": {
+          "default": false,
+          "description": "Whether the user picked the pair (#1048). A host keeps a picked pair\nwhen the view steps to another field on the same grid. A pair the\nhost started on by itself, the u/v pair it found on the grid, steps\nwith the field drawn instead, so the arrows stay at its level.",
+          "type": "boolean"
+        },
+        "spacing": {
+          "default": null,
+          "description": "The spacing between arrows, in CSS pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "u": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The u component, named as [`ViewSpec::selection`] names a field: a\nmessage, or a variable (#1048). `null` is the field drawn, which is\nwhat a view written before u could be picked drew.\n\nArrows are drawn at the slice the map draws, so a variable is held\nwhere the map is: its `y`, `x` and `indices` must equal those of\n[`selection`](ViewSpec::selection), which must be a variable too, even\non a dimension the component does not have. A view that says anything\nelse is refused, naming the key, rather than drawn at the map's slice."
+        },
+        "v": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The v component, named as [`ViewSpec::selection`] names a field, and\nheld where the map is as [`u`](Self::u) is."
+        },
+        "width": {
+          "default": null,
+          "description": "Their line weight in CSS pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ViewCamera": {
       "description": "The window on the map, for the latitude and longitude targets.",
       "properties": {
@@ -5553,6 +5624,18 @@
     "ViewOverlays": {
       "description": "What is drawn over the field.",
       "properties": {
+        "arrows": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewArrows"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Arrows of a vector field over the field drawn, from the u and v\ncomponents it names."
+        },
         "contours": {
           "anyOf": [
             {
@@ -5579,20 +5662,8 @@
             "$ref": "#/$defs/ViewLayer"
           },
           "default": {},
-          "description": "The map layers by name: `coastline`, `borders`, `lakes`, `rivers` and\n`graticule` in this build. A host draws the ones it has and reports a\nname it does not.",
+          "description": "The map layers by name: `coastlines`, `borders`, `lakes`, `rivers` and\n`graticule` in this build, named as the theme colors that draw them\nare. A host draws the ones it has and reports a name it does not.",
           "type": "object"
-        },
-        "vectors": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ViewVectors"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Arrows of a vector field over the field drawn, from the u and v\ncomponents it names."
         }
       },
       "type": "object"
@@ -5723,15 +5794,14 @@
       "type": "object"
     },
     "ViewSelection": {
-      "description": "Which field of the source: a message by its identity, or a variable by\nits name and its slice by dimension names.",
+      "description": "Which field of the source: a message by its identity, or a variable by\nits name and its slice by dimension names.\n\nEach kind is `#[non_exhaustive]`, so it can gain a key: build one with\n[`ViewSelection::message`] or [`ViewSelection::variable`].",
       "oneOf": [
         {
           "description": "A GRIB message.",
           "properties": {
             "identity": {
-              "additionalProperties": true,
-              "description": "Its identity: `MessageInfo.fingerprint` as the writer's build\nreported it, holding at least the keys [`IDENTITY_KEYS`] names for\nits `edition`. A host compares it on the keys both it and the\nfile's fingerprint have, so one written before a key was added\nstill finds its message.",
-              "type": "object"
+              "$ref": "#/$defs/MessageIdentity",
+              "description": "Its identity: `MessageInfo.fingerprint` as the writer's build\nreported it, holding at least the keys [`IDENTITY_KEYS`] names for\nits `edition`. A host compares it on the keys both it and the\nfile's fingerprint have, so one written before a key was added\nstill finds its message."
             },
             "index": {
               "description": "Its position in the file, which settles a tie between two\nmessages of one identity. Never read on its own: a file written\nagain can hold another field at the same position.",
@@ -5792,7 +5862,7 @@
       ]
     },
     "ViewSource": {
-      "description": "Where the field comes from.\n\nTagged by `kind`, so a source that is not a file can be added as a new\nkind. `uri` is an absolute URI, or a reference relative to the view\ndocument's own location (`gfs.grib2`, `../data/t2m.nc`), which a host\nresolves against it. Which schemes and hosts a host opens is the host's\nto decide: a view is data, and a host does not open a web address or\nanother machine's share on its say-so.",
+      "description": "Where the field comes from.\n\nTagged by `kind`, so a source that is not a file can be added as a new\nkind. `uri` is an absolute URI, or a reference relative to the view\ndocument's own location, which a host resolves against it: a file beside\nthe view is `./gfs.grib2`, one elsewhere `../data/t2m.nc`, each segment\npercent-encoded as in any URI. A bare name such as `gfs.grib2` is read the\nsame way, as the file of that name beside the view. A writer uses one\nonly when it has nothing to say where the file was, as the VS Code\nextension does for an exported PNG whose source shares no folder with it\nor is not a local file; since another file of that name may stand beside\nthe view, a host that reads one says so. Which schemes and hosts a host\nopens is the host's to decide: a view is data, and a host does not open\na web address or another machine's share on its say-so.\n\nEach kind is `#[non_exhaustive]`, so it can gain a key: build one with\n[`ViewSource::file`] or [`ViewSource::store`].",
       "oneOf": [
         {
           "description": "A file: GRIB, NetCDF, GeoTIFF or a zipped Zarr store.",
@@ -5833,7 +5903,7 @@
       ]
     },
     "ViewSpec": {
-      "description": "A view: which field of which source is drawn, and how (#1528).\n\nEvery group but [`version`](Self::version) is optional. A group left out,\nor `null`, is the host's default for it, so a view a few lines long names\na field and nothing else. A key this build does not know is ignored, as\nthe versioning rule in the module docs says.\n\n`#[non_exhaustive]`: build one with [`ViewSpec::new`] and assign the\ngroups, which are public fields.",
+      "description": "A view: which field of which source is drawn, and how (#1528).\n\nEvery group but [`version`](Self::version) is optional. A group left out,\nor `null`, is the host's default for it, so a view a few lines long names\na field and nothing else. A key this build does not know is ignored, as\nthe versioning rule in the module docs says.\n\n`#[non_exhaustive]`: build one with [`ViewSpec::new`] and assign the\ngroups, which are public fields. [`ViewSpec::default`] is a view of this\nversion that names nothing, every group left to the host.",
       "properties": {
         "animation": {
           "anyOf": [
@@ -5976,77 +6046,11 @@
           "description": "The file or store the field is in."
         },
         "version": {
-          "default": 0,
+          "default": 2,
           "description": "The document's version: [`VIEW_VERSION`] for one this build writes.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "ViewVectors": {
-      "description": "Arrows of a vector field.",
-      "properties": {
-        "color": {
-          "default": null,
-          "description": "Their color as `#rrggbb`, when the user picked one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "on": {
-          "default": false,
-          "description": "Whether they are drawn.",
-          "type": "boolean"
-        },
-        "picked": {
-          "default": false,
-          "description": "Whether the user picked the pair (#1048). A host keeps a picked pair\nwhen the view steps to another field on the same grid. A pair the\nhost started on by itself, the u/v pair it found on the grid, steps\nwith the field drawn instead, so the arrows stay at its level.",
-          "type": "boolean"
-        },
-        "spacing": {
-          "default": null,
-          "description": "The spacing between arrows, in CSS pixels.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "u": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ViewSelection"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The u component, named as [`ViewSpec::selection`] names a field: a\nmessage, or a variable (#1048). `null` is the field drawn, which is\nwhat a view written before u could be picked drew.\n\nArrows are drawn at the slice the map draws, so a variable is held\nwhere the map is: its `y`, `x` and `indices` must equal those of\n[`selection`](ViewSpec::selection), which must be a variable too, even\non a dimension the component does not have. A view that says anything\nelse is refused, naming the key, rather than drawn at the map's slice."
-        },
-        "v": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ViewSelection"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The v component, named as [`ViewSpec::selection`] names a field, and\nheld where the map is as [`u`](Self::u) is."
-        },
-        "width": {
-          "default": null,
-          "description": "Their line weight in CSS pixels.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
         }
       },
       "type": "object"
@@ -6327,6 +6331,7 @@
       "LonLatIsoline",
       "MessageFilter",
       "MessageFingerprint",
+      "MessageIdentity",
       "MessageInfo",
       "MessageListing",
       "MessageProbe",
@@ -6368,6 +6373,7 @@
       "VectorPairing",
       "Vertical",
       "ViewAnimation",
+      "ViewArrows",
       "ViewCamera",
       "ViewColormap",
       "ViewCompare",
@@ -6381,7 +6387,6 @@
       "ViewSelection",
       "ViewSource",
       "ViewSpec",
-      "ViewVectors",
       "WarpOptions",
       "Warped"
     ],

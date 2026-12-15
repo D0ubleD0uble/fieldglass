@@ -2265,6 +2265,23 @@ fn view_cases() -> Vec<Case> {
             "error/read/arrows_elsewhere",
             "arrows_elsewhere.fgview.json",
         ),
+        // Values wrong whoever wrote them (#2149).
+        read(
+            "error/read/identity_wrong_type",
+            "identity_wrong_type.fgview.json",
+        ),
+        read("error/read/empty_axis", "empty_axis.fgview.json"),
+        read("error/read/blank_uri", "blank_uri.fgview.json"),
+        read("error/read/inverted_window", "inverted_window.fgview.json"),
+        read("error/read/inverted_range", "inverted_range.fgview.json"),
+        read("error/read/equal_range", "equal_range.fgview.json"),
+        read("error/read/equal_window", "equal_window.fgview.json"),
+        read(
+            "error/read/inverted_lon_window",
+            "inverted_lon_window.fgview.json",
+        ),
+        read("error/read/empty_surface", "empty_surface.fgview.json"),
+        read("error/read/partial_surface", "partial_surface.fgview.json"),
         case(
             "error/read/not_json",
             "message.fgview.json",
