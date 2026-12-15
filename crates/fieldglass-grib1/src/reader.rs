@@ -130,6 +130,34 @@ impl Grib1Message {
         self.gds.as_ref()
     }
 
+    /// Why this message has no grid to decode onto, or `None` when
+    /// [`Self::gds`] gives one (#1061).
+    ///
+    /// With no GDS the PDS grid number (octet 7) names the grid. 255 means
+    /// "defined in the GDS" (ON388 Table B), so 255 with no GDS is a damaged
+    /// message: [`FieldglassError::Parse`]. Any other number is a catalogued
+    /// grid this build does not know, which is valid and not read here:
+    /// [`FieldglassError::UnsupportedSection`].
+    #[must_use]
+    pub fn missing_grid_refusal(&self) -> Option<FieldglassError> {
+        self.gds.is_none().then(|| self.no_grid_refusal())
+    }
+
+    /// [`Self::missing_grid_refusal`] for a message known to have no GDS.
+    fn no_grid_refusal(&self) -> FieldglassError {
+        match self.pds.grid_number {
+            255 => FieldglassError::Parse(
+                "the message has no GDS, and its grid number, 255, says the grid is \
+                 defined in one"
+                    .to_string(),
+            ),
+            n => FieldglassError::UnsupportedSection(format!(
+                "the message has no GDS, and its predefined grid number, {n}, is not one \
+                 this build knows"
+            )),
+        }
+    }
+
     /// Byte range of the Bit Map Section within the file, if one is present.
     #[must_use]
     pub fn bms_range(&self) -> Option<ByteRange> {
@@ -508,11 +536,7 @@ impl<S: ByteSource> Grib1Reader<S> {
             .get(message_index)
             .ok_or_else(|| FieldglassError::out_of_range(message_index, self.messages.len()))?;
 
-        let gds = msg.gds.as_ref().ok_or_else(|| {
-            FieldglassError::Parse(
-                "message has no GDS and its grid number is not a known predefined grid".to_string(),
-            )
-        })?;
+        let gds = msg.gds.as_ref().ok_or_else(|| msg.no_grid_refusal())?;
         // A spectral message has coefficients, not grid points, so it has no
         // dimensions to report. Say so precisely — and name the call that does
         // decode it — rather than letting it fall into the generic
@@ -526,8 +550,17 @@ impl<S: ByteSource> Grib1Reader<S> {
                     .to_string(),
             ));
         }
-        let (ni, nj) = gds.dimensions().ok_or_else(|| {
-            FieldglassError::Parse("grid type has no declared dimensions".to_string())
+        // A data representation type this build does not model is a valid
+        // grid it does not read, whether ON388 Table 6 defines the type or
+        // reserves it, as for a GRIB2 template number (#1061).
+        let (ni, nj) = gds.dimensions().ok_or_else(|| match gds {
+            GridDescription::Unsupported { grid_type } => {
+                FieldglassError::UnsupportedSection(format!(
+                    "grid data representation type {grid_type} (ON388 Table 6) is not one \
+                     this build reads, so it has no grid size to decode onto"
+                ))
+            }
+            _ => FieldglassError::Parse("grid type has no declared dimensions".to_string()),
         })?;
         // Reduced grids store sum(PL) points, not Ni·Nj; num_data_points folds
         // both cases (and guards overflow via checked_mul for regular grids).
@@ -725,10 +758,7 @@ impl<S: ByteSource> Grib1Reader<S> {
             .messages
             .get(message_index)
             .ok_or_else(|| FieldglassError::out_of_range(message_index, self.messages.len()))?;
-        let gds = msg
-            .gds
-            .as_ref()
-            .ok_or_else(|| FieldglassError::Parse("spectral message has no GDS".to_string()))?;
+        let gds = msg.gds.as_ref().ok_or_else(|| msg.no_grid_refusal())?;
         let GridDescription::SphericalHarmonic(sh) = gds else {
             return Err(FieldglassError::UnsupportedSection(format!(
                 "message {message_index} is a {} grid, not spherical-harmonic                  coefficients — use `decode_message_values`",
