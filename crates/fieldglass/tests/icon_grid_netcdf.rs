@@ -454,15 +454,18 @@ fn a_grid_file_in_degrees_places_the_same_cells() {
 }
 
 /// The grid file gives both halves at once, so it meets the rule CLAT and
-/// CLON do: a session keeps the first coordinates it has, and a call that
-/// would replace any half is refused whole (#1987 relies on this).
+/// CLON do: a session keeps the first coordinates it has, a call that would
+/// replace any half with other values is refused whole, and the same file
+/// again changes nothing (#1987 relies on this).
 #[test]
 fn a_grid_file_does_not_replace_coordinates_the_session_has() {
     let mut session = field();
     session.attach_grid(grid_file()).expect("first");
-    let err = session.attach_grid(grid_file()).expect_err("twice");
-    assert_eq!(err.code(), "invalid_option", "{}", err.message());
-    assert!(err.message().contains("already has"), "{}", err.message());
+    let before = centers(&session);
+    session
+        .attach_grid(grid_file())
+        .expect("the same file twice");
+    assert_eq!(centers(&session), before, "nothing changed");
 
     let mut session = field();
     session

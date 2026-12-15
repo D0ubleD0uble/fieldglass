@@ -242,6 +242,12 @@ shifted by the HDF5 [superblock](https://support.hdfgroup.org/documentation/hdf5
 userblock is walked with the addresses it states (#936). It is the one place
 an HDF5 address becomes a file offset.
 
+The Node addon's `FileSource` is a file on disk read by range (#1987). The
+extension hands it to `Session::attach_grid_source` for the files beside an
+ICON field, so a file that holds no coordinates for it is refused from its
+headers, and a grid NetCDF file is read for its header and `clat` and `clon`
+only.
+
 ```mermaid
 classDiagram
     class ByteSource {
@@ -278,6 +284,7 @@ classDiagram
 
     ByteSource <|.. Vec
     ByteSource <|.. Addressed
+    ByteSource <|.. FileSource
     ObjectSource <|.. MemoryObjects
     ObjectSource <|.. PrefetchedObjects
     ObjectSource <|.. KerchunkObjects

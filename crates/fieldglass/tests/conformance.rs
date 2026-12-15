@@ -302,8 +302,9 @@ fn every_error_code_is_both_listed_and_reachable() {
 /// slices are a short `slice_indices` and a variable past the end of the list.
 const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // Every refusal of `attach_grid`, one case each (#2083): GRIB2 with no
-    // coordinates, coordinates for no field here, one half twice in a file
-    // and across two calls, bytes that are no coordinates (junk, GRIB1, a
+    // coordinates, coordinates for no field here, one half twice in a file,
+    // other values for a half already attached (the same half again is no
+    // refusal, #1987), bytes that are no coordinates (junk, GRIB1, a
     // NetCDF file that is no grid file), another center's, coordinates that
     // place nothing, and a session over a container of variables (NetCDF,
     // GeoTIFF). The `grid_file_*` cases are an ICON grid NetCDF file's
@@ -320,7 +321,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "attach_grid/netcdf_session",
     "attach_grid/no_coordinates",
     "attach_grid/no_matching_field",
-    "attach_grid/one_half_attached_twice",
+    "attach_grid/one_half_attached_twice_with_other_values",
     "attach_grid/one_half_twice_in_a_file",
     "attach_grid/places_nothing",
     // A call on a closed handle (#1203).
