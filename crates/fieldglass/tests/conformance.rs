@@ -360,6 +360,11 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // A colormap table sent beside a colormap name (#236): refused rather than
     // choosing one, by every host.
     "error/invalid_option_table_and_name",
+    // An inverted color range, refused with its `rangeRefusal` by the three
+    // operations that take one (#1193).
+    "error/invalid_option_range/contours",
+    "error/invalid_option_range/palette",
+    "error/invalid_option_range/render",
     // A listing's two refusals (#811): an index past the end, and a file
     // addressed by variable.
     "error/message_listing/no_such_message",

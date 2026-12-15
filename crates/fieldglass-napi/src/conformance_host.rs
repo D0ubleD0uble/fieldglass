@@ -495,6 +495,10 @@ fn refusal(e: &RenderError) -> Value {
             if let fieldglass::Error::AmbiguousVariable { candidates, .. } = api {
                 error["candidates"] = json!(candidates);
             }
+            // The fields of a refused color range (#1193).
+            if let Some(refusal) = api.range_refusal() {
+                error["rangeRefusal"] = json!(refusal);
+            }
             // And whether a newer Fieldglass wrote a refused view (#1528), as
             // the thrown error's `newerVersion` and `newerWriter` carry it.
             if let fieldglass::Error::InvalidView { .. } = api

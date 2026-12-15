@@ -176,7 +176,10 @@ for (const file of [
   // addon's used to arrive as prose alone).
   const { node, browser } = spellings({ min: hi, max: lo });
   const ne = thrown(() => nodeHandle.projectContours(0, node));
-  const be = thrown(() => handle.contours(field, new Float64Array([]), browser));
+  // `contours` takes only the range half of the options and refuses any other
+  // key, `colormap` included, as an unknown option with no `rangeRefusal`.
+  const { min, max, center, scale } = browser;
+  const be = thrown(() => handle.contours(field, new Float64Array([]), { min, max, center, scale }));
   same(`${label} contours: refused alike`, ne && { code: ne.code, rangeRefusal: ne.rangeRefusal }, be && {
     code: be.code,
     rangeRefusal: be.rangeRefusal,
