@@ -766,13 +766,13 @@ fn every_refusal_this_handle_raises_names_its_methods() {
             "renderGrid (a slice of a GRIB file)",
             grib.render_grid(slice, opts("source")).unwrap_err(),
             "renderGrid",
-            Some("renderGrid"),
+            None,
         ),
         (
             "renderGrid (a message of a NetCDF file)",
             netcdf.render_grid(json!(0), opts("source")).unwrap_err(),
             "renderGrid",
-            Some("renderGrid"),
+            None,
         ),
         (
             "attachGrid",
@@ -791,6 +791,17 @@ fn every_refusal_this_handle_raises_names_its_methods() {
         let (message, fields) = thrown(api);
         assert_eq!(fields["called"], called, "{what}: {message}");
         assert_eq!(fields["instead"], json!(instead), "{what}: {message}");
+        // The hint a refusal carries beside its calls, kept through `throw`.
+        let hint = match what {
+            w if w.starts_with("renderGrid") => Some("{ variable, yDim, xDim, sliceIndices }"),
+            "sliceGrid" => Some("read its grid"),
+            "decodeLine" | "axisValues" => Some("a message has no axes to read along"),
+            "attachGrid" => Some("this session holds none"),
+            _ => None,
+        };
+        if let Some(hint) = hint {
+            assert!(message.contains(hint), "{what}: {message}");
+        }
         let quoted: Vec<&str> = message.split('`').skip(1).step_by(2).collect();
         assert!(!quoted.is_empty(), "{what}: {message}");
         for name in quoted {

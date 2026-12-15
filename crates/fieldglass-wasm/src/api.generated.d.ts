@@ -735,10 +735,10 @@ export type ApiError =
      */
     called: string;
     /**
-     * The call to make instead, named as `called` is. The same call when
-     * only what it was given was wrong: a slice passed to a session of
-     * messages, or a message index to one of variables. `null` when this
-     * session has no call for the question.
+     * A different call to make instead, named as `called` is. `null`
+     * when there is none: this session has no call for the question, or
+     * the call was right and only what it was given addresses the other
+     * mode, which `detail` says.
      */
     instead: string | null;
   }

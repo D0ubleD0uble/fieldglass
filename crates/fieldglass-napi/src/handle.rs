@@ -600,6 +600,7 @@ impl Handle {
                 Addressing::Variables,
                 called,
                 Some(instead),
+                None,
             ))
         }
     }
@@ -610,19 +611,34 @@ impl Handle {
 /// The calls are named as `Session` names them, snake_case, as every refusal
 /// `Session` raises itself does: `throw` names them as JavaScript does, for
 /// both, so there is one rule (#2144).
-fn wrong_addressing(mode: Addressing, called: &str, instead: Option<&str>) -> RenderError {
-    Error::wrong_addressing(mode, called, instead).into()
+fn wrong_addressing(
+    mode: Addressing,
+    called: &str,
+    instead: Option<&str>,
+    hint: Option<&str>,
+) -> RenderError {
+    Error::wrong_addressing(mode, called, instead, hint).into()
 }
+
+/// What a message stream says for a call that reads along a variable's axes.
+const NO_AXES: &str = "a message has no axes to read along";
 
 /// The refusal `called` gets for a target of the wrong kind: a slice asked of
 /// a message stream, or a message index asked of a variable container. The
-/// call is right, so it is the call to make, with the other target.
+/// call is right, so there is no other call to make; the hint says what to
+/// pass.
 fn wrong_target(inner: &Inner, called: &str) -> RenderError {
-    let mode = match inner {
-        Inner::Grib1(_) | Inner::Grib2(_) => Addressing::Messages,
-        Inner::Netcdf(_) | Inner::Zarr(_) => Addressing::Variables,
+    let (mode, hint) = match inner {
+        Inner::Grib1(_) | Inner::Grib2(_) => (
+            Addressing::Messages,
+            "pass a message index, not a slice { variable, yDim, xDim, sliceIndices }",
+        ),
+        Inner::Netcdf(_) | Inner::Zarr(_) => (
+            Addressing::Variables,
+            "pass a slice { variable, yDim, xDim, sliceIndices }, not a message index",
+        ),
     };
-    wrong_addressing(mode, called, Some(called))
+    wrong_addressing(mode, called, None, Some(hint))
 }
 
 /// An argument that did not read is the caller's to fix: `invalid_option`.
@@ -1640,7 +1656,12 @@ impl Handle {
             Inner::Grib2(h) => &mut h.stream,
             // As `Session::attach_grid` refuses a container of variables.
             Inner::Netcdf(_) | Inner::Zarr(_) => {
-                return Err(wrong_addressing(Addressing::Variables, "attach_grid", None));
+                return Err(wrong_addressing(
+                    Addressing::Variables,
+                    "attach_grid",
+                    None,
+                    Some("this session holds none"),
+                ));
             }
         };
         stream.session.attach_grid(bytes)?;
@@ -1749,6 +1770,7 @@ impl Handle {
                 Addressing::Variables,
                 "find_messages",
                 Some("variable"),
+                None,
             )),
         }
     }
@@ -1790,7 +1812,7 @@ impl Handle {
     ) -> Result<DecodedGrid, RenderError> {
         let options = decode_options(options)?;
         on_messages!(&*self.inner()?.read(), |h| h.decode(index, &options)).ok_or_else(|| {
-            wrong_addressing(Addressing::Variables, "decode", Some("decode_slice"))
+            wrong_addressing(Addressing::Variables, "decode", Some("decode_slice"), None)
         })?
     }
 
@@ -1809,6 +1831,7 @@ impl Handle {
                 Addressing::Messages,
                 "decode_slice",
                 Some("decode"),
+                None,
             )),
         }
     }
@@ -1827,7 +1850,14 @@ impl Handle {
             line.slice_indices.clone(),
             &options
         ))
-        .ok_or_else(|| wrong_addressing(Addressing::Messages, "decode_line", Some("decode")))?
+        .ok_or_else(|| {
+            wrong_addressing(
+                Addressing::Messages,
+                "decode_line",
+                Some("decode"),
+                Some(NO_AXES),
+            )
+        })?
     }
 
     /// See `decode_line_combined_for_js`.
@@ -1849,7 +1879,12 @@ impl Handle {
         on_slices!(&*self.inner()?.read(), |h| h
             .line_combined(&a, &b, read_b, &op, &options))
         .ok_or_else(|| {
-            wrong_addressing(Addressing::Messages, "decode_line_combined", Some("decode"))
+            wrong_addressing(
+                Addressing::Messages,
+                "decode_line_combined",
+                Some("decode"),
+                Some(NO_AXES),
+            )
         })?
     }
 
@@ -2053,7 +2088,14 @@ impl Handle {
         let variable = axes.variable;
         on_slices!(&*self.inner()?.read(), |h| h
             .slice_grid(variable, axes.y_dim, axes.x_dim))
-        .ok_or_else(|| wrong_addressing(Addressing::Messages, "slice_grid", Some("message")))?
+        .ok_or_else(|| {
+            wrong_addressing(
+                Addressing::Messages,
+                "slice_grid",
+                Some("message"),
+                Some("read its grid"),
+            )
+        })?
     }
 
     /// See `axis_values_for_js`.
@@ -2062,8 +2104,14 @@ impl Handle {
         variable: u32,
         dim: u32,
     ) -> Result<serde_json::Value, RenderError> {
-        on_slices!(&*self.inner()?.read(), |h| h.axis_values(variable, dim))
-            .ok_or_else(|| wrong_addressing(Addressing::Messages, "axis_values", Some("message")))?
+        on_slices!(&*self.inner()?.read(), |h| h.axis_values(variable, dim)).ok_or_else(|| {
+            wrong_addressing(
+                Addressing::Messages,
+                "axis_values",
+                Some("message"),
+                Some(NO_AXES),
+            )
+        })?
     }
 
     /// See `set_p1_for_js`: the edited file's bytes.

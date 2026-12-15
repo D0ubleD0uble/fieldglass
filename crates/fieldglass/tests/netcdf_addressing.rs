@@ -201,7 +201,7 @@ fn the_wrong_addressing_calls_are_named_in_the_api_called() {
     assert_eq!(calls(&err), ("attachGrid", None));
     assert_eq!(
         err.message(),
-        "this session is addressed by variables: `attachGrid` addresses messages, and this \
+        "this session is addressed by variables: `attachGrid` was asked about messages; this \
          session holds none"
     );
 }

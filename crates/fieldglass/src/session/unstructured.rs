@@ -693,6 +693,7 @@ impl Session {
                 crate::Addressing::Variables,
                 "attach_grid",
                 None,
+                Some("this session holds none"),
             ));
         }
         let source: Bytes = Box::new(source);

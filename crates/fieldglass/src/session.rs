@@ -1251,7 +1251,7 @@ fn not_a_message_stream(format: CoreFormat, called: &str) -> Error {
 /// The calls are `Session` method names; a JavaScript host renames them by
 /// [`Error::in_javascript`] (#2144).
 fn wrong_addressing(mode: Addressing, called: &str, instead: &str) -> Error {
-    Error::wrong_addressing(mode, called, Some(instead))
+    Error::wrong_addressing(mode, called, Some(instead), None)
 }
 
 /// The element type's name on the wire.
