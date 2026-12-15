@@ -36,7 +36,7 @@ export function gridKey(g: Pick<UnstructuredGridInfo, "uuid" | "numberOfGridUsed
  *  `damaged` when it is there and is no store at all (not JSON, not an
  *  object, no `grids`): it is read as empty. An entry that is not a list of
  *  absolute paths is dropped on its own, and the rest kept. `newer` when its
- *  `version` is one this release doesn't know, as a later release might
+ *  `version` is past this release's, as a later release might
  *  write: it is left alone, and this window remembers in memory only. */
 interface Read {
   grids: Map<string, string[]>;
@@ -80,7 +80,9 @@ export class RememberedGridFiles {
     }
     const stored = (parsed as { version?: unknown; grids?: unknown } | null) ?? null;
     if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return damaged;
-    if (typeof stored.version === "number" && stored.version !== 1) {
+    // Only a version past this one is a later release's; 0, -1 or any other
+    // number is a bad store, as below.
+    if (typeof stored.version === "number" && stored.version > 1) {
       this.memory = new Map();
       return { grids, damaged: false, newer: true };
     }

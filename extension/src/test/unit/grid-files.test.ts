@@ -62,6 +62,8 @@ suite("remembered grid files (#1987)", () => {
         "null",
         "[]",
         JSON.stringify({ version: "1", grids: {} }),
+        JSON.stringify({ version: 0, grids: {} }),
+        JSON.stringify({ version: -1, grids: {} }),
         JSON.stringify({ version: 1, grids: [] }),
         JSON.stringify({ version: 1 }),
       ]) {

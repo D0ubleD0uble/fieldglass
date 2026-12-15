@@ -66,6 +66,15 @@ export function isSuperseded(err: unknown): boolean {
   return err instanceof CanceledError && err.superseded;
 }
 
+/** Whether `value` has a `then` method, as a promise does. */
+function isThenable(value: unknown): boolean {
+  return (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
 /** Long handle calls with a promise for each, and an `AbortSignal` to cancel.
  *
  *  `signal` follows the WHATWG rules, as the reserved `*Async` names will
@@ -93,7 +102,11 @@ export interface OffThread<H extends OffThreadHandle> {
   dispose(): void;
   /** `work()`, run on this thread once no native call runs on any handle,
    *  and before the next starts: for a call that changes a handle, which the
-   *  addon refuses while a long call holds it (#1987, `attachGridFile`). */
+   *  addon refuses while a long call holds it (#1987, `attachGridFile`).
+   *
+   *  `work` is synchronous and must not call this queue: a result that is a
+   *  promise, or any thenable, is refused with a `TypeError` rather than
+   *  awaited, since one that waited on the queue would never settle. */
   between<T>(work: () => T): Promise<T>;
 }
 
@@ -166,7 +179,13 @@ export class AsyncOffThread<H extends AsyncHandle> implements OffThread<H> {
     // it has settled in the addon, and the next waits for it.
     return this.queue(() => {
       try {
-        return Promise.resolve(work());
+        const result: unknown = work();
+        // Awaited here, a promise that waits on this queue would hold it for
+        // good: the queue waits for this call, and this call for the queue.
+        if (isThenable(result)) {
+          return Promise.reject(new TypeError("OffThread.between takes synchronous work, and was handed a promise"));
+        }
+        return Promise.resolve(result);
       } catch (err) {
         return Promise.reject(err);
       }

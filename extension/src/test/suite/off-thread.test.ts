@@ -117,6 +117,21 @@ suite("Off-thread native calls (#1060, #1527)", () => {
     assert.strictEqual(await c, "c");
   });
 
+  test("work between calls that hands back a promise is refused, and the queue goes on (#1987)", async () => {
+    const client = new AsyncOffThread<AsyncHandle>();
+    const { h, started } = handle();
+    // Awaited, this one would wait on the queue that waits on it, for good.
+    const nested = await outcome(client.between(() => client.between(() => 1)));
+    assert.ok(nested.err instanceof TypeError, String(nested.err));
+    assert.match((nested.err as Error).message, /synchronous/);
+    const thenable = await outcome(client.between(() => ({ then: () => undefined })));
+    assert.ok(thenable.err instanceof TypeError, "any thenable");
+    const next = client.run(h, "zonalMean", [0] as never);
+    await tick();
+    started[0].answer("next");
+    assert.strictEqual(await next, "next");
+  });
+
   test("a refusal reaches the caller as the addon threw it", async () => {
     const client = new AsyncOffThread<AsyncHandle>();
     const { h, started } = handle();
