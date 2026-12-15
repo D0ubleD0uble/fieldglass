@@ -144,6 +144,7 @@ suite("Export PNG of a very short field (#1842)", function () {
         above: false,
         below: false,
         noData: false,
+        nonPositive: false,
         units: "degC",
         name: "Viridis",
       },

@@ -706,6 +706,7 @@ export interface ColorbarRecordState {
   above: boolean;
   below: boolean;
   noData: boolean;
+  noDataLabel: string;
   units: string;
   name: string;
 }

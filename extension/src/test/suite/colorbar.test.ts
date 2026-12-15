@@ -18,7 +18,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { COLORBAR_ABOVE_TEXT, COLORBAR_BELOW_TEXT, colorbarTicks, NO_DATA_LABEL } from "../../render-panel";
+import { COLORBAR_ABOVE_TEXT, COLORBAR_BELOW_TEXT, colorbarTicks, NO_DATA_LABEL, NO_DATA_OR_NON_POSITIVE_LABEL } from "../../render-panel";
 import {
   answerToRender,
   classicNetcdf,
@@ -294,6 +294,7 @@ suite("The color bar is an axis (#1064)", function () {
       assert.strictEqual(bar.record.noData, true);
       const word = bar.words.find((w) => w.id === "cb-nodata");
       assert.ok(word && word.read && word.seen && word.text === NO_DATA_LABEL, JSON.stringify(word));
+      assert.strictEqual(bar.record.noDataLabel, NO_DATA_LABEL);
       const seen = seenLabels(bar);
       assert.ok(seen.every((w) => !overlaps(w.box, word.box)), "clear of the tick labels");
       assert.strictEqual(bar.record.units, "degree_C");
@@ -556,7 +557,15 @@ suite("The color bar is an axis (#1064)", function () {
       await rendered(cold.panel, [MANUAL, { id: "range-min", value: "1" }, { id: "range-max", value: "19" }], (m) => m.range.rangeSource === "manual");
       const { state, ready } = await rendered(cold.panel, [{ id: "scale-log", checked: true }], (m) => m.options.scaleMode === "log10");
       assert.strictEqual(ready.maskedPixels, 5, "-4 to 0 have no logarithm");
-      assert.strictEqual(barOf(state, "log10").record.noData, true, "and the swatch explains them");
+      assert.strictEqual(ready.nonPositivePixels, 5, "every one of them a value");
+      const bar = barOf(state, "log10");
+      assert.strictEqual(bar.record.noData, true, "and the swatch explains them");
+      // Not as missing: they have values, at or below zero.
+      assert.strictEqual(bar.record.noDataLabel, NO_DATA_OR_NON_POSITIVE_LABEL);
+      const word = bar.words.find((w) => w.id === "cb-nodata");
+      assert.ok(word && word.read && word.seen && word.text === NO_DATA_OR_NON_POSITIVE_LABEL, JSON.stringify(word));
+      const out = (await exportPng(cold.panel)).state.exportedColorbar;
+      assert.strictEqual(out?.record.noDataLabel, NO_DATA_OR_NON_POSITIVE_LABEL, "the PNG's swatch says the same");
     } finally {
       cold.close();
       fs.rmSync(dir, { recursive: true, force: true });

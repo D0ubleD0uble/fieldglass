@@ -1151,6 +1151,11 @@ pub struct RenderedGrid {
     /// its no-data swatch only when this is above zero, so the swatch explains
     /// what the map shows, as the range's `above` and `below` do.
     pub masked_pixels: f64,
+    /// Of `masked_pixels`, those whose cell has a value at or below zero under
+    /// a log10 scale, which has no logarithm: a color bar names its swatch
+    /// "No data or ≤ 0" when there are any, so a field of rainfall's zeros
+    /// does not read as missing (#1064). Always 0 on a linear scale.
+    pub non_positive_pixels: f64,
     /// The whole range result (#1155): the two ends above, which ends were
     /// given, the center, and how many present cells of this raster were
     /// below and above the range and took an end's color, counted as they
@@ -1381,6 +1386,7 @@ impl std::fmt::Debug for RenderedGrid {
             .field("used_min", &self.used_min)
             .field("used_max", &self.used_max)
             .field("masked_pixels", &self.masked_pixels)
+            .field("non_positive_pixels", &self.non_positive_pixels)
             .field("range", &self.range)
             .field("used_lat_min", &self.used_lat_min)
             .field("used_lat_max", &self.used_lat_max)
@@ -3976,34 +3982,58 @@ fn render_over(
     };
 
     let range = range.counted(&counts, u64::from(width) * u64::from(height));
-    // A present pixel the palette paints as missing: not finite, or with no
-    // logarithm under log10.
+    // A present pixel the palette paints as missing: not finite, or, under
+    // log10, at or below zero, which has no logarithm.
     let log = resolved.scale.is_logarithmic();
-    let mut masked_pixels = values
-        .iter()
-        .zip(&mask)
-        .filter(|&(&v, &m)| m != 0 && (!v.is_finite() || (log && v <= 0.0)))
-        .count();
+    let mut masked_pixels = 0usize;
+    let mut non_positive_pixels = 0usize;
+    for (&v, &m) in values.iter().zip(&mask) {
+        if m == 0 {
+            continue;
+        }
+        if !v.is_finite() {
+            masked_pixels += 1;
+        } else if log && v <= 0.0 {
+            masked_pixels += 1;
+            non_positive_pixels += 1;
+        }
+    }
     // A pixel the mask leaves out is masked or off the grid's domain, which
-    // the mask does not tell apart. The same projection of a field with a
-    // value in every cell leaves out only the second, so a pixel in that
-    // one's domain but not in this mask has no value. Projected only when a
-    // cell has none, through the same kept warp plan.
+    // the mask does not tell apart; only a field with a cell that has no
+    // value has the first. In the source view every pixel is a cell. A warp
+    // reads the domain the memo keeps, made once for the warp's key (beside
+    // its plan, or on its own for a warp over the plan budget), so a repaint
+    // pays one pass over the mask. With no memo, `renderDisplayGrid`'s path,
+    // which the extension never calls, the same projection of a field with a
+    // value in every cell gives it on every draw.
     if raw.iter().any(|v| !v.is_some_and(f64::is_finite)) {
-        let full = vec![Some(0.0); raw.len()];
-        let domain = match warps {
-            Some((memo, geometry)) => memo.project(geometry, source, &full, &engine)?,
-            None => fieldglass::render::project(source, &full, &engine)?,
-        };
-        masked_pixels += domain
-            .mask
-            .iter()
-            .zip(&mask)
-            .filter(|&(&d, &m)| d != 0 && m == 0)
-            .count();
+        if resolved.paints_the_source() {
+            masked_pixels += mask.iter().filter(|&&m| m == 0).count();
+        } else {
+            let kept = match warps {
+                Some((memo, geometry)) => memo.domain(geometry, source, &engine)?,
+                None => None,
+            };
+            masked_pixels += match kept {
+                Some(domain) => mask
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, &m)| m == 0 && domain.contains(i))
+                    .count(),
+                None => {
+                    let full = vec![Some(0.0); raw.len()];
+                    fieldglass::render::project(source, &full, &engine)?
+                        .mask
+                        .iter()
+                        .zip(&mask)
+                        .filter(|&(&d, &m)| d != 0 && m == 0)
+                        .count()
+                }
+            };
+        }
     }
     // Exact up to 2^53 pixels, far past any raster this addon can hold.
-    let masked_pixels = masked_pixels as f64;
+    let (masked_pixels, non_positive_pixels) = (masked_pixels as f64, non_positive_pixels as f64);
     Ok(RenderedGrid {
         rgba: rgba.into(),
         width: width as i32,
@@ -4011,6 +4041,7 @@ fn render_over(
         used_min: range.used_min,
         used_max: range.used_max,
         masked_pixels,
+        non_positive_pixels,
         range: serde_json::to_value(&range).expect("a color range serializes"),
         used_lat_min,
         used_lat_max,
@@ -5889,6 +5920,8 @@ mod netcdf_slice_tests {
             ..opts("source")
         });
         assert_eq!(log.masked_pixels, (land + frozen) as f64, "log10");
+        assert_eq!(log.non_positive_pixels, frozen as f64, "log10: the sea ice");
+        assert_eq!(render(opts("source")).non_positive_pixels, 0.0, "linear");
 
         let full = handle(DIMSCALE);
         let t = listed(&full, "temperature");

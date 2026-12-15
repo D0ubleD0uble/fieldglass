@@ -2111,6 +2111,9 @@ fn warp_summary(source: &Source<'_>, target_kind: WarpTarget, method: Resampling
 pub struct WarpMemo {
     last: std::sync::Mutex<Option<std::sync::Arc<PlannedWarp>>>,
     kept_target: std::sync::Mutex<Option<std::sync::Arc<KeptTarget>>>,
+    /// The domain of the last warp no kept plan served (#1064), so a warp
+    /// over the plan budget pays for it once and not on every repaint.
+    kept_domain: std::sync::Mutex<Option<(WarpKey, DomainMask)>>,
     planned: std::sync::atomic::AtomicU64,
     probed: std::sync::atomic::AtomicU64,
     targets: std::sync::atomic::AtomicU64,
@@ -2145,12 +2148,73 @@ struct WarpKey {
     method: Resampling,
 }
 
+/// Which pixels of a warp's raster lie on the grid's domain: those a field
+/// with a value in every cell paints, as against the pixels off the grid, off
+/// a projection's disc or outside a window (#1064). A pixel on the domain that
+/// a draw's mask leaves out shows no data because the field has none there.
+///
+/// One bit a pixel, row-major from the top left as the raster is, shared
+/// between the memo that keeps it and its callers.
+#[cfg(feature = "render")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DomainMask {
+    bits: std::sync::Arc<[u64]>,
+    len: usize,
+}
+
+#[cfg(feature = "render")]
+impl DomainMask {
+    /// The domain of a raster whose mask, with every cell present, is
+    /// `mask`: a pixel is on it where `mask` is not 0.
+    fn from_mask(mask: &[u8]) -> Self {
+        let mut bits = vec![0u64; mask.len().div_ceil(64)];
+        for (i, &m) in mask.iter().enumerate() {
+            if m != 0 {
+                // `i / 64` is below `bits.len()`, which is `mask.len()` / 64
+                // rounded up.
+                #[allow(clippy::indexing_slicing)]
+                {
+                    bits[i / 64] |= 1 << (i % 64);
+                }
+            }
+        }
+        Self {
+            bits: bits.into(),
+            len: mask.len(),
+        }
+    }
+
+    /// How many pixels the raster has.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the raster has no pixels.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Whether pixel `i`, counted row-major from the top left, is on the
+    /// domain; `false` past the raster's end.
+    pub fn contains(&self, i: usize) -> bool {
+        i < self.len
+            && self
+                .bits
+                .get(i / 64)
+                .is_some_and(|word| word >> (i % 64) & 1 == 1)
+    }
+}
+
 /// One kept plan, and everything it was made for.
 #[cfg(feature = "render")]
 #[derive(Debug)]
 struct PlannedWarp {
     key: WarpKey,
     plan: fieldglass_core::WarpPlan,
+    /// The plan's [`DomainMask`], made the first time it is asked for and
+    /// kept as long as the plan is: it depends only on what the plan does.
+    domain: std::sync::OnceLock<DomainMask>,
     /// The target the plan was made for, so a probe maps a pixel to its
     /// `(lat, lon)`, and an overlay projects onto it, without building it
     /// again.
@@ -2233,6 +2297,7 @@ impl WarpMemo {
         Self {
             last: std::sync::Mutex::new(None),
             kept_target: std::sync::Mutex::new(None),
+            kept_domain: std::sync::Mutex::new(None),
             planned: std::sync::atomic::AtomicU64::new(0),
             probed: std::sync::atomic::AtomicU64::new(0),
             targets: std::sync::atomic::AtomicU64::new(0),
@@ -2290,6 +2355,66 @@ impl WarpMemo {
         })
     }
 
+    /// Which pixels of the raster [`project`](Self::project) answers for
+    /// these options lie on the grid's domain (#1064): those a field with a
+    /// value in every cell paints. `None` for a target that is not a warp
+    /// (the source view, where every pixel is a cell) or a `source` not on
+    /// `geometry`.
+    ///
+    /// Made once and kept, keyed as a plan is, so a host counting the pixels
+    /// each draw shows no data on pays one pass over the draw's mask, not a
+    /// second warp. It is read off the kept plan when one serves, by sampling
+    /// a field with a value in every cell through it, and kept beside it.
+    /// Otherwise (no draw yet, or a warp over the plan budget) it is the mask
+    /// of [`project`](fn@project) of such a field, kept for the next call with
+    /// the same key. Either is one bit a pixel: about 2 MB for the 5760 × 2882
+    /// raster of a 0.25° grid on Mollweide.
+    pub fn domain(
+        &self,
+        geometry: &std::sync::Arc<GridGeometry>,
+        source: &Source<'_>,
+        options: &RenderOptions,
+    ) -> Result<Option<DomainMask>, Error> {
+        let resolved = ResolvedOptions::parse(options)?;
+        let TargetKind::Warp(target) = resolved.target else {
+            return Ok(None);
+        };
+        match source.geometry {
+            Ok(placed) if crate::align::same_grid(placed, geometry.as_ref()) => {}
+            _ => return Ok(None),
+        }
+        if let Some(planned) = self.kept_for(geometry, source, target, &resolved) {
+            return Ok(Some(
+                planned
+                    .domain
+                    .get_or_init(|| {
+                        DomainMask::from_mask(&planned.plan.sample(&|_, _| Some(0.0)).mask)
+                    })
+                    .clone(),
+            ));
+        }
+        let mut kept = self
+            .kept_domain
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((key, domain)) = kept.as_ref()
+            && key.serves(geometry, source, target, &resolved)
+        {
+            return Ok(Some(domain.clone()));
+        }
+        let cells = match source.points_per_row {
+            Some(rows) => rows.iter().map(|&n| n as usize).sum(),
+            None => source.ni as usize * source.nj as usize,
+        };
+        let full = vec![Some(0.0); cells];
+        let domain = DomainMask::from_mask(&project(source, &full, options)?.mask);
+        *kept = Some((
+            WarpKey::new(std::sync::Arc::clone(geometry), source, target, &resolved),
+            domain.clone(),
+        ));
+        Ok(Some(domain))
+    }
+
     /// The most a kept plan may hold by default: 256 MiB, a nearest-neighbor plan for
     /// the 67-megapixel raster a derived size is held to
     /// ([`MAX_DERIVED_RASTER_PIXELS`]). A larger plan, which only a bilinear
@@ -2343,6 +2468,7 @@ impl WarpMemo {
         let planned = std::sync::Arc::new(PlannedWarp {
             key: WarpKey::new(std::sync::Arc::clone(geometry), source, target, resolved),
             plan,
+            domain: std::sync::OnceLock::new(),
             built,
             used_bounds,
         });

@@ -1855,6 +1855,15 @@ temperature from 270.5 to 311.1 K with every cell present.
       bounds to latitude −30 to −10 and longitude −150 to −120, open South
       Pacific: no swatch. Set 0 to 20 and 10 to 30, over Africa: the swatch
       is back. Failure looks like a swatch over a map with no land.
+- [ ] **No data or ≤ 0.** Clear the bounds, set a Manual color range of 1
+      to 30 and tick Log₁₀. The swatch reads `No data or ≤ 0`, as the sea
+      ice near −1.8 has no logarithm. Untick Log₁₀: it reads `No data`
+      again. Failure looks like `No data` under log₁₀ here.
+
+A bar shorter than about 34 px on screen leaves the swatch out, as there is
+no room for it under the ramp, while an exported PNG, whose column is at
+least 58 px tall, always draws it. That is the one place the screen's bar and
+the PNG's differ.
 
 **`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`,
 `dset_szip`**, whole numbers from 0 to 799 (§9).

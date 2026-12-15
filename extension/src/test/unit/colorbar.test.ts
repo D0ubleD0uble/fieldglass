@@ -12,6 +12,7 @@ import {
   colorbarTicks,
   layoutColorbar,
   NO_DATA_LABEL,
+  NO_DATA_OR_NON_POSITIVE_LABEL,
 } from "../../webview/render-panel/colorbar";
 
 const MINUS = "−";
@@ -29,6 +30,7 @@ function spec(over: Partial<ColorbarSpec> = {}): ColorbarSpec {
     above: false,
     below: false,
     noData: false,
+    nonPositive: false,
     units: "K",
     name: "Viridis",
     ...over,
@@ -146,6 +148,19 @@ suite("The color bar is an axis (#1064)", () => {
     // An exported column is laid out tall enough for it.
     assert.strictEqual(colorbarLeastHeight(11, false), 39);
     assert.ok(colorbarLeastHeight(11, true) >= 39 + 13);
+  });
+
+  test("under log10 a swatch that stands for values at or below zero says so", () => {
+    const log = { min: 1, max: 100, log10: true, center: null };
+    const zeros = layoutColorbar(spec({ scale: log, noData: true, nonPositive: true }), 200, 11, measure);
+    assert.strictEqual(zeros.swatch?.text, NO_DATA_OR_NON_POSITIVE_LABEL);
+    assert.strictEqual(colorbarRecord(zeros).noDataLabel, "No data or ≤ 0");
+    // The column is wide enough for the longer label.
+    assert.ok(zeros.width >= zeros.labelX + measure(NO_DATA_OR_NON_POSITIVE_LABEL));
+    const missing = layoutColorbar(spec({ scale: log, noData: true }), 200, 11, measure);
+    assert.strictEqual(missing.swatch?.text, NO_DATA_LABEL);
+    assert.strictEqual(colorbarRecord(missing).noDataLabel, "No data");
+    assert.strictEqual(colorbarRecord(layoutColorbar(spec(), 200, 11, measure)).noDataLabel, "");
   });
 
   test("on a short bar the swatch never overlaps the ramp or a label, and goes when there is no room", () => {

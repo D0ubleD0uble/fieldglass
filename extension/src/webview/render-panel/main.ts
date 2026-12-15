@@ -2214,6 +2214,7 @@ function colorbarSpec(): ColorbarSpec | null {
     above: !!range && range.above > 0,
     below: !!range && range.below > 0,
     noData: typeof p.maskedPixels === 'number' && p.maskedPixels > 0,
+    nonPositive: log && typeof p.nonPositivePixels === 'number' && p.nonPositivePixels > 0,
     units: caption.units,
     name: caption.name,
   };
@@ -2337,7 +2338,10 @@ function layColorbarWords(layout: ColorbarLayout, spec: ColorbarSpec) {
   const noData = document.getElementById('cb-nodata');
   if (noData) {
     noData.hidden = !layout.swatch;
-    if (layout.swatch) place(noData, layout.swatch.top, layout.labelX);
+    if (layout.swatch) {
+      noData.textContent = layout.swatch.text;
+      place(noData, layout.swatch.top, layout.labelX);
+    }
   }
   // A flat range is one value, at the bar's middle: the min's label says
   // it again, so it is kept unseen.

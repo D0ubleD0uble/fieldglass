@@ -165,12 +165,25 @@ export interface ColorbarSpec {
   above: boolean;
   below: boolean;
   noData: boolean;
+  /** Whether some of the no-data pixels have a value at or below zero under
+   *  log10 (`RenderedGrid.nonPositivePixels`): the swatch's label says so. */
+  nonPositive: boolean;
   units: string;
   name: string;
 }
 
 /** The words of the no-data swatch's label. */
 export const NO_DATA_LABEL = "No data";
+
+/** The swatch's label when, under log10, some of the pixels it stands for
+ *  have a value at or below zero, which has no logarithm: zero rainfall is
+ *  not missing, and the label does not say it is (#1064). */
+export const NO_DATA_OR_NON_POSITIVE_LABEL = "No data or ≤ 0";
+
+/** The label of `spec`'s no-data swatch. */
+function noDataLabel(spec: ColorbarSpec): string {
+  return spec.nonPositive ? NO_DATA_OR_NON_POSITIVE_LABEL : NO_DATA_LABEL;
+}
 
 /** What a screen reader is told of the triangles past the ramp's ends, which
  *  carry no words on the bar. */
@@ -326,7 +339,7 @@ export function layoutColorbar(
   const labelW = Math.max(
     0,
     ...candidates.map((t) => Math.ceil(measure(t.text))),
-    spec.noData ? Math.ceil(measure(NO_DATA_LABEL)) : 0,
+    spec.noData ? Math.ceil(measure(noDataLabel(spec))) : 0,
   );
   const swatch = hasSwatch
     ? {
@@ -335,7 +348,7 @@ export function layoutColorbar(
         w: m.barW,
         h: m.lineH,
         top: h - m.lineH,
-        text: NO_DATA_LABEL,
+        text: noDataLabel(spec),
       }
     : null;
   let width = labelX + labelW;
@@ -513,6 +526,8 @@ export interface ColorbarRecord {
   above: boolean;
   below: boolean;
   noData: boolean;
+  /** The swatch's label, `""` with no swatch. */
+  noDataLabel: string;
   units: string;
   name: string;
 }
@@ -523,6 +538,7 @@ export function colorbarRecord(layout: ColorbarLayout): ColorbarRecord {
     above: layout.above !== null,
     below: layout.below !== null,
     noData: layout.swatch !== null,
+    noDataLabel: layout.swatch ? layout.swatch.text : "",
     units: layout.caption ? layout.caption.full.units : "",
     name: layout.caption ? layout.caption.full.name : "",
   };
