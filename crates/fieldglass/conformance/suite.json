@@ -56324,6 +56324,7 @@
         },
         "fieldglass": "0.7.0",
         "overlays": {
+          "arrows": null,
           "contours": {
             "color": null,
             "interval": 10.0,
@@ -56333,7 +56334,7 @@
           },
           "graticuleSpacing": 15.0,
           "layers": {
-            "coastline": {
+            "coastlines": {
               "color": "#ff8800",
               "on": true,
               "width": 1.5
@@ -56343,8 +56344,7 @@
               "on": true,
               "width": null
             }
-          },
-          "vectors": null
+          }
         },
         "plots": {
           "line": false,
@@ -56404,7 +56404,7 @@
         },
         "source": {
           "kind": "file",
-          "uri": "gfs_0p25_rh_2mb.grib2"
+          "uri": "./gfs_0p25_rh_2mb.grib2"
         },
         "version": 2
       }
@@ -56662,6 +56662,7 @@
         },
         "fieldglass": "0.7.0",
         "overlays": {
+          "arrows": null,
           "contours": {
             "color": null,
             "interval": 10.0,
@@ -56671,7 +56672,7 @@
           },
           "graticuleSpacing": 15.0,
           "layers": {
-            "coastline": {
+            "coastlines": {
               "color": "#ff8800",
               "on": true,
               "width": 1.5
@@ -56681,8 +56682,7 @@
               "on": true,
               "width": null
             }
-          },
-          "vectors": null
+          }
         },
         "plots": {
           "line": false,
@@ -56742,7 +56742,7 @@
         },
         "source": {
           "kind": "file",
-          "uri": "gfs_0p25_rh_2mb.grib2"
+          "uri": "./gfs_0p25_rh_2mb.grib2"
         },
         "version": 2
       }
@@ -56792,10 +56792,7 @@
         "compare": null,
         "fieldglass": "0.7.0",
         "overlays": {
-          "contours": null,
-          "graticuleSpacing": null,
-          "layers": {},
-          "vectors": {
+          "arrows": {
             "color": null,
             "on": true,
             "picked": true,
@@ -56875,7 +56872,10 @@
               "kind": "message"
             },
             "width": 1.0
-          }
+          },
+          "contours": null,
+          "graticuleSpacing": null,
+          "layers": {}
         },
         "plots": null,
         "projection": null,
@@ -56970,10 +56970,7 @@
         "compare": null,
         "fieldglass": "0.7.0",
         "overlays": {
-          "contours": null,
-          "graticuleSpacing": null,
-          "layers": {},
-          "vectors": {
+          "arrows": {
             "color": "#202020",
             "on": true,
             "picked": false,
@@ -57001,7 +56998,10 @@
               "y": "lat"
             },
             "width": null
-          }
+          },
+          "contours": null,
+          "graticuleSpacing": null,
+          "layers": {}
         },
         "plots": null,
         "projection": null,
@@ -57320,6 +57320,496 @@
       }
     },
     {
+      "id": "view/error/read/identity_wrong_type",
+      "fixture": "fieldglass/tests/fixtures/views/identity_wrong_type.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/empty_axis",
+      "fixture": "fieldglass/tests/fixtures/views/empty_axis.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/blank_uri",
+      "fixture": "fieldglass/tests/fixtures/views/blank_uri.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/inverted_window",
+      "fixture": "fieldglass/tests/fixtures/views/inverted_window.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/inverted_range",
+      "fixture": "fieldglass/tests/fixtures/views/inverted_range.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/equal_range",
+      "fixture": "fieldglass/tests/fixtures/views/equal_range.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/equal_window",
+      "fixture": "fieldglass/tests/fixtures/views/equal_window.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/inverted_lon_window",
+      "fixture": "fieldglass/tests/fixtures/views/inverted_lon_window.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/empty_surface",
+      "fixture": "fieldglass/tests/fixtures/views/empty_surface.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/partial_surface",
+      "fixture": "fieldglass/tests/fixtures/views/partial_surface.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
       "id": "view/error/read/not_json",
       "fixture": "fieldglass/tests/fixtures/views/message.fgview.json",
       "op": "readView",
@@ -57452,6 +57942,7 @@
           },
           "fieldglass": "0.7.0",
           "overlays": {
+            "arrows": null,
             "contours": {
               "color": null,
               "interval": 10.0,
@@ -57461,7 +57952,7 @@
             },
             "graticuleSpacing": 15.0,
             "layers": {
-              "coastline": {
+              "coastlines": {
                 "color": "#ff8800",
                 "on": true,
                 "width": 1.5
@@ -57471,8 +57962,7 @@
                 "on": true,
                 "width": null
               }
-            },
-            "vectors": null
+            }
           },
           "plots": {
             "line": false,
@@ -57532,7 +58022,7 @@
           },
           "source": {
             "kind": "file",
-            "uri": "gfs_0p25_rh_2mb.grib2"
+            "uri": "./gfs_0p25_rh_2mb.grib2"
           },
           "version": 2
         }
