@@ -2127,6 +2127,17 @@ is how the header looks and reads in a theme, and when the panel is narrow.
   recolor during a pick, the source view over an ICON field, a message
   restored from a saved view, and a pick that fails.
 
+- **#2142, a canceled spacing change and Contours "only" after a cancel.**
+  Whether Cancel lands while lines are being drawn depends on the machine's
+  speed, so a manual check would pass or fail by timing. In
+  `canceled-overlays.test.ts` the real panel holds the overlay, arrow or
+  contour request until Cancel is pressed, then checks the screen, the PNG
+  Export PNG makes and the view Copy View copies: a canceled graticule
+  spacing change, a canceled arrow spacing change, and "only" ticked again
+  after a cancel took the isolines. `canceled-pick.test.ts` checks that Copy
+  View and Save View refuse after a canceled recolor, projection change or
+  slice step.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
