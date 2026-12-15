@@ -231,7 +231,7 @@ suite("Vector arrows", () => {
       /lastVectors && lastVectors\.referenceSpeed/,
       /function composeVectorScale\(/,
       /function composeRangeText\(/,
-      /colorbar\.hidden = !hasRange \|\| !!text;/,
+      /colorbar\.hidden = !hasRange \|\| contoursOnlyOn\(\);/,
     ]) {
       assert.ok(wiring.test(paired), `the panel script wires ${wiring}`);
     }

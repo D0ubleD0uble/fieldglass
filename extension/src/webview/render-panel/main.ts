@@ -3481,11 +3481,17 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
   if (lastVectors && typeof lastVectors.componentFrame === 'string') {
     UV_GRID_RELATIVE = lastVectors.componentFrame === 'grid_relative';
     setVectorFrameNote();
-  } else if (msg.error) {
+  } else if (msg.error && !canceled) {
     // A refused pair has no arrows to have rotated, so the note for the
     // pair before it goes with them.
     UV_GRID_RELATIVE = false;
     setVectorFrameNote();
+  } else if (canceled) {
+    // A cancel says nothing of the pair's frame, which the page may have
+    // just read for a new message (takePickedMessage), so the frame is
+    // kept. But no arrows are drawn now to have been rotated (#2131).
+    const note = document.getElementById('vector-note');
+    if (note) note.textContent = '';
   }
   // An answer for the arrows on screen starts the room. A refusal
   // leaves it as it was: the row still has the wording it had.
@@ -3628,6 +3634,9 @@ function typedContourInterval() {
 function contourKeyText() {
   if (!lastPayload || lastPayload.usedMin == null || lastPayload.usedMax == null) return '';
   if (rangeRefused || contourFailed) return 'No contours drawn';
+  // None on screen, whether still to come or cleared by a cancel (#2131):
+  // the key describes no lines that are not drawn.
+  if (!lastContour) return '';
   return composeContourKey(typedContourInterval(), lastPayload.usedMin, lastPayload.usedMax, UNITS, WHOLE);
 }
 
@@ -3674,7 +3683,9 @@ function syncColorKey() {
     });
   }
   const colorbar = document.getElementById('colorbar');
-  if (colorbar) colorbar.hidden = !hasRange || !!text;
+  // Under "only" the raster is hidden, so its bar is too, with or without
+  // a key (none while no contours are drawn; #2131).
+  if (colorbar) colorbar.hidden = !hasRange || contoursOnlyOn();
   fitColorbar();
 }
 
@@ -5048,7 +5059,7 @@ function exportPng() {
   const keyLines = keyText ? keyText.split(' · ') : [];
   let keyW = 0;
   try {
-    if (hasRange && !keyText) cbLabels = colorbarLabels(lastPayload.usedMin!, lastPayload.usedMax!, isLog10Active(), WHOLE);
+    if (hasRange && !contoursOnlyOn()) cbLabels = colorbarLabels(lastPayload.usedMin!, lastPayload.usedMax!, isLog10Active(), WHOLE);
     if (measure) {
       measure.font = '11px sans-serif';
       cbLabels.forEach((t) => { labelW = Math.max(labelW, Math.ceil(measure.measureText(t).width) + 7); });
@@ -6295,7 +6306,14 @@ function attachControls() {
   initLayerColors();
   for (const layer of OVERLAY_LAYERS) {
     const toggle = document.getElementById('overlay-' + layer.flag);
-    if (toggle) toggle.addEventListener('change', requestOverlay);
+    if (toggle) {
+      toggle.addEventListener('change', () => {
+        // A layer unticked leaves the screen at once, whatever the reply
+        // for the others (drawOverlay draws only those ticked; #2131).
+        drawOverlay();
+        requestOverlay();
+      });
+    }
     // Restyling is a *repaint*, not a reprojection: the pixel geometry
     // is unchanged, so redraw the cached runs instead of asking Rust to
     // project them again.

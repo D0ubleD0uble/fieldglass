@@ -35,6 +35,7 @@ import {
   type RealPanel,
   waitUntil,
 } from "./real-panel";
+import { GRID_RELATIVE_NOTE } from "../../webview/render-panel/shared";
 
 type Image = ReturnType<typeof decodePng>;
 
@@ -274,6 +275,14 @@ function windMessage(msg: Buffer, number: number, pa: number, shift: number): Bu
   return out;
 }
 
+/** A GRIB2 message stating its components along the grid's axes (§3 octet
+ *  55, flag 3.3 bit 5), so its arrows are rotated to true north. */
+function gridRelative(msg: Buffer): Buffer {
+  const out = Buffer.from(msg);
+  out[section(out, 3) + 54] |= 0x08;
+  return out;
+}
+
 suite("A canceled request leaves nothing of another step, pair or layer on the map (#2131)", function () {
   this.timeout(120_000);
 
@@ -314,12 +323,13 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
     // #0 UGRD 850, #1 VGRD 850, #2 UGRD 500, #3 VGRD 500, the 500 hPa wind
     // another wind.
     const gfs = fs.readFileSync(path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "fixtures", "gfs_c255_latlon.grib2"));
+    // Grid-relative, so the row notes the arrows are rotated to true north.
     const bytes = Buffer.concat([
       windMessage(gfs, 2, 85000, 0),
       windMessage(gfs, 3, 85000, 5),
       windMessage(gfs, 2, 50000, -20),
       windMessage(gfs, 3, 50000, 15),
-    ]);
+    ].map(gridRelative));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-2131-"));
     const levels = path.join(dir, "levels.grib2");
     fs.writeFileSync(levels, bytes);
@@ -346,11 +356,29 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       assert.deepStrictEqual(at850.pair, [0, 1]);
       const before = await arrowsShown(panel);
       assert.ok(before.inPng > 0 && before.key && before.scale !== "", "the 850 hPa arrows are drawn");
+      assert.strictEqual(before.frameNote, GRID_RELATIVE_NOTE, "the row says they are rotated to true north");
 
       await cancelDuring(panel, ["projectVectors"], pick(2), canceledArrows, "the 500 hPa arrows");
       const controls = await panel.controls();
       assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["2", "3"], "the pair stepped to 500 hPa");
-      assertNoArrows(await arrowsShown(panel), "after the canceled step");
+      const after = await arrowsShown(panel);
+      assertNoArrows(after, "after the canceled step");
+      assert.strictEqual(after.frameNote, "", "no note on rotating arrows that are not drawn");
+
+      // The cancel said nothing of the pair's frame: the 500 hPa pair's,
+      // read when its message was drawn, still holds. A render of the same
+      // message says it again while its arrows are on their way.
+      const hold = holdCalls(p, ["projectVectors"]);
+      try {
+        const asked = panel.sent.length;
+        await panel.drive([{ id: "picker-colormap", value: "magma" }]);
+        await panel.waitSent(isType("gridReady"), asked, "message 2 recolored");
+        await waitUntil(() => (hold.held() >= 1 ? true : undefined), "the arrows asked for again");
+        const state = await panel.drive([]);
+        assert.strictEqual(state.vectorNote, GRID_RELATIVE_NOTE, "the 500 hPa pair's frame is kept through the cancel");
+      } finally {
+        hold.release();
+      }
     } finally {
       panel.dispose();
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -389,10 +417,14 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
         { id: "width-contours", value: 3 },
         { id: "contour-interval", value: 1 },
         { id: "overlay-contours", checked: true },
+        { id: "contours-only", checked: true },
       ]);
       await panel.waitSent(isType("contourReady"), from, "the contours at time 0");
       const drawn = inked(await exportedPng(panel), CONTOUR_INK);
       assert.ok(drawn > 0, "Export PNG draws the contours");
+      // Under Contours "only" the key stands in for the color bar (#1463).
+      const keyed = await panel.drive([]);
+      assert.match(keyed.contourKey ?? "", /^Contours every/, "the contour key describes them");
 
       // The interval committed again asks for the same isolines again: a
       // canceled redraw, which keeps the ones on screen (#1060).
@@ -400,6 +432,7 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
         await panel.drive([{ id: "contour-interval", value: 1 }]);
       }, contourAnswer, "the same contours asked for again");
       assert.strictEqual(inked(await exportedPng(panel), CONTOUR_INK), drawn, "the same contours are kept");
+      assert.strictEqual((await panel.drive([])).contourKey, keyed.contourKey, "and the key for them");
 
       await cancelDuring(panel, ["projectContours"], async () => {
         from = panel.sent.length;
@@ -410,7 +443,12 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       assert.strictEqual(request.slice?.sliceIndices?.[0], 1, "the contours canceled were asked for at time 1");
       const state = await panel.drive([]);
       assert.ok(!/^Contours:/.test(state.contourStatus), `a cancel is not a failure: "${state.contourStatus}"`);
+      assert.strictEqual(state.contourKey, null, "no contour key describes lines that are not drawn");
+      assert.strictEqual(state.colorBar, false, "nor does a color bar stand in for the hidden raster");
       assert.strictEqual(inked(await exportedPng(panel), CONTOUR_INK), 0, "Export PNG draws no contours of time 0");
+      const exported = await panel.drive([]);
+      assert.strictEqual(exported.exportedContourKey, "", "nor a contour key");
+      assert.ok(!exported.exportedColorbarLabels?.length, "nor a color bar for the hidden raster");
     } finally {
       close();
     }
@@ -517,6 +555,16 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       await panel.waitSent((m: Msg) => isType("lineResult")(m) && m.result, from, "the other cell's line");
       state = await panel.drive([]);
       assert.ok(state.linePlot?.shown, "plotted");
+      assert.strictEqual((await panel.controls())["line-axis"], "0", "along time");
+
+      // Another axis for the same cell, canceled: the line along time goes.
+      await cancelDuring(panel, ["decodeLine", "projectContours"], async () => {
+        interval += 1;
+        await panel.drive([{ id: "contour-interval", value: interval }, { id: "line-axis", value: "1" }]);
+      }, isType("lineResult"), "the line along lat", 2, true);
+      state = await panel.drive([]);
+      assert.ok(!state.text.includes(noLine), "a cancel does not say the cell has no line");
+      assert.strictEqual(state.linePlot?.shown, false, "no line along time under the axis picked");
     } finally {
       close();
     }
@@ -538,11 +586,12 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
         from,
         "coastlines and graticule",
       );
-      await panel.drive([]);
+      assert.ok((await panel.drive([])).coastlineInk > 0, "the coastlines are on screen");
       assert.ok(inked(await exportedPng(panel), COAST_INK) > 0, "Export PNG draws the coastlines");
       await cancelDuring(panel, ["projectOverlay"], async () => {
         await panel.drive([{ id: "overlay-coastlines", checked: false }]);
       }, isType("overlayError"), "the graticule alone");
+      assert.strictEqual((await panel.drive([])).coastlineInk, 0, "no coastlines on screen");
       assert.strictEqual(inked(await exportedPng(panel), COAST_INK), 0, "Export PNG draws no coastlines");
     } finally {
       close();

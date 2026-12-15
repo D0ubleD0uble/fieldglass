@@ -346,6 +346,9 @@ export interface PageState {
   /** Overlay pixels near the Contours color: 0 when no isoline is on screen
    *  (or Contours is off). */
   contourInk: number;
+  /** As `contourInk`, for the coastline's color, whether or not the layer
+   *  is ticked: 0 when no coastline is on screen (#2131). */
+  coastlineInk: number;
   /** The editor's list of the file's contents (#1055), `null` on a page
    *  without one. */
   inventory: InventoryState | null;
@@ -1264,6 +1267,7 @@ const DRIVER = `
         contourKeyOverflows: !!byId('contour-key')
           && Array.from(byId('contour-key').children).some((c) => c.scrollWidth > byId('contour-key').clientWidth + 1),
         contourInk: contourInk(),
+        coastlineInk: coastlineInk(),
         inventory: inventory(),
       };
     }
@@ -1334,6 +1338,20 @@ const DRIVER = `
       const o = byId('overlay');
       const picked = (byId('color-contours') || {}).value;
       if (!o || !picked || !byId('overlay-contours').checked || !o.width || !o.height) return 0;
+      const want = [1, 3, 5].map((i) => parseInt(picked.slice(i, i + 2), 16));
+      const px = o.getContext('2d').getImageData(0, 0, o.width, o.height).data;
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 100 && want.every((v, k) => Math.abs(px[i + k] - v) < 60)) n++;
+      }
+      return n;
+    }
+    // How many of the overlay canvas's pixels are near the coastline's color
+    // (#2131), ticked or not: an unticked layer must not be on screen.
+    function coastlineInk() {
+      const o = byId('overlay');
+      const picked = (byId('color-coastline') || {}).value;
+      if (!o || !picked || !o.width || !o.height) return 0;
       const want = [1, 3, 5].map((i) => parseInt(picked.slice(i, i + 2), 16));
       const px = o.getContext('2d').getImageData(0, 0, o.width, o.height).data;
       let n = 0;
