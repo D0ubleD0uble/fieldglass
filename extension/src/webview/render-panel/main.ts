@@ -1791,6 +1791,10 @@ function currentOptions(render?: boolean): PageOptions {
   const orientation = rowsFlipped() ? 'flipped' : 'north_up';
   const mode = document.querySelector<HTMLInputElement>('input[name="range-mode"]:checked');
   const options: PageOptions = { projection, resampling, orientation };
+  // What the center and the window are read for: the map the field is drawn
+  // on, where the choice held is a source view it has none of (#2134). The
+  // request still names the held choice, and the provider draws the map.
+  const shape = render === true ? gestureProjection() : projection;
   // Colors. The name is a registry name the Rust side knows; reverse
   // flips the ramp end-for-end.
   const cmapEl = document.getElementById('picker-colormap');
@@ -1811,13 +1815,13 @@ function currentOptions(render?: boolean): PageOptions {
     const v = Number((document.getElementById(id) as HTMLInputElement | null || {} as { value?: string }).value);
     return Number.isFinite(v) ? v : undefined;
   };
-  if (projection === 'orthographic') {
+  if (shape === 'orthographic') {
     options.centerLat = num('picker-center-lat');
     options.centerLon = num('picker-center-lon');
-  } else if (projection === 'polar_stereographic') {
+  } else if (shape === 'polar_stereographic') {
     options.projectionPreset = (document.getElementById('picker-preset-polar') || {} as { value?: string }).value;
     options.centerLon = num('picker-central-meridian');
-  } else if (isWorldProjection(projection)) {
+  } else if (isWorldProjection(shape)) {
     // The world targets have no preset — only a central meridian.
     options.centerLon = num('picker-world-meridian');
   }
@@ -1855,7 +1859,7 @@ function currentOptions(render?: boolean): PageOptions {
   // (equirectangular + Web Mercator), which both render a lat/lon
   // window. Send all four edges or none; the Rust side validates and
   // falls back to the computed bounds for a partial/inverted box.
-  const typed = warpsLatLon(projection) ? typedMapWindow() : null;
+  const typed = warpsLatLon(shape) ? typedMapWindow() : null;
   if (typed) {
     options.boundsLatMin = typed.latMin;
     options.boundsLatMax = typed.latMax;
@@ -5521,7 +5525,9 @@ function snapshotState() {
       filled: { min: filledEnd('range-min'), max: filledEnd('range-max') },
     },
     projection: {
-      target: heldProjection !== null ? heldProjection : val('picker-projection'),
+      // A held source view is not recorded: the view says what is drawn, and
+      // a field with no source view is drawn on the picker's map (#2134).
+      target: heldProjection !== null && heldProjection !== 'source' ? heldProjection : val('picker-projection'),
       centerLon: val('picker-center-lon'),
       centerLat: val('picker-center-lat'),
       polarPreset: val('picker-preset-polar'),

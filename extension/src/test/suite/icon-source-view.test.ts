@@ -15,11 +15,63 @@ import * as vscode from "vscode";
 
 import type { GridSupport, RenderOptions } from "../../native";
 import { onAMapWhereNeeded } from "../../provider";
-import { extensionPath, isType, openReal, provider, type Msg } from "./real-panel";
+import { MAP_PROJECTIONS } from "../../render-panel";
+import { loadNative } from "../../native";
+import { extensionPath, isType, openReal, provider, waitUntil, type Msg, type RealPanel } from "./real-panel";
 
 const FIXTURES = path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "fixtures");
 
 const drawnOrRefused = (m: Msg) => m && (m.type === "gridReady" || m.type === "gridError");
+
+const lastDrawn = (panel: RealPanel): Msg => panel.sent.filter(isType("gridReady")).slice(-1)[0];
+
+/** What a render asked for after `act` must carry the window, and the
+ *  answer draws it. Returns the request and the drawn answer. */
+async function asked(
+  panel: RealPanel,
+  act: () => Promise<unknown>,
+  what: string,
+  last: (m: Msg) => boolean = () => true,
+): Promise<{ ask: Msg; drawn: Msg }> {
+  const received = panel.received.length;
+  const sent = panel.sent.length;
+  await act();
+  const ask = await waitUntil(() => panel.received.slice(received).find((m) => isType("rerenderRequest")(m) && last(m)), `the render ${what} asks for`);
+  assert.ok(ask.boundsLatMin != null, `${what} asks for a window, as a lat/lon map does`);
+  const drawn = await panel.waitSent((m) => m.type === "gridReady" && m.seq === ask.seq, sent, `the render after ${what}`);
+  assert.strictEqual(drawn.options.projection, "equirectangular", `${what} is drawn on the map`);
+  return { ask, drawn };
+}
+
+/** Zoom, pan and typed Bounds on an ICON field reached from the source view. */
+async function gestures(panel: RealPanel): Promise<void> {
+  const span = (m: Msg) => m.usedLatMax - m.usedLatMin;
+  const before = lastDrawn(panel);
+  const ticked = await asked(panel, () => panel.wheel([0.5, 0.5], -250), "the wheel");
+  assert.ok(span(ticked.drawn) < span(before), "the wheel zoomed in");
+  const dragged = await asked(panel, () => panel.drag([0.5, 0.3], [0.5, 0.5]), "a drag");
+  assert.notStrictEqual(dragged.drawn.usedLatMin, ticked.drawn.usedLatMin, "the drag moved the window");
+  const d = dragged.drawn;
+  const typed = {
+    latMin: d.usedLatMin + 0.25 * span(d),
+    latMax: d.usedLatMax - 0.25 * span(d),
+    lonMin: d.usedLonMin + 0.25 * (d.usedLonMax - d.usedLonMin),
+    lonMax: d.usedLonMax - 0.25 * (d.usedLonMax - d.usedLonMin),
+  };
+  const bounds = await asked(
+    panel,
+    () =>
+      panel.drive([
+        { id: "bounds-lat-min", value: typed.latMin },
+        { id: "bounds-lat-max", value: typed.latMax },
+        { id: "bounds-lon-min", value: typed.lonMin },
+        { id: "bounds-lon-max", value: typed.lonMax },
+      ]),
+    "typed Bounds",
+    (m) => m.boundsLonMax === typed.lonMax,
+  );
+  assert.ok(Math.abs(bounds.drawn.usedLatMax - typed.latMax) < 0.1 * span(d), "the typed window is drawn");
+}
 
 function fixture(name: string): Buffer {
   return Buffer.from(fs.readFileSync(path.join(FIXTURES, name)));
@@ -67,10 +119,23 @@ suite("A projection chosen is restored after an ICON field (#2134)", () => {
       const onIcon = await pick(ICON);
       assert.strictEqual(onIcon.type, "gridReady", `${onIcon.error ?? ""}`);
       assert.strictEqual(onIcon.options.projection, choice === "source" ? "equirectangular" : choice);
-      // The map it is drawn on takes the wheel as a zoom, though the choice
-      // held for it is the source view.
-      const wheeled = await panel.wheel([0.5, 0.5], -100);
-      assert.strictEqual(wheeled.prevented, choice === "source" || choice === "equirectangular", "the wheel zooms a lat/lon map");
+      // The map it is drawn on takes the wheel, a drag and typed Bounds as
+      // a user expects, though the choice held for it is the source view.
+      if (choice !== "source") {
+        const wheeled = await panel.wheel([0.5, 0.5], -100);
+        assert.strictEqual(wheeled.prevented, choice === "equirectangular", "the wheel zooms only a lat/lon map");
+      } else {
+        await gestures(panel);
+        // The view says what is drawn, not the choice held (#2134).
+        await vscode.env.clipboard.writeText("");
+        const from = panel.sent.length;
+        await panel.drive([{ id: "copy-view", click: true }]);
+        await panel.waitSent(isType("viewDone"), from, "Copy View");
+        const native = loadNative();
+        assert.ok(native, "native binding required");
+        const view = native.readView(await vscode.env.clipboard.readText());
+        assert.strictEqual(view.projection?.target, "equirectangular", "the view records the map drawn");
+      }
       // A page loaded again on the ICON field, as a tab switch does, is on
       // the map it is drawn in, not on a source view it has no entry for.
       if (reload) {
@@ -113,7 +178,8 @@ suite("A projection chosen is restored after an ICON field (#2134)", () => {
     const source = { projection: "source" } as RenderOptions;
     const list = { sourceView: false } as GridSupport;
     const picture = { sourceView: true } as GridSupport;
-    assert.strictEqual(onAMapWhereNeeded(source, list, true).projection, "equirectangular");
+    // The map the picker moves to when it loses the source view.
+    assert.strictEqual(onAMapWhereNeeded(source, list, true).projection, MAP_PROJECTIONS[0].value);
     // A field that can't reproject has only the source view, whatever it says.
     assert.strictEqual(onAMapWhereNeeded(source, list, false).projection, "source");
     assert.strictEqual(onAMapWhereNeeded(source, picture, true).projection, "source");

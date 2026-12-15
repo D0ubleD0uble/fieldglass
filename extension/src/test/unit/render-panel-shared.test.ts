@@ -105,6 +105,15 @@ suite("Render panel page logic, without Electron (#1809)", () => {
     assert.deepStrictEqual(shown, ["mollweide", "mollweide"]);
   });
 
+  test("nothing is held when the picker did not move (#2134)", () => {
+    const picker = select(projectionOptionsHtml(MAP_PROJECTIONS, true), "mollweide");
+    const first = followSliceGrid(picker, ICON, { held: null, mapsOffered: true }, MAP_PROJECTIONS, false);
+    assert.deepStrictEqual(first, { held: null, mapsOffered: true, moved: false });
+    const second = followSliceGrid(picker, ORDINARY, first, MAP_PROJECTIONS, false);
+    assert.deepStrictEqual(second, { held: null, mapsOffered: true, moved: false });
+    assert.strictEqual(picker.value, "mollweide");
+  });
+
   test("the source view stays held across more than one ICON field (#2134)", () => {
     const { shown } = walk("source", [ICON, ICON, ORDINARY]);
     assert.deepStrictEqual(shown, ["equirectangular", "equirectangular", "source"]);
