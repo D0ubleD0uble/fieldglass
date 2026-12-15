@@ -2367,8 +2367,8 @@ impl WarpMemo {
     /// a field with a value in every cell through it, and kept beside it.
     /// Otherwise (no draw yet, or a warp over the plan budget) it is the mask
     /// of [`project`](fn@project) of such a field, kept for the next call with
-    /// the same key. Either is one bit a pixel: about 2 MB for the 5760 × 2882
-    /// raster of a 0.25° grid on Mollweide.
+    /// the same key. Either is one bit a pixel: about 0.5 MB for a
+    /// 2880 × 1441 raster.
     pub fn domain(
         &self,
         geometry: &std::sync::Arc<GridGeometry>,
