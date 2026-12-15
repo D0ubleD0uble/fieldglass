@@ -1018,9 +1018,69 @@ fn no_data_pixels_are_counted_against_a_kept_domain() {
     );
 
     // Over the plan budget no plan is kept, but the domain is, which
-    // `render_memo_counts` in the crate's unit tests holds to one projection.
+    // `a_kept_domain_is_made_once` in the crate's unit tests holds to one
+    // projection.
     let tight = WarpMemo::with_max_plan_bytes(0);
     assert_eq!(counts(&tight), expected, "over the budget");
     assert_eq!(counts(&tight), expected, "over the budget, again");
     assert_eq!(tight.plans_made(), 0, "no plan over the budget");
+}
+
+/// A reduced Gaussian grid, N32: 6114 points the file stores, widened to the
+/// 128 × 64 raster the warp reads.
+#[cfg(feature = "grib1")]
+const REDUCED_GG: &[u8] =
+    include_bytes!("../../fieldglass-grib1/tests/fixtures/reduced_gg_n32_smooth.grib1");
+
+#[cfg(feature = "grib1")]
+#[test]
+fn a_reduced_grid_counts_no_data_against_its_widened_raster() {
+    // The domain is what a field with a value in every one of the `ni × nj`
+    // cells the warp reads paints, not one sized by the points the file
+    // stores (#2167). A list of 6114 values was refused against the 8192
+    // cells of an unsized target, and was read short by a box target the
+    // caller sized, which lost every cell past index 6114.
+    let session = Session::open(REDUCED_GG.to_vec()).expect("the fixture opens");
+    let field = session
+        .decode(0, &DecodeOptions::default())
+        .expect("message 0 decodes");
+    let source = field.source();
+    let (ni, nj) = (source.ni as usize, source.nj as usize);
+    let stored: usize = source
+        .points_per_row
+        .expect("a reduced grid")
+        .iter()
+        .map(|&n| n as usize)
+        .sum();
+    assert_eq!((ni, nj, stored), (128, 64, 6114), "N32, widened");
+    assert_eq!(field.mask.len(), ni * nj, "the values arrive widened");
+    let geometry = Arc::new(field.georef.geometry.clone());
+    let placed = on(&field, &geometry);
+    let full = vec![Some(0.0); ni * nj];
+
+    let mut boxed = options("equirectangular");
+    boxed.width = Some(96);
+    boxed.height = Some(48);
+    for (name, o) in [("mollweide", options("mollweide")), ("sized box", boxed)] {
+        let everywhere = project(&source, &full, &o).expect("a fresh warp").mask;
+        let none = vec![0u8; everywhere.len()];
+        let expected = off_mask_on_domain(&everywhere, &none);
+        assert!(expected > 0, "{name}: the grid paints");
+        let count = |memo: &WarpMemo| {
+            memo.no_data_pixels(&geometry, &placed, &o, &none)
+                .expect("counts")
+                .expect("a warp counts")
+        };
+        // Before any draw, counted against a projection of its own.
+        assert_eq!(count(&WarpMemo::new()), expected, "{name}: before a draw");
+        // After a draw over the plan budget no plan is kept: the same count.
+        let tight = WarpMemo::with_max_plan_bytes(0);
+        assert_projects_as_fresh(&tight, &geometry, &field, &o);
+        assert_eq!(count(&tight), expected, "{name}: over the budget");
+        assert_eq!(tight.plans_made(), 0, "{name}: no plan over the budget");
+        // Read off a kept plan, the same again.
+        let memo = WarpMemo::new();
+        assert_projects_as_fresh(&memo, &geometry, &field, &o);
+        assert_eq!(count(&memo), expected, "{name}: off the kept plan");
+    }
 }
