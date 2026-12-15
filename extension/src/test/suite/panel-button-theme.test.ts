@@ -29,6 +29,9 @@ const IDS = [
   "cancel-work",
   "export-png",
   "export-csv",
+  // Copy View as JSON and Save View… (#1528).
+  "copy-view",
+  "save-view",
   "anim-first",
   "anim-back",
   "anim-play",

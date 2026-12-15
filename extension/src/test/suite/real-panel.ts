@@ -17,6 +17,7 @@ import * as vscode from "vscode";
 import type { FieldglassApi } from "../../extension";
 import type { FieldglassDocument, FieldglassEditorProvider } from "../../provider";
 import { asWebviewUri, pageData } from "./fake-webview";
+import { THEME_PROBE_HANDLER, THEME_PROBE_SCRIPT, type ThemeSpec, type ThemeState } from "./theme-probe";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -323,6 +324,9 @@ export interface PageState {
   /** The contour key the last Export PNG wrote in the color bar's place
    *  under Contours "only" (#1463), `""` when it wrote none. */
   exportedContourKey: string;
+  /** The line the last Export PNG wrote under the map (#1528), `""` when
+   *  nothing was exported. */
+  exportedFooter: string;
   /** The lines of that key as the PNG wrote them, top first (#1510). */
   exportedContourKeyLines: string[];
   /** Whether the color bar is on screen. */
@@ -999,7 +1003,7 @@ const DRIVER = `
         viewportWidth: document.documentElement.clientWidth,
         boundsScroll: fields ? { left: fields.scrollLeft, room: fields.scrollWidth - fields.clientWidth } : null,
         boundsFade: fields ? { left: fields.classList.contains('fade-left'), right: fields.classList.contains('fade-right') } : null,
-        // The ‹ and › drawn at the line's ends while there is more that way:
+        // The chevrons drawn at the line's ends while there is more that way:
         // their content as the page computes it, '' for none.
         boundsCue: fields && fields.parentElement
           ? {
@@ -1244,6 +1248,7 @@ const DRIVER = `
         exportedLabelBoxes: document.body.dataset.exportedLabelBoxes ? JSON.parse(document.body.dataset.exportedLabelBoxes) : null,
         // What the PNG wrote in the color bar's place under Contours "only".
         exportedContourKey: document.body.dataset.exportedContourKey || '',
+        exportedFooter: document.body.dataset.exportedFooter || '',
         exportedContourKeyLines: document.body.dataset.exportedContourKeyLines
           ? JSON.parse(document.body.dataset.exportedContourKeyLines) : [],
         // Which of the bar and the contour key are on screen, and the key's text.
@@ -1405,6 +1410,8 @@ const DRIVER = `
       }));
     }
     ${PANEL_BUTTONS_SCRIPT}
+    // The page's theme as drawn (#1056), for \`theme()\`.
+    ${THEME_PROBE_SCRIPT}
     // A slice panel's index steppers, Field A's and Field B's (#1041).
     function steppers() {
       const main = byId('slice-dims');
@@ -1546,6 +1553,7 @@ const DRIVER = `
     }
     window.addEventListener('message', (ev) => {
       const m = ev.data;
+      ${THEME_PROBE_HANDLER}
       if (m && m.type === 'test:controls') {
         api.postMessage({ type: 'test:controls', tag: m.tag, controls: controls() });
         return;
@@ -1849,6 +1857,8 @@ export interface RealPanel {
    *  shorter wait the page started before it, such as a wheel settling,
    *  however much a hidden page's timers are held back. */
   pageTimer(ms: number): Promise<void>;
+  /** What the page draws in the current theme (#1056): see \`themeProbe\`. */
+  theme(spec: ThemeSpec): Promise<ThemeState>;
   /** Move every enabled control off its value, as a user would. `values`
    *  chooses a control's value; `skip` leaves controls alone. */
   perturb(
@@ -2136,6 +2146,16 @@ export async function openReal(
         `the page's saved state ${mine}`,
       );
       return reply.saved;
+    },
+    theme: async (spec) => {
+      const mine = ++tag;
+      await panel.webview.postMessage({ type: "test:theme", tag: mine, spec });
+      const reply = await waitUntil(
+        () => received.find((m) => m.type === "test:theme" && m.tag === mine),
+        `the page's theme report ${mine}`,
+      );
+      if (reply.error) throw new Error(`the page's theme report ${mine} failed: ${reply.error}`);
+      return reply.state as ThemeState;
     },
     pageTimer: async (ms) => {
       const mine = ++tag;

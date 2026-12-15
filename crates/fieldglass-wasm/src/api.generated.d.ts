@@ -841,6 +841,37 @@ export type ApiError =
      * `Session::variables` lists them.
      */
     candidates: string[];
+  }
+  /**
+   * A view document (#1528) this build does not read: not JSON, not an
+   * object, a version it does not read, or a value it refuses, such as a
+   * name no list holds or a latitude past a pole. Also a PNG view chunk
+   * that holds such a document, or a PNG with two view chunks.
+   *
+   * The document is refused whole rather than read in part, since a view
+   * read in part would draw something its writer did not ask for.
+   */
+  | {
+    code: "invalid_view";
+    /**
+     * What is wrong with it, in prose.
+     */
+    detail: string;
+    /**
+     * The version the document states, when that is newer than this
+     * build reads: a newer Fieldglass wrote it, and updating reads it.
+     * `null` for every other refusal.
+     */
+    newerVersion: number | null;
+    /**
+     * The Fieldglass version the document says wrote it, when the
+     * document is of a version this build reads but is refused for a
+     * name, kind or variant this build does not know, and that writer
+     * is newer than this build: the newer one may have added it, and
+     * updating may read it. `null` for every other refusal, a value out
+     * of range among them.
+     */
+    newerWriter: string | null;
   };
 
 /**
@@ -4548,6 +4579,411 @@ export interface Vertical {
    * drawn linear, like the depth it stands for.
    */
   logPressure: boolean;
+}
+
+/**
+ * The axis animated and how it plays.
+ */
+export interface ViewAnimation {
+  /**
+   * The dimension stepped through, by name. `null` is the host's choice.
+   */
+  dim?: string | null;
+  /**
+   * Whether it starts again from the first step after the last.
+   */
+  loop?: boolean;
+  /**
+   * Steps a second.
+   */
+  speed?: number | null;
+}
+
+/**
+ * The window on the map, for the latitude and longitude targets.
+ */
+export interface ViewCamera {
+  /**
+   * The north edge.
+   */
+  latMax?: number | null;
+  /**
+   * The south edge, in degrees.
+   */
+  latMin?: number | null;
+  /**
+   * The east edge.
+   */
+  lonMax?: number | null;
+  /**
+   * The west edge. Either longitude may lie past ±180 to name a window
+   * across the antimeridian.
+   */
+  lonMin?: number | null;
+  /**
+   * The grid's own extent, or the four edges below.
+   */
+  mode?: ViewMode;
+}
+
+/**
+ * The colormap.
+ */
+export interface ViewColormap {
+  /**
+   * Its name: one of `fieldglass::colormaps()`, or the name of a color
+   * table the user imported, which a host that does not have it reports.
+   */
+  name?: string | null;
+  /**
+   * Whether it runs from the high end to the low end.
+   */
+  reverse?: boolean;
+}
+
+/**
+ * A combination of the field drawn (A) with a second field (B).
+ */
+export interface ViewCompare {
+  /**
+   * Field B, named as `ViewSpec::selection` names a field.
+   */
+  fieldB?: ViewSelection | null;
+  /**
+   * The operation, as `fieldglass::combine_ops()` names it (`a_minus_b`).
+   * `null` draws A alone.
+   */
+  op?: string | null;
+}
+
+/**
+ * The field's isolines.
+ */
+export interface ViewContours {
+  /**
+   * Their color as `#rrggbb`, when the user picked one.
+   */
+  color?: string | null;
+  /**
+   * The spacing between levels. `null` picks the automatic levels.
+   */
+  interval?: number | null;
+  /**
+   * Whether they are drawn.
+   */
+  on?: boolean;
+  /**
+   * Whether the isolines are drawn without the colored field.
+   */
+  only?: boolean;
+  /**
+   * Their line weight in CSS pixels.
+   */
+  width?: number | null;
+}
+
+/**
+ * One map layer.
+ */
+export interface ViewLayer {
+  /**
+   * Its color as `#rrggbb`, when the user picked one. `null` follows the
+   * host's theme.
+   */
+  color?: string | null;
+  /**
+   * Whether it is drawn.
+   */
+  on?: boolean;
+  /**
+   * Its line weight in CSS pixels.
+   */
+  width?: number | null;
+}
+
+/**
+ * Whether a range or a window is the field's own or the user's.
+ */
+export type ViewMode =
+  /**
+   * The field's own: its range, or its grid's extent.
+   */
+  | "auto"
+  /**
+   * The ends the view states.
+   */
+  | "manual";
+
+/**
+ * What is drawn over the field.
+ */
+export interface ViewOverlays {
+  /**
+   * The field's isolines.
+   */
+  contours?: ViewContours | null;
+  /**
+   * The graticule's spacing in degrees.
+   */
+  graticuleSpacing?: number | null;
+  /**
+   * The map layers by name: `coastline`, `borders`, `lakes`, `rivers` and
+   * `graticule` in this build. A host draws the ones it has and reports a
+   * name it does not.
+   */
+  layers?: { [key: string]: ViewLayer };
+  /**
+   * Arrows of a vector field, the field drawn being its u component.
+   */
+  vectors?: ViewVectors | null;
+}
+
+/**
+ * The plots beside the map.
+ */
+export interface ViewPlots {
+  /**
+   * The line through the point probed.
+   */
+  line?: boolean;
+  /**
+   * The dimension the line runs along, by name.
+   */
+  lineAxis?: string | null;
+  /**
+   * The zonal average.
+   */
+  zonal?: boolean;
+}
+
+/**
+ * The map target and how the field is laid on it.
+ */
+export interface ViewProjection {
+  /**
+   * The orthographic target's center latitude, in degrees.
+   */
+  centerLat?: number | null;
+  /**
+   * The center longitude in degrees: the orthographic target's center,
+   * and the central meridian of the polar and world targets.
+   */
+  centerLon?: number | null;
+  /**
+   * Which way up the rows are drawn.
+   */
+  orientation?: Orientation | null;
+  /**
+   * The polar hemisphere, for the polar-stereographic target.
+   */
+  preset?: ProjectionPreset | null;
+  /**
+   * Nearest or bilinear.
+   */
+  resampling?: Resampling | null;
+  /**
+   * The map target, as `RenderOptions.projection` names it.
+   */
+  target?: Projection | null;
+}
+
+/**
+ * The color range.
+ */
+export interface ViewRange {
+  /**
+   * The high end, likewise.
+   */
+  max?: number | null;
+  /**
+   * The low end. `null` under manual leaves it to the field.
+   */
+  min?: number | null;
+  /**
+   * Automatic or manual. The two ends are read only when manual.
+   */
+  mode?: ViewMode;
+}
+
+/**
+ * Which field of the source: a message by its identity, or a variable by
+ * its name and its slice by dimension names.
+ */
+export type ViewSelection =
+  /**
+   * A GRIB message.
+   */
+  | {
+    kind: "message";
+    /**
+     * Its position in the file, which settles a tie between two
+     * messages of one identity. Never read on its own: a file written
+     * again can hold another field at the same position.
+     */
+    index: number;
+    /**
+     * Its identity: `MessageInfo.fingerprint` as the writer's build
+     * reported it, holding at least the keys `IDENTITY_KEYS` names for
+     * its `edition`. A host compares it on the keys both it and the
+     * file's fingerprint have, so one written before a key was added
+     * still finds its message.
+     */
+    identity: { [key: string]: unknown };
+  }
+  /**
+   * A variable of a NetCDF file, a Zarr store or a GeoTIFF.
+   */
+  | {
+    kind: "variable";
+    /**
+     * The variable's whole name.
+     */
+    variable: string;
+    /**
+     * The dimension down the map's rows.
+     */
+    y: string;
+    /**
+     * The dimension across its columns.
+     */
+    x: string;
+    /**
+     * The step held on each dimension, by dimension name, the map's own
+     * two included. A dimension the variable uses more than once is
+     * named `name#2`, `name#3` for its later uses. A dimension left out
+     * is held at its first step.
+     */
+    indices: { [key: string]: number };
+  };
+
+/**
+ * Where the field comes from.
+ *
+ * Tagged by `kind`, so a source that is not a file can be added as a new
+ * kind. `uri` is an absolute URI, or a reference relative to the view
+ * document's own location (`gfs.grib2`, `../data/t2m.nc`), which a host
+ * resolves against it. Which schemes and hosts a host opens is the host's
+ * to decide: a view is data, and a host does not open a web address or
+ * another machine's share on its say-so.
+ */
+export type ViewSource =
+  /**
+   * A file: GRIB, NetCDF, GeoTIFF or a zipped Zarr store.
+   */
+  | {
+    kind: "file";
+    /**
+     * The file's URI.
+     */
+    uri: string;
+  }
+  /**
+   * A Zarr store directory.
+   */
+  | {
+    kind: "store";
+    /**
+     * The store directory's URI.
+     */
+    uri: string;
+  };
+
+/**
+ * A view: which field of which source is drawn, and how (#1528).
+ *
+ * Every group but `version` is optional. A group left out,
+ * or `null`, is the host's default for it, so a view a few lines long names
+ * a field and nothing else. A key this build does not know is ignored, as
+ * the versioning rule in the module docs says.
+ *
+ * `#[non_exhaustive]`: build one with `ViewSpec::new` and assign the
+ * groups, which are public fields.
+ */
+export interface ViewSpec {
+  /**
+   * The axis animated and how it plays.
+   */
+  animation?: ViewAnimation | null;
+  /**
+   * The window on the map.
+   */
+  camera?: ViewCamera | null;
+  /**
+   * The colormap and which way it runs.
+   */
+  colormap?: ViewColormap | null;
+  /**
+   * A difference map, or another combination of two fields.
+   */
+  compare?: ViewCompare | null;
+  /**
+   * The version of Fieldglass that wrote it, such as `0.7.0`, for a
+   * reader to say where a view came from. It decides nothing about
+   * whether a view is read. When `read_view` refuses a view of this
+   * version for a name, kind or variant it does not know, and its writer
+   * is newer than this build, the refusal names
+   * the writer (`newer_writer`) so a
+   * host can say to update.
+   */
+  fieldglass?: string | null;
+  /**
+   * What is drawn over the field.
+   */
+  overlays?: ViewOverlays | null;
+  /**
+   * The plots beside the map.
+   */
+  plots?: ViewPlots | null;
+  /**
+   * The map target and how the field is laid on it.
+   */
+  projection?: ViewProjection | null;
+  /**
+   * The color range.
+   */
+  range?: ViewRange | null;
+  /**
+   * Linear or log10.
+   */
+  scaleMode?: ScaleMode | null;
+  /**
+   * Which field of the source.
+   */
+  selection?: ViewSelection | null;
+  /**
+   * The file or store the field is in.
+   */
+  source?: ViewSource | null;
+  /**
+   * The document's version: `VIEW_VERSION` for one this build writes.
+   */
+  version?: number;
+}
+
+/**
+ * Arrows of a vector field.
+ */
+export interface ViewVectors {
+  /**
+   * Their color as `#rrggbb`, when the user picked one.
+   */
+  color?: string | null;
+  /**
+   * Whether they are drawn.
+   */
+  on?: boolean;
+  /**
+   * The spacing between arrows, in CSS pixels.
+   */
+  spacing?: number | null;
+  /**
+   * The v component, named as `ViewSpec::selection` names a field.
+   */
+  v?: ViewSelection | null;
+  /**
+   * Their line weight in CSS pixels.
+   */
+  width?: number | null;
 }
 
 /**

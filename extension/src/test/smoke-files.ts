@@ -7,4 +7,10 @@
  *  Every file one of these loads with a relative `require` must be here too:
  *  the package holds none of them, so a missing one fails the release's smoke
  *  test with "Cannot find module". `test/unit/smoke-files.test.ts` checks it. */
-export const SMOKE_FILES: readonly string[] = ["packaged-smoke.test.js", "real-panel.js", "fake-webview.js"];
+export const SMOKE_FILES: readonly string[] = [
+  "packaged-smoke.test.js",
+  "real-panel.js",
+  "fake-webview.js",
+  // The theme probe real-panel.js loads (#1056).
+  "theme-probe.js",
+];

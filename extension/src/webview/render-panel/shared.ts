@@ -34,6 +34,9 @@ export interface PanelPageData {
   sourceName: string;
   /** The name Export PNG offers. */
   defaultPngName: string;
+  /** The Fieldglass version drawing the page, which a view it writes and
+   *  a PNG's footer name (#1528). */
+  fieldglassVersion: string;
   /** Whether the message's u/v run along the grid's axes (#241). */
   uvRelativeToGrid: boolean;
   /** Whether the field the panel was written for takes the map targets,
@@ -305,6 +308,34 @@ export function exportCanvasWidth(
   margin: number,
 ): number {
   return Math.max(mapBlockW, margin + headerW + margin);
+}
+
+/** The height of the footer line under an exported PNG's map (#1528), in
+ *  PNG pixels: the map's column ends this far above the bottom margin. */
+export const EXPORT_FOOTER_H = 20;
+
+/** The line under an exported PNG's map (#1528): the file, the field (the
+ *  heading), the rest of the line under the heading, which holds its level
+ *  and time or its slice, the colormap, and the Fieldglass version that
+ *  drew it, so a picture passed on says where it came from. `subLine`
+ *  opens with the file's name, which is said once. */
+export function exportFooter(parts: {
+  source: string;
+  title: string;
+  subLine: string;
+  colormap: string;
+  reversed: boolean;
+  log: boolean;
+  version: string;
+}): string {
+  const lead = parts.source + " · ";
+  const rest = parts.source && parts.subLine.startsWith(lead)
+    ? parts.subLine.slice(lead.length)
+    : parts.subLine === parts.source ? "" : parts.subLine;
+  const scale = [parts.reversed ? "reversed" : "", parts.log ? "log₁₀" : ""].filter((s) => !!s).join(", ");
+  const colormap = parts.colormap ? `Colormap ${parts.colormap}${scale ? ` (${scale})` : ""}` : "";
+  const version = parts.version ? `Fieldglass ${parts.version}` : "Fieldglass";
+  return [parts.source, parts.title, rest, colormap, version].filter((s) => !!s).join(" · ");
 }
 
 /** How many PNG pixels one raster pixel is drawn as in an export (#1944).

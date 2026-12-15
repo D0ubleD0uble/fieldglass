@@ -12,7 +12,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 use fieldglass::{DecodeOptions, Session};
@@ -178,8 +178,8 @@ fn zarr(cache: &Cache<'_>) -> Result<RealRow, String> {
         .filter_map(|key| objects.get(key).ok().flatten().map(|b| b.len() as u64))
         .sum();
 
-    let recording = Rc::new(Recording::new(objects));
-    let recorder = Recorder::Objects(Rc::clone(&recording));
+    let recording = Arc::new(Recording::new(objects));
+    let recorder = Recorder::Objects(Arc::clone(&recording));
     let start = Instant::now();
     let session = Session::open_store(SharedObjects(recording)).map_err(|e| e.to_string())?;
     let open_ms = millis(start);
@@ -206,11 +206,11 @@ fn netcdf(cache: &Cache<'_>) -> Result<RealRow, String> {
     let bytes = cache.object(section["object"].as_str().unwrap_or_default())?;
     let size = bytes.len() as u64;
     // Read by range, as a host reaching the file over a transport would (#950).
-    let recording = Rc::new(Recording::new(bytes));
-    let recorder = Recorder::Ranges(Rc::clone(&recording) as Rc<dyn RangeLog>);
+    let recording = Arc::new(Recording::new(bytes));
+    let recorder = Recorder::Ranges(Arc::clone(&recording) as Arc<dyn RangeLog>);
     let start = Instant::now();
     let session =
-        Session::open_source(SharedBytes(Rc::clone(&recording))).map_err(|e| e.to_string())?;
+        Session::open_source(SharedBytes(Arc::clone(&recording))).map_err(|e| e.to_string())?;
     let open_ms = millis(start);
     let var = variable(&session, section["variable"].as_str().unwrap_or_default())?;
     let (cells, frame_ms) = scrub(frames, |k| {
@@ -268,18 +268,18 @@ fn grib1(cache: &Cache<'_>) -> Result<RealRow, String> {
         return Err("the manifest's grib1 section lists no messages".to_string());
     }
     let frames = u32::try_from(offsets.len()).map_err(|e| e.to_string())?;
-    let recording = Rc::new(Recording::new(Sparse { size, pieces }));
-    let recorder = Recorder::Ranges(Rc::clone(&recording) as Rc<dyn RangeLog>);
+    let recording = Arc::new(Recording::new(Sparse { size, pieces }));
+    let recorder = Recorder::Ranges(Arc::clone(&recording) as Arc<dyn RangeLog>);
     // A sidecar index names each message's offset, so each frame is opened at
     // it: the remote path a host with an index takes.
     let start = Instant::now();
-    let first = Session::open_message_at(SharedBytes(Rc::clone(&recording)), offsets[0])
+    let first = Session::open_message_at(SharedBytes(Arc::clone(&recording)), offsets[0])
         .map_err(|e| e.to_string())?;
     let open_ms = millis(start);
     drop(first);
     let (cells, frame_ms) = scrub(frames, |k| {
         let session =
-            Session::open_message_at(SharedBytes(Rc::clone(&recording)), offsets[k as usize])?;
+            Session::open_message_at(SharedBytes(Arc::clone(&recording)), offsets[k as usize])?;
         session.decode(0, &DecodeOptions::default())
     })?;
     let io = recorder.tally();

@@ -12,7 +12,7 @@
 //! something else.
 
 use std::borrow::Cow;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fieldglass::Session;
 use fieldglass_core::FieldglassError;
@@ -167,8 +167,8 @@ fn a_netcdf_file_opens_from_a_source_and_reads_by_range() {
     ] {
         let bytes = std::fs::read(format!("../fieldglass-netcdf/tests/fixtures/{path}"))
             .expect("the fixture");
-        let recording = Rc::new(Recording::new(bytes.clone()));
-        let ranged = Session::open_source(Shared(Rc::clone(&recording)))
+        let recording = Arc::new(Recording::new(bytes.clone()));
+        let ranged = Session::open_source(Shared(Arc::clone(&recording)))
             .unwrap_or_else(|e| panic!("{path} opens from a source: {e}"));
         let whole = Session::open(bytes.clone()).expect("and from its bytes");
         assert_eq!(ranged.format(), whole.format(), "{path}");
@@ -240,7 +240,7 @@ fn a_netcdf_file_has_no_message_at_an_offset() {
 /// A source the recording is shared out of: `Session::open_source` takes its
 /// source by value, and the test reads the recording afterwards. Every read is
 /// a copy, as a transport's would be.
-struct Shared(Rc<Recording<Vec<u8>>>);
+struct Shared(Arc<Recording<Vec<u8>>>);
 
 impl ByteSource for Shared {
     fn size(&self) -> u64 {
