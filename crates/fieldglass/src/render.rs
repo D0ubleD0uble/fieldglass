@@ -3916,6 +3916,10 @@ pub struct VectorArrows {
     /// arrows apart without lengthening them, so they stay on the map with
     /// their heads. `None` when no arrow is drawn.
     pub reference_length: Option<f64>,
+    /// The frame the components were read in,
+    /// [`VectorOptions::component_frame`]: what a host says beside arrows it
+    /// rotated to true north (#1048).
+    pub component_frame: crate::ComponentFrame,
 }
 
 #[cfg(feature = "render")]
@@ -3926,6 +3930,7 @@ impl Default for VectorArrows {
             runs: ProjectedPolylines::default(),
             reference_speed: None,
             reference_length: None,
+            component_frame: crate::ComponentFrame::default(),
         }
     }
 }
@@ -4250,7 +4255,10 @@ fn vectors_through(
         Some((runs, full))
     })?;
     let Some((runs, full)) = built else {
-        return Ok(VectorArrows::default());
+        return Ok(VectorArrows {
+            component_frame: vectors.component_frame,
+            ..VectorArrows::default()
+        });
     };
     // Every arrow can clip off the raster, as when the view is a window the
     // field does not reach. Then nothing was drawn to a scale.
@@ -4259,6 +4267,7 @@ fn vectors_through(
         runs,
         reference_speed: drawn.then_some(fastest),
         reference_length: drawn.then_some(full),
+        component_frame: vectors.component_frame,
     })
 }
 

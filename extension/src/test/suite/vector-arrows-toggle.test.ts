@@ -220,11 +220,13 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
           close();
         }
 
-        // V's own panel: its u is the partner, the wrong way round, so
-        // nothing pairs and V starts where it always has.
+        // V's own panel: the arrows start on the same pair, the u picked as
+        // well (#1048), rather than on V's u the wrong way round.
         const v = await open(f, 3);
         try {
-          assert.strictEqual((await v.panel.controls())["vector-field-v"], "0", `${grid}: a v panel keeps the first message`);
+          const controls = await v.panel.controls();
+          assert.strictEqual(controls["vector-field-u"], "1", `${grid}: a v panel starts U on the u`);
+          assert.strictEqual(controls["vector-field-v"], "3", `${grid}: and V on itself`);
         } finally {
           v.close();
         }
@@ -239,7 +241,10 @@ suite("Ticking Arrows moves nothing, and V starts on v (#1843)", function () {
     try {
       const { panel, close } = await open(f, 0);
       try {
-        assert.strictEqual((await panel.controls())["vector-field-v"], "0");
+        const controls = await panel.controls();
+        assert.strictEqual(controls["vector-field-v"], "0");
+        // And U on the message drawn, as the arrows' u always was (#1048).
+        assert.strictEqual(controls["vector-field-u"], "0");
       } finally {
         close();
       }

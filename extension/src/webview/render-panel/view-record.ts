@@ -154,6 +154,15 @@ export interface ViewRecord {
     };
     vectors?: {
       on?: boolean;
+      /** The U component, by index and identity, as `v` (#1048). A view
+       *  saved before it could be picked has none, and drew the map's own
+       *  message as u. */
+      u?: string;
+      uKey?: SavedFingerprint;
+      /** Whether the user picked the pair, rather than the page starting on
+       *  it: a picked pair is kept when the page moves to another message on
+       *  its grid (#1048). */
+      picked?: boolean;
       /** The V component, by index and identity, as `compare.fieldB`. */
       v?: string;
       vKey?: SavedFingerprint;
@@ -489,6 +498,38 @@ function specSelection(selection: ViewSelection): SpecSelection | null {
   return { ...selection, indices: { ...selection.indices } };
 }
 
+/** An arrow component as a ViewSpec names it (#1048). On a GRIB panel it is
+ *  a message, by index and identity. On a slice panel the page keys it by
+ *  its variable's name, and it is held at the map's slice, so it is that
+ *  variable with the map's axes and held indices, whole: a reader refuses
+ *  any other. `null` when neither names it. */
+function componentSelection(
+  index: string | undefined,
+  key: SavedFingerprint | undefined,
+  map: ViewSelection | undefined,
+): SpecSelection | null {
+  const name = key?.variable;
+  if (typeof name !== "string" || key?.edition !== undefined) return messageSelection(index, key);
+  if (map?.kind !== "variable") return null;
+  const indices: Record<string, number> = {};
+  for (const [n, at] of Object.entries(map.indices)) setKey(indices, n, at);
+  return { kind: "variable", variable: name, y: map.y, x: map.x, indices };
+}
+
+/** A ViewSpec's arrow component as the record keeps it, the way back from
+ *  {@link componentSelection}: a message's index and identity, or a
+ *  variable's index in `variables` (none when it is not there, and the page
+ *  then finds it by name) and its name as the key. */
+function recordComponent(
+  selection: SpecSelection | null | undefined,
+  variables?: readonly RecordVariable[],
+): { index?: string; key?: SavedFingerprint } {
+  if (!selection) return {};
+  if (selection.kind === "message") return { index: String(selection.index), key: readFingerprint(selection.identity) };
+  const own = variables?.find((x) => x.name === selection.variable);
+  return { index: own ? String(own.index) : "", key: { variable: selection.variable } };
+}
+
 /** A layer's color as a ViewSpec keeps it: the color the user picked, or
  *  `null` to follow the theme (the record's `colorUserSet`, #1340). */
 function pickedColor(color: string | undefined, userSet: boolean | undefined): string | null {
@@ -516,9 +557,9 @@ function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variab
  *    central meridian, a world target's central meridian.
  *  - A color is kept only when the user picked it; otherwise `null`, which
  *    follows the theme.
- *  - Field B and the V component are named by index and identity; on a
- *    slice panel, Field B is the same variable at its held indices, by
- *    dimension name.
+ *  - Field B and the arrows' U and V are named by index and identity; on
+ *    a slice panel, Field B is the same variable at its held indices, and
+ *    U and V are their variables at the map's, by dimension name.
  *
  *  `fieldglass` is the version of the build that writes it. */
 export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variables?: readonly RecordVariable[]): ViewSpec {
@@ -579,7 +620,15 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
         ? { on: c.on === true, color: pickedColor(c.color, c.colorUserSet), width: numberOf(c.width), interval: numberOf(c.interval), only: c.only === true }
         : null,
       vectors: v
-        ? { on: v.on === true, v: messageSelection(v.v, v.vKey), spacing: numberOf(v.spacing), color: pickedColor(v.color, v.colorUserSet), width: numberOf(v.width) }
+        ? {
+            on: v.on === true,
+            u: componentSelection(v.u, v.uKey, record.selection),
+            v: componentSelection(v.v, v.vKey, record.selection),
+            picked: v.picked === true,
+            spacing: numberOf(v.spacing),
+            color: pickedColor(v.color, v.colorUserSet),
+            width: numberOf(v.width),
+          }
         : null,
     };
   }
@@ -655,6 +704,8 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
     }
     const c = o.contours;
     const v = o.vectors;
+    const u = recordComponent(v?.u, variables);
+    const vv = recordComponent(v?.v, variables);
     record.overlays = pruned({
       layers: Object.keys(layers).length > 0 ? layers : undefined,
       graticuleSpacing: textOf(o.graticuleSpacing),
@@ -662,8 +713,11 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
       vectors: v
         ? pruned({
             on: v.on === true,
-            v: v.v?.kind === "message" ? String(v.v.index) : undefined,
-            vKey: v.v?.kind === "message" ? readFingerprint(v.v.identity) : undefined,
+            u: u.index,
+            uKey: u.key,
+            picked: v.picked === true ? true : undefined,
+            v: vv.index,
+            vKey: vv.key,
             spacing: textOf(v.spacing),
             ...color(v.color),
             width: textOf(v.width),

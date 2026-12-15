@@ -74,6 +74,10 @@ export interface PanelPageData {
  *  (#241). */
 export const GRID_RELATIVE_NOTE = "This file states its components along the grid's axes; they are rotated to true north.";
 
+/** What the Vectors row says when its search for a u/v pair to start on
+ *  stopped before it had looked at every pair on the grid (#1048). */
+export const VECTOR_SEARCH_NOTE = "This grid has too many fields to look through for a u/v pair. Pick U and V.";
+
 /** What a GRIB editor's render answer carries of the message it drew when the
  *  page asked for another from its list (#1055): what the page was written
  *  with for its first message, which the page then takes in place. */
@@ -97,8 +101,17 @@ export interface PickedMessage {
   };
   /** The message the V component starts on (#1843), `null` for none. */
   vPartner: number | null;
+  /** The message the U component starts on (#1048): the u of the pair the
+   *  V component starts on, `null` when there is none. */
+  uPartner: number | null;
+  /** The messages on its grid, itself included: a U and V picked for the
+   *  message before are kept when both are among them (#1048). */
+  onGrid: number[];
   /** Whether any message can be its V component (#1856). */
   vOffered: boolean;
+  /** Whether the search for the pair U and V start on stopped before it had
+   *  looked at every pair on the grid (#1048), which the row says. */
+  pairSearchCapped: boolean;
 }
 
 /** The tooltip of the editor's list toggle, open and closed (#1055). */
@@ -265,9 +278,11 @@ export function controlStates(f: ControlFacts): Record<string, ControlState> {
   put("contour-interval-label", !f.contours);
   put("contours-only-label", !f.contours);
   put("vector-fieldset", ruledOut("arrows") || f.noVComponent === true);
+  put("vector-field-u-label", !f.arrows);
   put("vector-field-v-label", !f.arrows);
   put("vector-spacing-label", !f.arrows);
   put("vector-note", !f.arrows);
+  put("vector-search-note", !f.arrows);
 
   // Compare: Field B only while an operation is picked (#1715).
   put("compare-fieldset", ruledOut("compare"));
@@ -1975,6 +1990,16 @@ export function composeVectorPairingNote(pairing: string | null | undefined, u: 
     );
   }
   return "";
+}
+
+/** The Vectors row's note when the arrows' u and v state different units
+ *  (#1048), or one states none: the arrows' speeds, and the key, are u's. */
+export function composeVectorUnitsNote(u: string | null | undefined, v: string | null | undefined): string {
+  const [a, b] = [displayUnits(u), displayUnits(v)];
+  if (a === b) return "";
+  const said = (x: string) => (x ? "in " + x : "states no units");
+  return "U " + (a ? "is " : "") + said(a) + " and V " + (b ? "is " : "") + said(b)
+    + ". The key's speed is in U's units.";
 }
 
 /** The Vectors row's note when the arrows' u and v are at different levels

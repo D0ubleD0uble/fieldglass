@@ -112,6 +112,11 @@ export interface PageState {
   /** The Vectors row's note on whether the pair is a u/v pair (#1049), `null`
    *  for a panel with no Vectors row. */
   vectorPairNote: string | null;
+  /** The Vectors row's note that its search for a pair to start on stopped
+   *  early (#1048), and whether it is shown; `null` for a panel with no
+   *  Vectors row. */
+  vectorSearchNote: string | null;
+  vectorSearchNoteShown: boolean | null;
   /** The note beside the colormap picker on why the map has its colors
    *  (#1972), `null` while it is hidden. */
   paletteNote: string | null;
@@ -179,6 +184,9 @@ export interface PageState {
    *  (#1260) is on screen, `visible` or `hidden`, by element id. */
   fieldVisibility: Record<"graticule-spacing-label" | "contour-interval-label" | "contours-only-label" | "bounds-manual-fields", string | null>;
   vectorStatus: string;
+  /** The Vectors row's words for the arrow key's speed, `null` for a panel
+   *  with no Vectors row. */
+  vectorScale: string | null;
   overlayStatus: string;
   exportStatus: string;
   /** Whether any of the export line's text is drawn past its box or the page (#1529). */
@@ -1097,6 +1105,8 @@ const DRIVER = `
         vectorNote: vectors ? byId('vector-note').textContent : null,
         vectorNoteShown: vectors ? seen(byId('vector-note')) === 'visible' : null,
         vectorPairNote: vectors ? byId('vector-pair-note').textContent : null,
+        vectorSearchNote: vectors ? byId('vector-search-note').textContent : null,
+        vectorSearchNoteShown: vectors ? seen(byId('vector-search-note')) === 'visible' : null,
         paletteNote: byId('palette-note') && !byId('palette-note').hidden ? byId('palette-note').textContent : null,
         pageErrors: pageErrors.slice(),
         vectorRow: vectors && byId('vector-fieldset').getClientRects().length > 0
@@ -1160,6 +1170,7 @@ const DRIVER = `
           ['graticule-spacing-label', 'contour-interval-label', 'contours-only-label', 'bounds-manual-fields']
             .map((id) => [id, byId(id) ? seen(byId(id)) : null])),
         vectorStatus: byId('vector-status').textContent,
+        vectorScale: byId('vector-scale') ? byId('vector-scale').textContent : null,
         overlayStatus: byId('overlay-status').textContent,
         exportStatus: byId('export-status').textContent,
         exportStatusClipped: clipped(byId('export-status')),
