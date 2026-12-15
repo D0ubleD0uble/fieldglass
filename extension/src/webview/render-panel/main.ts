@@ -3184,11 +3184,16 @@ let lastRenderFailed = false;
 // and nothing failed.
 let drawnNoCells = false;
 const NOTHING_TO_EXPORT = 'Nothing to export: this field has no cells; see the status line.';
-// Copy View and Save View after a render that failed or was canceled over
-// an older picture (lastRenderFailed): the view the controls describe is
-// not drawn, so they refuse, as Export PNG does (#2142).
-const VIEW_NOT_COPIED = 'View not copied: the last render failed or was canceled, so the picture on screen is not the one the controls describe; see the status line.';
-const VIEW_NOT_SAVED = 'View not saved: the last render failed or was canceled, so the picture on screen is not the one the controls describe; see the status line.';
+// Why the picture on screen is not the one the controls ask for, or null
+// when it is. Export PNG, Copy View and Save View all refuse on it (#2142),
+// so a PNG and a view never describe a picture that was not drawn: the
+// range in the fields was refused (#1174), or the last render failed
+// (#1187) or was canceled over an older picture (#2143).
+function pictureNotAskedFor(): string | null {
+  if (rangeRefused) return 'the color range in the fields was refused; see the range fields.';
+  if (lastRenderFailed) return 'the last render failed or was canceled; see the status line.';
+  return null;
+}
 // Whether that refusal is independent of the data, and the field it was
 // said of (#1186).
 let rangeRefusalFixed = false;
@@ -5256,15 +5261,12 @@ function exportPng() {
     return;
   }
   // The picture on screen was drawn on a range the fields no longer
-  // hold, so a PNG of it would not match them: say so instead (#1174).
-  if (rangeRefused) {
-    setExportStatus('Export failed: the color range in the fields was refused; see the range fields.');
-    return;
-  }
-  // The last render failed for another reason, so lastPayload is an
-  // older picture than the panel's selection (#1187).
-  if (lastRenderFailed) {
-    setExportStatus('Export failed: the last render failed; see the status line.');
+  // hold (#1174), or the last render failed or was canceled, so
+  // lastPayload is an older picture than the panel's selection (#1187):
+  // a PNG of it would not match them, so say so instead.
+  const notAsked = pictureNotAskedFor();
+  if (notAsked) {
+    setExportStatus('Export failed: ' + notAsked);
     return;
   }
   if (drawnNoCells) {
@@ -5489,8 +5491,11 @@ function sendView(type: 'copyView' | 'saveView') {
     setExportStatus(pickBeforeExport('a view'));
     return;
   }
-  if (lastRenderFailed) {
-    setExportStatus(type === 'copyView' ? VIEW_NOT_COPIED : VIEW_NOT_SAVED);
+  // Nor a view of a picture the controls do not ask for, as Export PNG
+  // refuses one (#2142).
+  const notAsked = pictureNotAskedFor();
+  if (notAsked) {
+    setExportStatus((type === 'copyView' ? 'View not copied: ' : 'View not saved: ') + notAsked);
     return;
   }
   vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
@@ -6781,7 +6786,7 @@ function attachControls() {
       // Said as Export PNG says it.
       if (!lastPayload) {
         setExportStatus(lastRenderFailed
-          ? 'Export failed: the last render failed; see the status line.'
+          ? 'Export failed: the last render failed or was canceled; see the status line.'
           : drawnNoCells ? NOTHING_TO_EXPORT : 'Render the field before exporting a CSV.');
         return;
       }

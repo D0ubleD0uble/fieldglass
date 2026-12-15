@@ -452,19 +452,19 @@ async function tryExport(panel: RealPanel): Promise<{ view: ViewSpec | null; sta
   }
 }
 
-const LAST_RENDER_FAILED = "Export failed: the last render failed; see the status line.";
-const VIEW_NOT_COPIED = "View not copied: the last render failed or was canceled, so the picture on screen is not the one the controls describe; see the status line.";
-const VIEW_NOT_SAVED = "View not saved: the last render failed or was canceled, so the picture on screen is not the one the controls describe; see the status line.";
+const LAST_RENDER_FAILED = "Export failed: the last render failed or was canceled; see the status line.";
+const FAILED_REASON = "the last render failed or was canceled; see the status line.";
+const RANGE_REASON = "the color range in the fields was refused; see the range fields.";
 
-/** Copy View and Save View refuse, saying why, and nothing is copied or
- *  saved (#2142): the picture on screen is not the view the controls
- *  describe. */
-async function viewRefused(panel: RealPanel, what: string): Promise<void> {
+/** Copy View and Save View refuse for `reason`, as Export PNG does, and
+ *  nothing is copied or saved (#2142): the picture on screen is not the
+ *  view the controls describe. */
+async function viewRefused(panel: RealPanel, what: string, reason = FAILED_REASON): Promise<void> {
   const from = panel.received.length;
   const copied = await panel.drive([{ id: "copy-view", click: true }]);
-  assert.strictEqual(copied.exportStatus, VIEW_NOT_COPIED, `${what}: Copy View is refused`);
+  assert.strictEqual(copied.exportStatus, "View not copied: " + reason, `${what}: Copy View is refused`);
   const saved = await panel.drive([{ id: "save-view", click: true }]);
-  assert.strictEqual(saved.exportStatus, VIEW_NOT_SAVED, `${what}: Save View is refused`);
+  assert.strictEqual(saved.exportStatus, "View not saved: " + reason, `${what}: Save View is refused`);
   const asked = panel.received.slice(from).filter((m: Msg) => m.type === "copyView" || m.type === "saveView");
   assert.deepStrictEqual(asked, [], `${what}: no view is sent to be copied or saved`);
 }
@@ -617,10 +617,57 @@ suite("A canceled change to the controls leaves a picture older than they are (#
       await panel.waitSent((m: Msg) => m.type === "gridError" && !!m.rangeRefusal, from, "the range refused");
       const out = await tryExport(panel);
       assert.strictEqual(out.view, null, "Export PNG is refused");
-      await viewRefused(panel, "a range refused after a canceled recolor");
+      assert.strictEqual(out.status, "Export failed: " + RANGE_REASON);
+      await viewRefused(panel, "a range refused after a canceled recolor", RANGE_REASON);
     } finally {
       panel.dispose();
       editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a range refused with nothing failed before: Export PNG, Copy View and Save View refuse, and go through once it is fixed (#2142)", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      await pick(panel, 0);
+      let from = panel.sent.length;
+      await panel.drive([
+        { selector: 'input[name="range-mode"][value="manual"]', checked: true },
+        { id: "range-min", value: 300 },
+        { id: "range-max", value: 200 },
+      ]);
+      await panel.waitSent((m: Msg) => m.type === "gridError" && !!m.rangeRefusal, from, "the inverted range refused");
+      assert.ok((await panel.drive([])).rangeNote, "the refusal is said at the range fields");
+      const out = await tryExport(panel);
+      assert.strictEqual(out.view, null, "Export PNG is refused");
+      assert.strictEqual(out.status, "Export failed: " + RANGE_REASON);
+      await viewRefused(panel, "a refused range", RANGE_REASON);
+
+      // The range fixed: drawn, and all three go through.
+      from = panel.sent.length;
+      await panel.drive([{ id: "range-max", value: 400 }]);
+      await waitUntil(() => {
+        const last = panel.sent.slice(from).filter(drawnOrRefused).pop();
+        return last && last.type === "gridReady" ? last : undefined;
+      }, "the fixed range drawn");
+      const exported = await tryExport(panel);
+      assert.strictEqual(exported.view?.range?.max, 400, `Export PNG goes through: ${exported.status}`);
+      const copied = await copiedView(panel);
+      assert.strictEqual(copied.range?.max, 400, "Copy View goes through");
+      const saveFrom = panel.received.length;
+      const saved = vscode.window.showSaveDialog;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (vscode.window as any).showSaveDialog = () => Promise.resolve(undefined);
+      try {
+        const sentFrom = panel.sent.length;
+        await panel.drive([{ id: "save-view", click: true }]);
+        await panel.waitSent(isType("viewDone"), sentFrom, "Save View's outcome");
+      } finally {
+        vscode.window.showSaveDialog = saved;
+      }
+      assert.ok(panel.received.slice(saveFrom).some(isType("saveView")), "Save View goes through");
+    } finally {
+      panel.dispose();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
