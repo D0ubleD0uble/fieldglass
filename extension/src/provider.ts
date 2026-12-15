@@ -43,6 +43,7 @@ import {
 // The P1 box's refresh, which the file page runs, is tested from here.
 export { refreshedP1Value } from "./webview/editor/shared";
 import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from "./problems";
+import { STORE_SCHEMES } from "./store-schemes";
 import {
   loadNative,
   nativeBinaryName,
@@ -577,7 +578,7 @@ export class FieldglassEditorProvider
     const skipped: string[] = [];
     for (const uri of uris) {
       if (!STORE_SCHEMES.includes(uri.scheme)) {
-        skipped.push(`${uri.toString()} (not on this machine or its remote)`);
+        skipped.push(`${uri.toString()} (not on this machine or the remote the window is connected to)`);
       } else if (several && !native.isStore(uri.fsPath)) {
         skipped.push(`${uri.fsPath} (not a Zarr store)`);
       } else {
@@ -3814,8 +3815,6 @@ export function sliceMisfit(v: VariableInfo, selection: Extract<ViewSelection, {
  *  files the extension also sees as `file:`, so `vscode-remote:` is not
  *  needed and is no longer taken (#1528). */
 const FILE_SCHEMES: readonly string[] = ["file"];
-/** A store's: a file URI only, as a store is opened by its path. */
-const STORE_SCHEMES: readonly string[] = ["file"];
 
 /** Whether a `file:` URI names a file on this machine: no host, or
  *  `localhost`. A view is data, and `file://server/share/t.grib2` would

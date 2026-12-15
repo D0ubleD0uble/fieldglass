@@ -144,7 +144,7 @@
       "explorer/context": [
         {
           "command": "fieldglass.openZarrStore",
-          "when": "explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.zarr$/i",
+          "when": "explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /^\\.zarr$/i",
           "group": "navigation@50"
         },
         {
