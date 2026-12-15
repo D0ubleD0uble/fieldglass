@@ -1312,6 +1312,15 @@ folder opens it without the picker, and that the menu entry is contributed for
 - [ ] **A selection opens each store.** Select `air_v3.zarr` and `air_v2.zarr`
       together, right-click one and choose the entry. Both stores open, each
       in its own tab. Failure looks like one tab, or the picker.
+- [ ] **A remote window offers it too (#2133).** Needs a Remote-SSH, WSL or
+      Dev Container window with the extension installed on the remote and a
+      `.zarr` folder there (copy `air_v3.zarr`). VS Code names the folder
+      `vscode-remote:` in the Explorer and the extension host sees `file:`, so
+      only a real remote window proves both. Right-click the folder.
+      *Open Zarr Store...* is in the menu and opens the store. Failure looks
+      like no entry, or a "skipped" warning naming the folder.
+      `extension/src/test/unit/store-schemes.test.ts` holds the `when` clause
+      against the handler's scheme list, not the window.
 
 ---
 
