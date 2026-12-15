@@ -2969,6 +2969,12 @@ let lastContour: ContourReadyReply|null = null;
 // drawn again; the contour key says so rather than describe lines
 // that are not there (#1484).
 let contourFailed = false;
+// A cancel cleared the isolines on screen (#2131): none are drawn and
+// none are on their way, so the contour key under Contours "only" says
+// nothing, in a box kept at its width so the map does not move (#1255).
+// Cleared when isolines are asked for again: only the answer to the latest
+// request sets it, so none lands before another is asked for.
+let contoursCanceledAway = false;
 // The projected arrows of a u/v pair (#241), and the request that is in
 // flight, so a stale answer cannot overwrite a newer one.
 let lastVectors: VectorArrows | null = null;
@@ -3542,6 +3548,11 @@ function requestContours() {
   // contours off (below) and issuing a fresh request — a failure gets
   // re-reported by handleContourError when the response comes back.
   setContourStatus('');
+  // Isolines asked for again: the key a cancel emptied says them again.
+  if (contoursCanceledAway) {
+    contoursCanceledAway = false;
+    syncColorKey();
+  }
   if (!lastPayload || !contoursEnabled() || rangeRefused) {
     // As for the overlay: a reply in flight is for the field replaced.
     channels.contour.cancel();
@@ -3592,6 +3603,7 @@ function handleContourError(msg: ContourErrorReply) {
     lastContourKey = null;
     if (lastContour && contourHeldKey !== contourAskedKey) {
       lastContour = null;
+      contoursCanceledAway = true;
       drawOverlay();
       syncColorKey();
     }
@@ -3634,9 +3646,10 @@ function typedContourInterval() {
 function contourKeyText() {
   if (!lastPayload || lastPayload.usedMin == null || lastPayload.usedMax == null) return '';
   if (rangeRefused || contourFailed) return 'No contours drawn';
-  // None on screen, whether still to come or cleared by a cancel (#2131):
-  // the key describes no lines that are not drawn.
-  if (!lastContour) return '';
+  // None on screen, and none on their way: a cancel cleared them (#2131).
+  // The key describes no lines that are not drawn. Lines still to come
+  // keep the key they will be drawn at, so it does not come and go.
+  if (contoursCanceledAway) return '';
   return composeContourKey(typedContourInterval(), lastPayload.usedMin, lastPayload.usedMax, UNITS, WHOLE);
 }
 
@@ -3657,7 +3670,11 @@ function syncColorKey() {
   const hasRange = !!lastPayload && lastPayload.usedMin != null && lastPayload.usedMax != null;
   const key = document.getElementById('contour-key');
   const text = contoursOnlyOn() ? contourKeyText() : '';
-  if (key) {
+  // Emptied by a cancel, the key keeps its box and its words, unseen: the
+  // map beside it keeps its width (#1255, #2131).
+  const held = !!key && !key.hidden && contoursOnlyOn() && contoursCanceledAway;
+  if (key) key.style.visibility = held ? 'hidden' : '';
+  if (key && !held) {
     key.hidden = !text;
     // One block per part, so the key breaks between them first
     // (#1510). In the range part a value is bound to its neighbor with

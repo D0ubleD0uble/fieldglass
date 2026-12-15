@@ -1256,7 +1256,9 @@ const DRIVER = `
           ? JSON.parse(document.body.dataset.exportedContourKeyLines) : [],
         // Which of the bar and the contour key are on screen, and the key's text.
         colorBar: !!byId('colorbar') && byId('colorbar').getClientRects().length > 0,
+        // A key held unseen, keeping its room (#2131), shows no text.
         contourKey: byId('contour-key') && byId('contour-key').getClientRects().length > 0
+          && getComputedStyle(byId('contour-key')).visibility !== 'hidden'
           ? byId('contour-key').textContent.replace(/\\u00a0/g, ' ') : null,
         contourKeyLines: byId('contour-key') && byId('contour-key').getClientRects().length > 0
           ? visualLines(byId('contour-key')) : null,

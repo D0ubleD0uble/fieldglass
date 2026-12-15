@@ -434,6 +434,7 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       assert.strictEqual(inked(await exportedPng(panel), CONTOUR_INK), drawn, "the same contours are kept");
       assert.strictEqual((await panel.drive([])).contourKey, keyed.contourKey, "and the key for them");
 
+      const width = (await panel.drive([])).canvasWidth;
       await cancelDuring(panel, ["projectContours"], async () => {
         from = panel.sent.length;
         await panel.drive(stepTo(1));
@@ -444,11 +445,73 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       const state = await panel.drive([]);
       assert.ok(!/^Contours:/.test(state.contourStatus), `a cancel is not a failure: "${state.contourStatus}"`);
       assert.strictEqual(state.contourKey, null, "no contour key describes lines that are not drawn");
+      assert.strictEqual(state.canvasWidth, width, "the key keeps its room: the map does not move (#1255)");
       assert.strictEqual(state.colorBar, false, "nor does a color bar stand in for the hidden raster");
       assert.strictEqual(inked(await exportedPng(panel), CONTOUR_INK), 0, "Export PNG draws no contours of time 0");
       const exported = await panel.drive([]);
       assert.strictEqual(exported.exportedContourKey, "", "nor a contour key");
       assert.ok(!exported.exportedColorbarLabels?.length, "nor a color bar for the hidden raster");
+
+      // The next render asks for time 1's isolines: on their way, the key is
+      // the one they will be drawn at, as before any cancel.
+      const hold = holdCalls(await provider(), ["projectContours"]);
+      try {
+        from = panel.sent.length;
+        await panel.drive([{ id: "picker-colormap", value: "magma" }]);
+        await panel.waitSent(isType("gridReady"), from, "t2m at time 1 recolored");
+        await waitUntil(() => (hold.held() >= 1 ? true : undefined), "time 1's isolines asked for");
+        const asked = await panel.drive([]);
+        assert.match(asked.contourKey ?? "", /^Contours every/, "the key is back while they are on their way");
+        assert.strictEqual(asked.canvasWidth, width, "and the map has not moved");
+        from = panel.sent.length;
+      } finally {
+        hold.release();
+      }
+      await panel.waitSent(isType("contourReady"), from, "time 1's isolines");
+      assert.ok(inked(await exportedPng(panel), CONTOUR_INK) > 0, "drawn");
+    } finally {
+      close();
+    }
+  });
+
+  test("under Contours \"only\", isolines on their way keep the key, and the map does not move as they land (#1255)", async () => {
+    const { panel, close } = await windPanel();
+    try {
+      let from = panel.sent.length;
+      await panel.drive([
+        { id: "body", width: "420px" },
+        { id: "contour-interval", value: 1 },
+        { id: "overlay-contours", checked: true },
+        { id: "contours-only", checked: true },
+      ]);
+      await panel.waitSent(isType("contourReady"), from, "the contours");
+      const hold = holdCalls(await provider(), ["projectContours"]);
+      const widths: number[] = [];
+      try {
+        // Render 1 moves the geometry, so the isolines are asked for again
+        // and held; render 2 only recolors, while they are on their way.
+        from = panel.sent.length;
+        await panel.drive([{ id: "picker-projection", value: "mollweide" }]);
+        await panel.waitSent(isType("gridReady"), from, "render 1, Mollweide");
+        await waitUntil(() => (hold.held() >= 1 ? true : undefined), "the isolines held");
+        let state = await panel.drive([]);
+        assert.match(state.contourKey ?? "", /^Contours every/, "the key stays while the isolines are on their way");
+        widths.push(state.canvasWidth);
+        from = panel.sent.length;
+        await panel.drive([{ id: "picker-colormap", value: "magma" }]);
+        await panel.waitSent(isType("gridReady"), from, "render 2, recolored");
+        state = await panel.drive([]);
+        assert.match(state.contourKey ?? "", /^Contours every/, "and through a recolor");
+        widths.push(state.canvasWidth);
+        from = panel.sent.length;
+      } finally {
+        hold.release();
+      }
+      await panel.waitSent(isType("contourReady"), from, "the isolines landing");
+      const landed = await panel.drive([]);
+      widths.push(landed.canvasWidth);
+      assert.ok(widths[0] > 0, "the map has a width");
+      assert.deepStrictEqual(widths, [widths[0], widths[0], widths[0]], "the map keeps its width through both renders and the isolines landing");
     } finally {
       close();
     }
