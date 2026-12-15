@@ -129,9 +129,10 @@ impl Tables {
     /// - 0: Code Table 1.0's experimental tables. They are no published
     ///   edition, so this build does not know what they define, and treats
     ///   them as it does local tables (#2156).
-    /// - 1 to 37: the known edition or an earlier one. A table's reserved
-    ///   ranges only shrink from one edition to the next, so a value the
-    ///   known edition reserves was reserved in every earlier one too.
+    /// - 1 to 37: the known edition or an earlier one. The ten tables above
+    ///   only gained entries from one edition to the next (eccodes' copies of
+    ///   versions 1 to 35, and WMO's of 35 to 38), so a value the known
+    ///   edition reserves was reserved in every earlier one too.
     pub(crate) fn reserved_may_be_defined(self) -> Option<String> {
         match self.master_version {
             0 => Some(
