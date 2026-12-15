@@ -812,7 +812,7 @@ fn a_long_stream_is_filtered_in_linear_time() {
     );
     assert_eq!(found(&small, &filter).len(), 4 * 250);
     assert_eq!(found(&big, &filter).len(), 4 * 2_000);
-    let (small, big) = alternating(5, || found(&small, &filter), || found(&big, &filter));
+    let (small, big) = alternating(9, || found(&small, &filter), || found(&big, &filter));
     assert_scales_linearly("a stream of messages", 8, small, big);
 }
 
@@ -853,6 +853,11 @@ fn assert_scales_linearly(
     big: std::time::Duration,
 ) {
     let ceiling = small.max(std::time::Duration::from_millis(2)) * (3 * k);
+    println!(
+        "margin {}: {:.2}",
+        what,
+        ceiling.as_secs_f64() / big.as_secs_f64()
+    );
     assert!(
         big <= ceiling,
         "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
@@ -913,6 +918,10 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
     let (cheap, dear) = alternating(5, || found(&session, &short), || found(&session, &long));
     println!("long list {dear:?}, short list {cheap:?}");
     let ceiling = cheap.max(std::time::Duration::from_millis(2)) * 40;
+    println!(
+        "margin long list: {:.2}",
+        ceiling.as_secs_f64() / dear.as_secs_f64()
+    );
     assert!(
         dear <= ceiling,
         "a list of 600,000 values took {dear:?}, over the {ceiling:?} that 40 times the \

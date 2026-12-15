@@ -289,6 +289,11 @@ pub(crate) fn assert_scales_linearly(
 ) {
     let floor = std::time::Duration::from_millis(2);
     let ceiling = small.max(floor) * (3 * k);
+    println!(
+        "margin {}: {:.2}",
+        what,
+        ceiling.as_secs_f64() / big.as_secs_f64()
+    );
     assert!(
         big <= ceiling,
         "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \

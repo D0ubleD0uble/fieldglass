@@ -121,6 +121,7 @@ fn a_million_cell_index_answers_quickly() {
     );
     // `max` keeps a sub-millisecond small case from making the ratio noise.
     let ratio = big_ms / small_ms.max(1.0);
+    println!("margin spatial queries: {:.2}", 8.0 / ratio);
     assert!(
         ratio < 8.0,
         "10k queries went from {small_ms:.1} ms at {} cells to {big_ms:.1} ms at {} \

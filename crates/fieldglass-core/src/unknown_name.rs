@@ -443,6 +443,10 @@ mod tests {
             suggestion = suggestion.min(start.elapsed());
         }
         let ceiling = fold.max(std::time::Duration::from_millis(1)) * 4;
+        println!(
+            "margin long name: {:.2}",
+            ceiling.as_secs_f64() / suggestion.as_secs_f64()
+        );
         assert!(
             suggestion <= ceiling,
             "suggesting for a long name took {suggestion:?}, over the {ceiling:?} that four \

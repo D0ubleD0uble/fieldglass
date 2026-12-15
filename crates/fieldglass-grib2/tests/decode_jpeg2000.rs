@@ -40,6 +40,10 @@ fn refusal_costs_less_than_a_small_decode(seed: &[u8]) -> String {
         || reader.decode_message_values(0).expect_err("refused"),
     );
     let ceiling = decode.max(Duration::from_millis(1)) * 10;
+    println!(
+        "margin jpeg2000 refusal: {:.2}",
+        ceiling.as_secs_f64() / refuse.as_secs_f64()
+    );
     assert!(
         refuse <= ceiling,
         "the refusal took {refuse:?}, over the {ceiling:?} that ten times a real decode \

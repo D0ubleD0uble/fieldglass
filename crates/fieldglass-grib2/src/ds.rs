@@ -4153,6 +4153,11 @@ mod reduced_jpeg2000_tests {
             refusal = refusal.min(start.elapsed());
         }
         let ceiling = decode.max(std::time::Duration::from_millis(1)) * 10;
+        println!(
+            "margin {}: {:.2}",
+            what,
+            ceiling.as_secs_f64() / refusal.as_secs_f64()
+        );
         assert!(
             refusal <= ceiling,
             "{what} took {refusal:?}, over the {ceiling:?} that ten times a real decode \

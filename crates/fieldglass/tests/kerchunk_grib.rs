@@ -815,6 +815,10 @@ fn a_small_chunk_stating_a_huge_grid_is_refused_before_it_decodes() {
         "{said}"
     );
     let ceiling = small_cost.max(std::time::Duration::from_millis(1)) * 10;
+    println!(
+        "margin huge grid: {:.2}",
+        ceiling.as_secs_f64() / huge_cost.as_secs_f64()
+    );
     assert!(
         huge_cost <= ceiling,
         "the huge grid's refusal took {huge_cost:?}, over the {ceiling:?} that ten times the \

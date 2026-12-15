@@ -197,6 +197,11 @@ fn alternating<S, B>(
 fn assert_scales_linearly(what: &str, k: u32, small: Duration, big: Duration) {
     let floor = Duration::from_millis(2);
     let ceiling = small.max(floor) * (3 * k);
+    println!(
+        "margin {}: {:.2}",
+        what,
+        ceiling.as_secs_f64() / big.as_secs_f64()
+    );
     assert!(
         big <= ceiling,
         "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
@@ -745,7 +750,7 @@ fn overlapping_candidates_with_long_sections_open_in_linear_time() {
                     }
                 }
             }
-            let (small, big) = alternating(5, || open(small.clone()), || open(big.clone()));
+            let (small, big) = alternating(9, || open(small.clone()), || open(big.clone()));
             assert_scales_linearly(&case, K as u32, small, big);
         }
     }
@@ -1261,7 +1266,7 @@ fn reading_every_compressed_subset_is_linear() {
         }
     };
     let (small, big) = (reader_of(4_095), reader_of(32_767));
-    let (small, big) = alternating(5, || read_all(&small, 4_095), || read_all(&big, 32_767));
+    let (small, big) = alternating(9, || read_all(&small, 4_095), || read_all(&big, 32_767));
     assert_scales_linearly("all the subsets of a compressed message", 8, small, big);
 }
 
