@@ -161,14 +161,16 @@ pub(crate) fn decode(
     // SPD, group-widths, and group-lengths are byte-aligned blocks of
     // ceil(count*width/8) bytes each (matches eccodes Spd/UnsignedBits).
     if width_of_widths > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "BDS widthOfWidths={width_of_widths} > 32"
-        )));
+        return Err(FieldglassError::packed_width(
+            "BDS widthOfWidths",
+            width_of_widths.into(),
+        ));
     }
     if width_of_lengths > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "BDS widthOfLengths={width_of_lengths} > 32"
-        )));
+        return Err(FieldglassError::packed_width(
+            "BDS widthOfLengths",
+            width_of_lengths.into(),
+        ));
     }
 
     let mut byte_cursor: usize = 25;
@@ -181,10 +183,18 @@ pub(crate) fn decode(
             ));
         }
         let width_of_spd = bds[byte_cursor];
-        if width_of_spd == 0 || width_of_spd > 32 {
+        // Zero leaves the spatial-differencing values no bits, which is
+        // damage; wider than 32 is a width this build does not read (#2155).
+        if width_of_spd == 0 {
             return Err(FieldglassError::Parse(format!(
-                "BDS widthOfSPD={width_of_spd} out of supported range 1..=32"
+                "BDS declares orderOfSPD={order_of_spd} with widthOfSPD=0"
             )));
+        }
+        if width_of_spd > 32 {
+            return Err(FieldglassError::packed_width(
+                "BDS widthOfSPD",
+                width_of_spd.into(),
+            ));
         }
         byte_cursor += 1;
         let spd_count = order_of_spd as usize + 1;
@@ -280,9 +290,10 @@ pub(crate) fn decode(
     // between the group-descriptor stream and N1 is discarded silently.
     let width_of_first_order = header.bits_per_value;
     if width_of_first_order > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "BDS widthOfFirstOrderValues={width_of_first_order} > 32"
-        )));
+        return Err(FieldglassError::packed_width(
+            "BDS widthOfFirstOrderValues",
+            width_of_first_order.into(),
+        ));
     }
     let mut fo_reader = BitReader::new(&bds[n1..]);
     let mut first_order: Vec<u32> = Vec::with_capacity(num_groups);
@@ -376,9 +387,10 @@ fn check_groups(
         bds_len,
     } = *blocks;
     if width_of_first_order > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "BDS widthOfFirstOrderValues={width_of_first_order} > 32"
-        )));
+        return Err(FieldglassError::packed_width(
+            "BDS widthOfFirstOrderValues",
+            width_of_first_order.into(),
+        ));
     }
     let block = |bits: u8| bits_to_bytes(num_groups, usize::from(bits)).unwrap_or(usize::MAX);
     let lengths_at = widths_at.saturating_add(block(width_of_widths));
@@ -411,9 +423,10 @@ fn check_groups(
     let needs = group_needs(num_groups, |g| {
         let width = widths.read_bits(width_of_widths)?;
         if width > 32 {
-            return Err(FieldglassError::Parse(format!(
-                "second-order packing: group {g} width {width} exceeds 32 bits"
-            )));
+            return Err(FieldglassError::packed_width(
+                &format!("second-order packing: group {g}"),
+                width.into(),
+            ));
         }
         Ok((
             u64::from(width),
@@ -535,7 +548,7 @@ mod tests {
         let err = decode(&bds, &header, 0, None, 8, StoredRuns::Uniform(8))
             .expect_err("a group width of 256 must not wrap to 0");
         assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("group 0 width 256 exceeds 32")),
+            matches!(&err, FieldglassError::Parse(m) if m.contains("group 0 of 256 bits is wider than 64")),
             "{err:?}"
         );
 
@@ -571,6 +584,40 @@ mod tests {
         let present: Vec<f64> = out.into_iter().map(|v| v.expect("no missing")).collect();
         let want: Vec<f64> = (0..=count).map(f64::from).collect();
         assert_eq!(present, want);
+    }
+
+    /// The check ahead of the allocations refuses a group wider than 32
+    /// bits as the decoder does (#2155): 33 to 64 bits is a width this build
+    /// does not read, wider is damage. The group is large beside the section,
+    /// so the check's full pass runs; without its own width check it would
+    /// count the group's bits and call the section short instead.
+    #[test]
+    fn a_wide_group_is_refused_by_its_width_ahead_of_the_allocations() {
+        let count = 60_000u16;
+        let expected_count = usize::from(count) + 1;
+        for (width, unsupported) in [(40u8, true), (65, false)] {
+            let (mut bds, header) = zero_width_spd1_bds(count, 33);
+            bds[28] = width; // groupWidths[0]
+            let err = decode(
+                &bds,
+                &header,
+                0,
+                None,
+                expected_count,
+                StoredRuns::Uniform(expected_count),
+            )
+            .expect_err("refused");
+            assert!(
+                err.to_string()
+                    .contains(&format!("group 0 of {width} bits")),
+                "{err}"
+            );
+            assert_eq!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                unsupported,
+                "{width} bits: {err:?}"
+            );
+        }
     }
 
     #[test]

@@ -301,3 +301,33 @@ fn a_width_the_decode_refuses_reports_no_counts() {
         assert_eq!(r.spectral_counts_disagree(0), None);
     }
 }
+
+/// A 5.51 message whose sub-truncation is the whole truncation (KS = J)
+/// packs no value, so a wide bits per value is never read and the message
+/// decodes (#2155): it still says what its counts disagree on, as it does at
+/// any other width. The fixture's KS is 20, so J, K and M (§3 octets 15-26)
+/// become 20, and §3's point count and §7 still state T63's.
+#[test]
+fn a_wide_width_that_packs_no_value_still_reports_counts() {
+    let at_truncation = |t: u8, bits: u8| {
+        let mut bytes = COMPLEX.to_vec();
+        let (s3, s5) = (section(&bytes, 3), section(&bytes, 5));
+        for i in 0..3 {
+            bytes[s3 + 14 + 4 * i..s3 + 18 + 4 * i].copy_from_slice(&u32::from(t).to_be_bytes());
+        }
+        bytes[s5 + 19] = bits;
+        reader(&bytes)
+    };
+    let narrow = at_truncation(20, 16);
+    let note = narrow
+        .spectral_counts_disagree(0)
+        .expect("T63's counts disagree with T20");
+    let wide = at_truncation(20, 40);
+    let decoded = wide.decode_spectral_message(0).expect("KS = J decodes");
+    assert_eq!(decoded.counts_disagree.as_deref(), Some(note.as_str()));
+    assert_eq!(wide.spectral_counts_disagree(0), Some(note));
+    // One degree more packs values, and the width is refused again.
+    let packed = at_truncation(21, 40);
+    assert!(packed.decode_spectral_message(0).is_err());
+    assert_eq!(packed.spectral_counts_disagree(0), None);
+}

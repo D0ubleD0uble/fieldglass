@@ -50,8 +50,9 @@ use vstd::prelude::*;
 /// `width` is 0, else `reference + X` for each of the next `len` `width`-bit
 /// fields of `reader`.
 ///
-/// A width above 32 is an error whatever `len` is: the bit reader returns a
-/// `u32`, so such a group is malformed. `reference` and each field are
+/// A width above 32 is an error whatever `len` is, since the bit reader
+/// returns a `u32`: [`FieldglassError::packed_width`]'s, `UnsupportedSection`
+/// up to 64 bits (valid, not read here) and `Parse` above. `reference` and each field are
 /// unsigned 32-bit values, so their sum always fits an `i64`. On an error `out`
 /// may hold placeholder values; every caller discards it.
 ///
@@ -467,7 +468,9 @@ pub struct ComplexGroupLayout {
 /// An error, never a panic, when: a field width is over 32; `NG` is 0 (the
 /// constant-field case, which the caller handles) or exceeds `present_count`;
 /// a group length overflows `usize`; the lengths do not sum to
-/// `present_count`; a group's width is over 32; or the reader runs out.
+/// `present_count`; a group's width is over 32; or the reader runs out. A
+/// width over 32 is [`FieldglassError::packed_width`]'s refusal,
+/// `UnsupportedSection` up to 64 bits.
 ///
 /// Proved (see the module docs): on `Ok`, the group lengths sum to
 /// `present_count` and the result has that many values; every group's width is
@@ -504,7 +507,7 @@ pub fn expand_complex_groups(
     let length_last = layout.length_last;
     let mvm = layout.missing_value_management;
     // The bit-width fields feed `BitReader::read_bits`, whose contract tops
-    // out at 32 bits; a wider field is malformed (and would silently truncate).
+    // out at 32 bits; a wider field is not read here (`packed_width`, #2155).
     if reference_bits > 32 {
         return Err(field_too_wide("group reference", reference_bits));
     }
@@ -955,23 +958,20 @@ fn is_missing(mvm: u8, raw: i64, field_bits: u8) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 fn group_too_wide(width: u8) -> FieldglassError {
-    FieldglassError::Parse(format!(
-        "grouped packing: group width {width} exceeds 32 bits"
-    ))
+    FieldglassError::packed_width("grouped packing: a group width", u64::from(width))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 fn second_order_group_too_wide(g: usize, width: u64) -> FieldglassError {
-    FieldglassError::Parse(format!(
-        "second-order packing: group {g} width {width} exceeds 32 bits"
-    ))
+    FieldglassError::packed_width(&format!("second-order packing: group {g}"), width)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 fn field_too_wide(label: &str, bits: u8) -> FieldglassError {
-    FieldglassError::Parse(format!(
-        "complex packing: {label} field width {bits} exceeds 32 bits"
-    ))
+    FieldglassError::packed_width(
+        &format!("complex packing: the {label} field"),
+        u64::from(bits),
+    )
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
@@ -1001,9 +1001,7 @@ fn length_sum_mismatch(total: usize, present_count: usize) -> FieldglassError {
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 fn group_width_too_wide(g: usize, width: u64) -> FieldglassError {
-    FieldglassError::Parse(format!(
-        "complex packing: group {g} width {width} exceeds 32 bits"
-    ))
+    FieldglassError::packed_width(&format!("complex packing: group {g}"), width)
 }
 
 #[cfg(verus_keep_ghost)]
@@ -1463,11 +1461,8 @@ mod tests {
         let mut reader = BitReader::new(&[0; 8]);
         assert!(expand_groups_into(&mut reader, &[1, 1], &[1], &[0, 0], &mut out).is_err());
         let err = expand_groups_into(&mut reader, &[1, 40], &[0, 0], &[0, 0], &mut out)
-            .expect_err("a width of 40 is malformed");
-        assert!(
-            err.to_string().contains("group 1 width 40 exceeds 32 bits"),
-            "{err}"
-        );
+            .expect_err("a width of 40 is not read");
+        assert!(err.to_string().contains("group 1 of 40 bits"), "{err}");
     }
 
     /// Two groups: references 5 and 15 (4 bits), widths 2 and 0 (4 bits), stored
@@ -1575,9 +1570,84 @@ mod tests {
             },
             5,
         )
-        .expect_err("a 33-bit group is malformed");
-        assert!(err.to_string().contains("group 0 width 33"), "{err}");
+        .expect_err("a 33-bit group is not read");
+        assert!(err.to_string().contains("group 0 of 33 bits"), "{err}");
         // The buffer ends before the offsets do.
         assert!(expand_complex_groups(&mut BitReader::new(&TABLE[..3]), &layout(0), 5).is_err());
+    }
+
+    /// `Some(true)` for `UnsupportedSection`, `Some(false)` for `Parse`.
+    fn unsupported(r: Result<impl std::fmt::Debug, FieldglassError>) -> Option<bool> {
+        match r.expect_err("refused") {
+            FieldglassError::UnsupportedSection(_) => Some(true),
+            FieldglassError::Parse(_) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Every width refusal in the kernel: 33 to 64 bits is a width GRIB
+    /// allows and this build does not read, wider is damage (#2155).
+    #[test]
+    fn widths_from_33_to_64_are_unsupported_and_wider_ones_are_damage() {
+        for (bits, want) in [(33u8, true), (64, true), (65, false)] {
+            let buf = [0u8; 64];
+            let mut out = Vec::new();
+            let what = format!("{bits} bits");
+            assert_eq!(
+                unsupported(expand_group_into(
+                    &mut BitReader::new(&buf),
+                    bits,
+                    1,
+                    0,
+                    &mut out
+                )),
+                Some(want),
+                "one group, {what}"
+            );
+            assert_eq!(
+                unsupported(expand_groups_into(
+                    &mut BitReader::new(&buf),
+                    &[1, bits],
+                    &[0, 1],
+                    &[0, 0],
+                    &mut out
+                )),
+                Some(want),
+                "a run of groups, {what}"
+            );
+            // A stored width of `bits` in an 8-bit field.
+            assert_eq!(
+                unsupported(read_group_widths(&mut BitReader::new(&[bits]), 1, 8)),
+                Some(want),
+                "a second-order width, {what}"
+            );
+            for field in 0..3 {
+                let mut wide = layout(0);
+                match field {
+                    0 => wide.reference_bits = bits,
+                    1 => wide.width_bits = bits,
+                    _ => wide.length_bits = bits,
+                }
+                assert_eq!(
+                    unsupported(expand_complex_groups(&mut BitReader::new(&buf), &wide, 5)),
+                    Some(want),
+                    "complex field {field}, {what}"
+                );
+            }
+            // Fields in range, the width reference making group 0 `bits` wide.
+            let reference = layout(0);
+            let mut table = TABLE;
+            // Group 0's stored width is the high nibble of the second octet.
+            table[1] &= 0x0F;
+            let wide = ComplexGroupLayout {
+                width_reference: bits,
+                ..reference
+            };
+            assert_eq!(
+                unsupported(expand_complex_groups(&mut BitReader::new(&table), &wide, 5)),
+                Some(want),
+                "a complex group, {what}"
+            );
+        }
     }
 }

@@ -182,10 +182,10 @@ impl Grib1Packing for MatrixPacking {
             return materialize_constant(scaling.constant(), bitmap, expected_count);
         }
         if header.bits_per_value > 32 {
-            return Err(FieldglassError::Parse(format!(
-                "grid_simple_matrix bits_per_value {} exceeds 32",
-                header.bits_per_value
-            )));
+            return Err(FieldglassError::packed_width(
+                "grid_simple_matrix bits_per_value",
+                header.bits_per_value.into(),
+            ));
         }
 
         let packed = &bds[matrix.data_offset..section_len];
@@ -319,11 +319,13 @@ pub(crate) fn decode_matrix_of_values(
                 .into(),
         ));
     }
-    if header.bits_per_value == 0 || header.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "grid_simple_matrix bits_per_value {} is unsupported (expected 1..=32)",
-            header.bits_per_value
-        )));
+    // Zero bits is a constant field, read below as every simple packing reads
+    // it; GRIB2's matrix decoder does the same, in the same order (#846, #2155).
+    if header.bits_per_value > 32 {
+        return Err(FieldglassError::packed_width(
+            "grid_simple_matrix bits_per_value",
+            header.bits_per_value.into(),
+        ));
     }
 
     let datum = (matrix.nr as usize)
@@ -377,12 +379,18 @@ pub(crate) fn decode_matrix_of_values(
 
     // Coded values: one simple-packed value per set secondary bit.
     let coded_count = count_present(&secondary);
-    let coded = unpack_simple(
-        &bds[sec_end..section_len],
-        header.bits_per_value,
-        &message_scaling(header, decimal_scale),
-        coded_count,
-    )?;
+    let scaling = message_scaling(header, decimal_scale);
+    // Zero bits: every coded value is `R·10^-D`, as in simple packing.
+    let coded = if header.bits_per_value == 0 {
+        vec![scaling.constant(); coded_count]
+    } else {
+        unpack_simple(
+            &bds[sec_end..section_len],
+            header.bits_per_value,
+            &scaling,
+            coded_count,
+        )?
+    };
 
     let values =
         fieldglass_core::matrix::expand_matrix(&secondary, coded, bitmap, expected_count, datum)?;

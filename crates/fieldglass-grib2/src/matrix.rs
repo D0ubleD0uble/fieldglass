@@ -29,15 +29,15 @@ pub(crate) fn decode_matrix_of_values(
     bitmap: Option<&[bool]>,
     expected_count: usize,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
-    // Match the GRIB1 true-matrix decoder, which requires 1..=32 (a constant
-    // field, bits == 0, is not a defined layout here) — the two editions must
-    // decode the same input domain identically, and check it in the same
-    // order: bits per value, then NR·NC, then the bitmap (#846).
-    if t.bits_per_value == 0 || t.bits_per_value > 32 {
-        return Err(FieldglassError::Parse(format!(
-            "grid_simple_matrix bits_per_value {} is unsupported (expected 1..=32)",
-            t.bits_per_value
-        )));
+    // Match the GRIB1 true-matrix decoder: the two editions must decode the
+    // same input domain identically, and check it in the same order: bits per
+    // value, then NR·NC, then the bitmap (#846). Zero bits is a constant
+    // field, read below as every simple packing reads it (#2155).
+    if t.bits_per_value > 32 {
+        return Err(FieldglassError::packed_width(
+            "grid_simple_matrix bits_per_value",
+            t.bits_per_value.into(),
+        ));
     }
     let datum = (t.nr as usize)
         .checked_mul(t.nc as usize)
@@ -115,7 +115,12 @@ pub(crate) fn decode_matrix_of_values(
             "grid_simple_matrix needs {required_bits} coded bits but §7 holds only {available_bits}"
         )));
     }
-    let coded = unpack_simple(coded_bytes, t.bits_per_value, &scaling, coded_count)?;
+    // Zero bits: every coded value is `R·10^-D`, as in simple packing.
+    let coded = if t.bits_per_value == 0 {
+        vec![scaling.constant(); coded_count]
+    } else {
+        unpack_simple(coded_bytes, t.bits_per_value, &scaling, coded_count)?
+    };
 
     fieldglass_core::matrix::expand_matrix(&secondary, coded, bitmap, expected_count, datum)
 }
@@ -209,12 +214,33 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bits_zero() {
-        // Match GRIB1: bits_per_value == 0 is not a defined true-matrix layout.
-        let t = template(1, 2, 7.0, 0, 0, 0, 2);
-        let ds = ds_payload(&[true, true], &[], 0);
-        let err = decode_matrix_of_values(&ds, &t, None, 1).unwrap_err();
-        assert!(format!("{err:?}").contains("1..=32"), "got {err:?}");
+    fn zero_bits_is_a_constant_field() {
+        // As in every simple packing, and as GRIB1 reads it (#2155): each set
+        // cell is R·10^-D, here 7 with D = 1, and a cleared one is missing.
+        // E = 2000 makes 2^E infinite, so reading a 0-bit X and scaling it
+        // would give 0·∞, NaN: the constant is R·10^-D alone.
+        let t = template(1, 3, 70.0, 2000, 1, 0, 2);
+        let ds = ds_payload(&[true, false, true], &[], 0);
+        let out = decode_matrix_of_values(&ds, &t, None, 1).unwrap();
+        assert_eq!(out, [Some(7.0), None, Some(7.0)]);
+    }
+
+    #[test]
+    fn widths_from_33_to_64_are_unsupported_and_wider_ones_are_damage() {
+        for (bits, unsupported) in [(33u8, true), (64, true), (65, false)] {
+            let t = template(1, 2, 0.0, 0, 0, bits, 2);
+            let err = decode_matrix_of_values(&[0u8; 64], &t, None, 1).unwrap_err();
+            assert_eq!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                unsupported,
+                "{bits} bits: {err:?}"
+            );
+            assert_eq!(
+                matches!(err, FieldglassError::Parse(_)),
+                !unsupported,
+                "{bits} bits: {err:?}"
+            );
+        }
     }
 
     #[test]
@@ -244,23 +270,30 @@ mod tests {
         assert!(decode_matrix_of_values(&[0u8; 8], &t, None, 2).is_err());
     }
 
-    /// NR = 0 with 0 bits per value breaks two rules, and both editions report
+    /// NR = 0 with 33 bits per value breaks two rules, and both editions report
     /// the same one: bits per value is checked first, then NR·NC (#846). The
     /// GRIB1 half is `tests/decode_matrix.rs` in `fieldglass-grib1`.
     #[test]
     fn checks_bits_per_value_before_the_datum_as_grib1_does() {
-        let both = template(0, 2, 0.0, 0, 0, 0, 0);
+        let both = template(0, 2, 0.0, 0, 0, 33, 0);
         let err = decode_matrix_of_values(&[0u8; 8], &both, None, 2).unwrap_err();
         assert_eq!(
             err.to_string(),
-            FieldglassError::Parse(
-                "grid_simple_matrix bits_per_value 0 is unsupported (expected 1..=32)".into()
+            FieldglassError::UnsupportedSection(
+                "grid_simple_matrix bits_per_value of 33 bits is wider than the 32 bits \
+                 Fieldglass reads"
+                    .into()
             )
             .to_string()
         );
-        let datum_only = template(0, 2, 0.0, 0, 0, 8, 0);
-        let err = decode_matrix_of_values(&[0u8; 8], &datum_only, None, 2).unwrap_err();
-        assert!(err.to_string().contains("datum size NR×NC = 0×2"), "{err}");
+        for bits in [0, 8] {
+            let datum_only = template(0, 2, 0.0, 0, 0, bits, 0);
+            let err = decode_matrix_of_values(&[0u8; 8], &datum_only, None, 2).unwrap_err();
+            assert!(
+                err.to_string().contains("datum size NR×NC = 0×2"),
+                "{bits} bits: {err}"
+            );
+        }
     }
 
     /// A bitmap that is not one bit per grid point is a parse error with the

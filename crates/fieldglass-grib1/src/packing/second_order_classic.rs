@@ -69,16 +69,18 @@ use crate::bds::BdsHeader;
 /// general_grib1 it holds `numberOfGroups` per-group width octets.
 const GROUP_DESCRIPTORS_START: usize = 21;
 
-/// Maximum supported bit width for any packed field (eccodes' `long` widths
-/// never exceed this for GRIB1, and it bounds our per-value reads).
+/// The widest packed field this build reads: one `BitReader::read_bits`.
 const MAX_BIT_WIDTH: u8 = 32;
 
-/// Reject a bit width wider than [`MAX_BIT_WIDTH`], naming the offending field.
+/// Refuse a bit width wider than [`MAX_BIT_WIDTH`], naming the offending
+/// field: up to 64 bits as a width this build does not read, wider as damage
+/// ([`FieldglassError::packed_width`], #2155).
 fn check_width(width: u8, what: &str) -> Result<(), FieldglassError> {
     if width > MAX_BIT_WIDTH {
-        return Err(FieldglassError::Parse(format!(
-            "BDS {what}={width} > {MAX_BIT_WIDTH}"
-        )));
+        return Err(FieldglassError::packed_width(
+            &format!("BDS {what}"),
+            width.into(),
+        ));
     }
     Ok(())
 }

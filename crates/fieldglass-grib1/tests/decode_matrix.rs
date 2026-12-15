@@ -174,11 +174,11 @@ fn an_all_absent_bitmap_with_a_huge_matrix_is_refused_before_allocating() {
     );
 }
 
-/// NR = 0 with 0 bits per value breaks two rules, and both editions report the
-/// same one: bits per value is checked first, then NR·NC (#846). Built from the
-/// committed fixture: BDS octet 11 (bits per value) and octets 15-16 (NR). The
-/// GRIB2 half is `checks_bits_per_value_before_the_datum_as_grib1_does` in
-/// `fieldglass-grib2`'s `matrix.rs`.
+/// NR = 0 with 33 bits per value breaks two rules, and both editions report
+/// the same one: bits per value is checked first, then NR·NC (#846). Built
+/// from the committed fixture: BDS octet 11 (bits per value) and octets 15-16
+/// (NR). The GRIB2 half is `checks_bits_per_value_before_the_datum_as_grib1_does`
+/// in `fieldglass-grib2`'s `matrix.rs`.
 #[test]
 fn checks_bits_per_value_before_the_datum_as_grib2_does() {
     let reader =
@@ -192,12 +192,92 @@ fn checks_bits_per_value_before_the_datum_as_grib2_does() {
         reader.decode_matrix_message(0).expect_err("refused")
     };
     assert_eq!(
-        edit(0).kind().to_string(),
-        fieldglass_grib1::FieldglassError::Parse(
-            "grid_simple_matrix bits_per_value 0 is unsupported (expected 1..=32)".into()
+        edit(33).kind().to_string(),
+        fieldglass_grib1::FieldglassError::UnsupportedSection(
+            "grid_simple_matrix bits_per_value of 33 bits is wider than the 32 bits \
+             Fieldglass reads"
+                .into()
         )
         .to_string()
     );
-    let err = edit(8);
-    assert!(err.to_string().contains("datum size NR×NC = 0×"), "{err}");
+    for bits in [0, 8] {
+        let err = edit(bits);
+        assert!(
+            err.to_string().contains("datum size NR×NC = 0×"),
+            "{bits} bits: {err}"
+        );
+    }
+}
+
+/// The matrix-of-values fixture with BDS octet 11, bits per value, set to
+/// `bits`, its reference value (octets 7-10) set to 2.5, so a constant field
+/// is told apart from the fixture's reference of 0, and its binary scale
+/// factor (octets 5-6) to 2000, so 2^E is infinite and a 0-bit value scaled
+/// by it would be 0·∞, NaN, where the constant is R·10^-D alone.
+fn matrix_of_values_with_bits(bits: u8) -> Grib1Reader {
+    let reader =
+        Grib1Reader::from_bytes(MATRIX_OF_VALUES_FIXTURE.to_vec()).expect("fixture parses");
+    let bds = reader.messages()[0].bds_range().start as usize;
+    let mut bytes = MATRIX_OF_VALUES_FIXTURE.to_vec();
+    bytes[bds + 4..bds + 6].copy_from_slice(&2000u16.to_be_bytes()); // E
+    bytes[bds + 6..bds + 10].copy_from_slice(&[0x41, 0x28, 0x00, 0x00]); // IBM 2.5
+    bytes[bds + 10] = bits;
+    Grib1Reader::from_bytes(bytes).expect("the edit keeps the framing")
+}
+
+/// Zero bits per value is a constant field, as in every other simple packing:
+/// each cell a secondary bitmap sets is `R·10^-D`, and the cells it clears
+/// stay missing (#2155). It was refused as damage.
+#[test]
+fn a_matrix_of_values_with_zero_bits_is_a_constant_field() {
+    let unpatched = Grib1Reader::from_bytes(MATRIX_OF_VALUES_FIXTURE.to_vec())
+        .expect("fixture parses")
+        .decode_matrix_message(0)
+        .expect("decodes");
+    let reader = matrix_of_values_with_bits(0);
+    let header = reader.bds_header(0).expect("BDS header");
+    assert_eq!(header.reference_value, 2.5);
+    let constant = header.reference_value
+        * 10f64.powi(-i32::from(reader.messages()[0].pds().decimal_scale_factor));
+    assert_ne!(constant, 0.0, "a reference that tells the constant apart");
+    let decoded = reader.decode_matrix_message(0).expect("a constant field");
+    assert_eq!((decoded.nr, decoded.nc), (unpatched.nr, unpatched.nc));
+    assert_eq!(decoded.values.len(), unpatched.values.len());
+    for (i, (zero, full)) in decoded.values.iter().zip(&unpatched.values).enumerate() {
+        assert_eq!(
+            zero.is_some(),
+            full.is_some(),
+            "cell {i}: the secondary bitmaps still decide which cells hold a value"
+        );
+        if let Some(v) = zero {
+            assert!(
+                (v - constant).abs() <= 1e-12 * constant.abs(),
+                "cell {i}: {v} != {constant}"
+            );
+        }
+    }
+    assert!(decoded.values.iter().any(Option::is_some), "some cells set");
+}
+
+/// A matrix of values packed 33 to 64 bits wide is valid and not read here;
+/// wider is damage (#2155).
+#[test]
+fn a_matrix_of_values_wider_than_32_bits_is_unsupported() {
+    use fieldglass_grib1::FieldglassError;
+    for (bits, unsupported) in [(33u8, true), (64, true), (65, false)] {
+        let err = matrix_of_values_with_bits(bits)
+            .decode_matrix_message(0)
+            .expect_err("refused");
+        let kind = err.kind();
+        assert_eq!(
+            matches!(kind, FieldglassError::UnsupportedSection(_)),
+            unsupported,
+            "{bits} bits: {err}"
+        );
+        assert_eq!(
+            matches!(kind, FieldglassError::Parse(_)),
+            !unsupported,
+            "{bits} bits: {err}"
+        );
+    }
 }

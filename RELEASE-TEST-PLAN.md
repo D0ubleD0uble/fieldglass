@@ -2187,6 +2187,15 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   reserved value under a newer master tables version, or a local-use HEALPix
   ordering, so none is a manual step. `damaged_is_decode.rs` patches them
   into committed fixtures and reads them through `Session`.
+- **#2155, a GRIB message packed 33 to 64 bits wide is `unsupported`.**
+  A change to the code an error carries, which the extension does not show,
+  and a matrix of values with 0 bits per value, which the extension does not
+  draw. No encoder writes a message over 32 bits, so no committed fixture
+  has one. `crates/fieldglass/tests/wide_packing_is_unsupported.rs` patches
+  each width into a committed GRIB1 or GRIB2 fixture and reads it through
+  `Session`, `matrix_decodes_agree_across_editions.rs` reads a 0-bit matrix
+  in both editions, and the conformance suite's `error_class/*` cases hold
+  both hosts to the codes #1061 and #2155 set.
 
 - **#1684, one `forecast_hours` contract.** The extension shows the
   `forecast` text, which does not change, and reads no `forecastHours`.

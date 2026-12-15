@@ -738,6 +738,43 @@ conformance suite's `attach_grid/*` cases attach them to
 The headers are DWD's data: CC BY 4.0, "Source: Deutscher Wetterdienst".
 Modified as described.
 
+## Built error-class fixtures (#2155)
+
+Two files whose messages each fail to decode with one error class, built by
+`tools/build_conformance_error_class_fixtures.py`, so the conformance suite's
+`error_class/*` cases hold every host to the classes #1061 and #2155 set: a
+section the format does not allow is `decode`, and a valid one Fieldglass
+does not read is `unsupported`. Each GRIB2 message is a committed fixture of
+`crates/fieldglass-grib2/tests/fixtures/` with one or two octets changed, and
+the builder checks each source's SHA-256 and the old value of every octet it
+changes. No encoder writes any of these values, so they are hand-built, and
+`crates/fieldglass/tests/wide_packing_is_unsupported.rs` checks each message
+is refused for its change.
+
+`error_classes.grib2`, 7,771 bytes, SHA-256
+`99a020f85a4127c517459b0586e5b80e84f9a4863dd7a2456281e048f3121012`:
+
+| Message | Cut from | Change | Decode |
+|---|---|---|---|
+| 0 | `ieee32_regular_latlon.grib2` | §1 octet 10, master tables version, 35; §5 octet 12, IEEE precision, 0, which Code Table 5.7 reserves | `decode` |
+| 1 | `ieee32_regular_latlon.grib2` | the same, tables version 36, which may define it | `unsupported` |
+| 2 | `complex_regular_latlon.grib2` | §5 octet 23, missing-value management, 3, which Code Table 5.5 reserves | `decode` |
+| 3 | `complex_spd2_regular_latlon.grib2` | §5 octet 48, order of spatial differencing, 3, which Code Table 5.6 reserves | `decode` |
+| 4 | `regular_latlon_surface.grib2` | §5 octet 20, bits per value, 33 | `unsupported` |
+
+`error_classes.grib1`, 292 bytes, SHA-256
+`3c0a791942f0f547c1a971e89a4c63a0ed411a0d8da957fdc36a51e72b60dc73`:
+
+| Message | Built from | Decode |
+|---|---|---|
+| 0 | a 28-octet PDS of zeros but its length and grid number 255, no GDS or bitmap, and a 12-octet BDS at 0 bits a value | `decode`: 255 says the grid is in a GDS there is not |
+| 1 | the same with grid number 7, a predefined grid Fieldglass doesn't know | `unsupported` |
+| 2 | `crates/fieldglass-grib1/tests/fixtures/j_consecutive_latlon.grib1`, BDS octet 11, bits per value, 33 | `unsupported` |
+
+The sources are ECMWF eccodes test data and an eccodes sample (Apache 2.0);
+their provenance is in the `NOTICE.md` of their directories. Modified as
+described.
+
 ## Built default-palette fixtures (#1972)
 
 ### `palette_defaults.grib2`, `palette_wind_from_direction.nc`
