@@ -240,14 +240,14 @@ suite("Slice coordinates (#1041)", () => {
       assert.strictEqual(level.index, "5");
       assert.strictEqual(level.coordinate, "500 millibar");
       assert.strictEqual(level.text, "level 500 millibar (0–16)");
-      assert.strictEqual(state.subtitle, `${source} · time ${LTM_JANUARY} · level 500 millibar`);
+      assert.strictEqual(state.breadcrumb, `${source} › ${state.sliceVariable} › time ${LTM_JANUARY} › level 500 millibar`);
 
       state = await panel.drive([{ id: "animate-dim", value: 1 }]);
       assert.strictEqual(state.animateLabel, "500 millibar (step 5 of 0–16)");
       // The label follows the stepper, and so does the subtitle.
       state = await step(panel, 1, 6);
       assert.strictEqual(state.animateLabel, "400 millibar (step 6 of 0–16)");
-      assert.strictEqual(state.subtitle, `${source} · time ${LTM_JANUARY} · level 400 millibar`);
+      assert.strictEqual(state.breadcrumb, `${source} › ${state.sliceVariable} › time ${LTM_JANUARY} › level 400 millibar`);
     } finally {
       close();
     }
@@ -269,7 +269,7 @@ suite("Slice coordinates (#1041)", () => {
       assert.strictEqual(level.coordinate, "0.982");
       assert.strictEqual(level.text, "sigma 0.982 (0–2)");
       assert.strictEqual(state.animateLabel, "0.982 (step 1 of 0–2)");
-      assert.strictEqual(state.subtitle, `${source} · sigma 0.982`);
+      assert.strictEqual(state.breadcrumb, `${source} › ${state.sliceVariable} › sigma 0.982`);
     } finally {
       close();
     }
@@ -301,7 +301,7 @@ suite("Slice coordinates (#1041)", () => {
       if (Math.abs(first.box.top - second.box.top) < 1) {
         assert.ok(second.box.left - first.box.right >= 8, `room between the steppers: ${second.box.left - first.box.right} px`);
       }
-      assert.strictEqual(state.subtitle, `${source} · time ${LTM_JANUARY} · level 500 millibar · Field B at level 850 millibar`);
+      assert.strictEqual(state.breadcrumb, `${source} › ${state.sliceVariable} › time ${LTM_JANUARY} › level 500 millibar · Field B at level 850 millibar`);
 
       // A narrow panel breaks a stepper between its name and its controls,
       // never inside the name or the range (#1393).
@@ -327,7 +327,7 @@ suite("Slice coordinates (#1041)", () => {
       assert.strictEqual(time.coordinate, "2024-01-15");
       assert.strictEqual(time.text, "time 2024-01-15 (0–365)");
       assert.strictEqual(state.animateLabel, "2024-01-15 (step 14 of 0–365)", "the Animate row starts on time");
-      assert.strictEqual(state.subtitle, `${source} · time 2024-01-15`);
+      assert.strictEqual(state.breadcrumb, `${source} › ${state.sliceVariable} › time 2024-01-15`);
     } finally {
       close();
     }
@@ -346,7 +346,7 @@ suite("Slice coordinates (#1041)", () => {
       assert.strictEqual(s.coordinate, "");
       assert.strictEqual(s.index, "3");
       const name = s.text.split(" ")[0];
-      assert.strictEqual(state.subtitle, `${source} · ${name} index 3`);
+      assert.strictEqual(state.breadcrumb, `${source} › ${state.sliceVariable} › ${name} index 3`);
       assert.strictEqual(state.animateLabel, `step 3 of 0–${/\(0–(\d)\)/.exec(s.text)?.[1]}`);
     } finally {
       close();
@@ -369,7 +369,7 @@ suite("Slice coordinates (#1041)", () => {
       await withAxes(panel, [0]);
       const state = await step(panel, 0, 1);
       assert.strictEqual(stepper(steppers(state).main, 0).coordinate, "2020-01-01 06:00");
-      assert.strictEqual(state.subtitle, "netcdf4_dimscale.nc · time 2020-01-01 06:00");
+      assert.strictEqual(state.breadcrumb, `netcdf4_dimscale.nc › ${state.sliceVariable} › time 2020-01-01 06:00`);
     } finally {
       panel.dispose();
       editor.close();
@@ -442,7 +442,7 @@ suite("Slice coordinates (#1041)", () => {
       assert.strictEqual(stepper(s.main, 0).coordinate, "500 millibar");
       assert.strictEqual(stepper(s.fieldB, 0).coordinate, "1000 millibar", "Field B's stepper too");
       assert.strictEqual(state.animateLabel, "500 millibar (step 5 of 0–16)");
-      assert.strictEqual(state.subtitle, "levels.nc · level 500 millibar");
+      assert.strictEqual(state.breadcrumb, `levels.nc › ${state.sliceVariable} › level 500 millibar`);
     } finally {
       panel.dispose();
       editor.close();

@@ -160,8 +160,10 @@ export interface PageState {
   sliceVariablesDisabled: string[] | null;
   /** The panel heading. */
   title: string;
-  /** The line under the heading. */
-  subtitle: string;
+  /** The header's breadcrumb trail (#1057): `file › field › where`. */
+  breadcrumb: string;
+  /** The breadcrumb's format badge (#1057), `null` while it is hidden. */
+  badge: string | null;
   /** The note under it of a HEALPix grid drawn turned (#2103), `null` while
    *  it is hidden. */
   turnedNote: string | null;
@@ -293,7 +295,7 @@ export interface PageState {
   /** The toolbar's layout (#1429). */
   toolbar: ToolbarLayout;
   /** The ` · `-joined lines as drawn, one string per line (#1429). */
-  drawnLines: { status: string[]; probe: string[]; subtitle: string[]; lineCaption: string[] };
+  drawnLines: { status: string[]; probe: string[]; breadcrumb: string[]; lineCaption: string[] };
   /** The line plot (#172, #1037), `null` for a panel with none. A GRIB panel
    *  has one, for its zonal average, but no Line plot box (`boxShown` false). */
   linePlot: LinePlotState | null;
@@ -1235,7 +1237,8 @@ const DRIVER = `
           ? Array.from(variable.options).filter((o) => o.disabled).map((o) => o.textContent + ' | ' + o.title)
           : null,
         title: byId('title-line').textContent,
-        subtitle: plain(document.querySelector('.subtitle').textContent),
+        breadcrumb: byId('crumbs') ? plain(byId('crumbs').textContent) : '',
+        badge: byId('format-badge') && !byId('format-badge').hidden ? byId('format-badge').textContent : null,
         turnedNote: byId('grid-turned-note') && !byId('grid-turned-note').hidden
           ? byId('grid-turned-note').textContent
           : null,
@@ -1341,7 +1344,7 @@ const DRIVER = `
         drawnLines: {
           status: textLines(byId('status')).map(plain),
           probe: textLines(byId('probe')).map(plain),
-          subtitle: textLines(document.querySelector('.subtitle')).map(plain),
+          breadcrumb: byId('crumbs') ? textLines(byId('crumbs')).map(plain) : [],
           lineCaption: textLines(byId('line-caption')).map(plain),
         },
         steppers: steppers(),

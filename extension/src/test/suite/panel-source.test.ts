@@ -91,8 +91,8 @@ suite("A render panel names its file or store (#1038)", function () {
       assert.strictEqual(state.title, composeTitleLine(meta, "message"));
       assert.match(state.title, /^Message 0 — /);
       assert.ok(
-        state.subtitle.startsWith("regular_latlon_surface.grib2 · "),
-        `the line under the heading names the file, then the level: "${state.subtitle}"`,
+        state.breadcrumb.startsWith("regular_latlon_surface.grib2 › message 0 › "),
+        `the breadcrumb names the file, the message, then the level: "${state.breadcrumb}"`,
       );
       assert.ok(
         ready.defaultPngName.startsWith("regular_latlon_surface_") && ready.defaultPngName.endsWith("_message-0.png"),
@@ -150,7 +150,7 @@ suite("A render panel names its file or store (#1038)", function () {
         const state = await panel.drive([]);
         assert.strictEqual(state.title, ready.titleLine, "the page shows the heading the render sent");
         assert.ok(state.title === "a" || state.title.startsWith("a ("), `the heading names the variable alone: "${state.title}"`);
-        assert.strictEqual(state.subtitle, source, "the line under the heading names the source");
+        assert.strictEqual(state.breadcrumb, `${source} › a`, "the breadcrumb names the source, then the variable");
         assert.strictEqual(ready.defaultPngName, `${source.replace(/\.nc$/, "")}_a.png`);
         assertNoMessage(state, `the ${source} panel`);
       }
@@ -167,7 +167,7 @@ suite("A render panel names its file or store (#1038)", function () {
         assert.strictEqual(ready.defaultPngName, `${source.replace(/\.nc$/, "")}_t.png`);
         const state = await panel.drive([]);
         assert.match(state.title, /^t\b/, `the heading follows: "${state.title}"`);
-        assert.strictEqual(state.subtitle, source);
+        assert.strictEqual(state.breadcrumb, `${source} › t`);
         assertNoMessage(state, `the ${source} panel on t`);
       }
 
@@ -180,7 +180,7 @@ suite("A render panel names its file or store (#1038)", function () {
       assert.strictEqual(panel.title(), `t · ${source}`);
       const state = await panel.drive([]);
       assert.match(state.title, /^t\b/);
-      assert.strictEqual(state.subtitle, source);
+      assert.strictEqual(state.breadcrumb, `${source} › t`);
       assertNoMessage(state, `the rebuilt ${source} panel`);
     } finally {
       for (const { panel } of panels) panel.dispose();

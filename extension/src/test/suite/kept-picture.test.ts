@@ -317,7 +317,7 @@ suite("A picture kept under a refusal comes back with the page (#1427)", functio
       assert.deepStrictEqual(ready.slice, first.slice, "the ready asks for the slice drawn");
       const state = await panel.drive([]);
       assert.deepStrictEqual(picture(state), picture(before), "the picture, color bar and caption are back");
-      assert.strictEqual(state.subtitle, before.subtitle, "the line under the heading names the slice drawn");
+      assert.strictEqual(state.breadcrumb, before.breadcrumb, "the line under the heading names the slice drawn");
       assert.strictEqual(state.rangeNote, INVERTED);
     } finally {
       panel.dispose();

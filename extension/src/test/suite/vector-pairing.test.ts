@@ -145,7 +145,7 @@ suite("Vector pairing note (#1049)", () => {
       const wind = await arrows(pair, 0, 1);
       assert.strictEqual(wind.result.pairing, "not_a_pair");
       const note = composeVectorPairingNote("not_a_pair", "WIND", "WIND");
-      assert.strictEqual(note, "These messages aren't a u/v pair (WIND, WIND). The arrows treat them as the u and v components.");
+      assert.strictEqual(note, "These fields aren't a u/v pair (WIND, WIND). The arrows treat them as the u and v components.");
       assert.strictEqual(wind.state.vectorPairNote, note);
       assert.ok(wind.state.text.includes(note), "the note is shown");
       assert.ok(wind.result.segLengths.length > 0, "the arrows still draw");
@@ -273,7 +273,7 @@ suite("Vector pairing note (#1049)", () => {
       const wind = await arrows(named, 0, 1);
       assert.strictEqual(wind.result.pairing, "not_a_pair");
       const note = composeVectorPairingNote("not_a_pair", "WIND", "WDIR");
-      assert.strictEqual(note, "These messages aren't a u/v pair (WIND, WDIR). The arrows treat them as the u and v components.");
+      assert.strictEqual(note, "These fields aren't a u/v pair (WIND, WDIR). The arrows treat them as the u and v components.");
       assert.strictEqual(wind.state.vectorPairNote, note);
       assert.ok(wind.state.text.includes(note), "the note is shown");
     } finally {

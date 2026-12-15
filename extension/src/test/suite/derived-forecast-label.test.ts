@@ -92,7 +92,7 @@ suite("The pickers name a derived forecast (#1850)", function () {
       }
       // The panel's heading names it too, as it names a member.
       const state = await panel.drive([]);
-      assert.ok(state.subtitle.includes("Unweighted mean of all members"), `the heading: ${state.subtitle}`);
+      assert.ok(state.breadcrumb.includes("Unweighted mean of all members"), `the heading: ${state.breadcrumb}`);
       // And the list of messages beside the map names it, in the row and its
       // details (#1055).
       assert.ok(editorHtml.includes("<dt>Derived</dt>"), "a message's details have a Derived line");

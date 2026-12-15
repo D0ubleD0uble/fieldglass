@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import { notYetReason } from "./grid-names";
 import { INVENTORY_CSS } from "./inventory";
 import { steppedWidthCss } from "./stepped-width";
 import type { PickerColormap } from "./color-tables";
@@ -26,6 +27,7 @@ import type {
 } from "./native";
 import {
   axisDecimals,
+  composeBreadcrumb,
   composeSubtitle,
   displayUnits,
   DRAWER_HIDE_TITLE,
@@ -151,6 +153,9 @@ export interface PanelExtra {
   /** Set when the search for the pair the Vectors row starts on stopped
    *  before it had looked at every pair (#1048), which the row says. */
   vectorPairCapped?: boolean;
+  /** The file's format as the header's badge names it (#1057): `GRIB2`,
+   *  `NetCDF`, `Zarr`. No badge when absent. */
+  badge?: string;
 }
 
 /** This extension's version, as its manifest states it: the Fieldglass
@@ -481,11 +486,14 @@ export function offersOverlays(placement: Placement | null | undefined): boolean
 export const NO_SUPPORT: GridSupport = { contours: false, vectors: false, longCsv: false, zonalMean: false, bilinear: false };
 
 /** Said in the CSV layout prompt when a placed field's grid does not take the
- *  long layout (#945). Today that is every satellite view; see
- *  {@link SATELLITE_NOT_YET_REASON}. */
-export const NO_LONG_CSV_NOTE = "The long layout isn't available for satellite-view grids yet.";
+ *  long layout (#945), in the words the panel's "Not available" line uses for
+ *  the same control (#1057): `The long layout is not yet supported for
+ *  satellite view grids.` `label` is the grid's family token. */
+export function noLongCsvNote(label: string | null | undefined): string {
+  return `The long layout is ${notYetReason(label)}`;
+}
 
-/** {@link NO_LONG_CSV_NOTE} for a field nothing places on the Earth, where no
+/** {@link noLongCsvNote} for a field nothing places on the Earth, where no
  *  point has a position. */
 export const UNPLACED_LONG_CSV_NOTE = "The long layout needs a grid placed on the Earth, and this one isn't.";
 
@@ -515,11 +523,13 @@ export const NO_ZONAL_REASON = "this grid's rows aren't circles of latitude.";
  *  answer (`GridSupport.bilinear`), not a list kept here. */
 export const NO_BILINEAR_REASON = "this grid places each cell by its own coordinates, so the map always shows the nearest cell.";
 
-/** Why a placed grid takes no contours, arrows or long CSV (#945). Which grids
- *  those are is Rust's answer (`GridSupport`), not a list kept here. Today it
- *  is every satellite view (a geostationary grid), whatever its extent: the
- *  library has no map from such a grid to the Earth yet (#979). */
-export const SATELLITE_NOT_YET_REASON = "not yet supported for satellite-view grids.";
+/** Why a placed grid takes no contours, arrows or long CSV (#945), for a
+ *  satellite view: {@link notYetReason} of its family. Which grids those are
+ *  is Rust's answer (`GridSupport`), not a list kept here, and the line names
+ *  the grid's own family. Today the only such family is the satellite view (a
+ *  geostationary grid), whatever its extent: the library has no map from such
+ *  a grid to the Earth yet (#979). */
+export const SATELLITE_NOT_YET_REASON = notYetReason("space_view");
 
 /** Why a placed grid takes no contours or arrows although it takes the long CSV
  *  (#1986): it has a single row or column, so each cell has a position and
@@ -542,8 +552,10 @@ export const NO_NEIGHBORS_REASON = "this grid has a single row or column, so the
  *  gives no reason beyond `reprojectable`, so the line says only that.
  *  Everything else is not placed on the Earth.
  *
- *  `label` is the grid's family, `null` when there is no grid. It is the
- *  file's text, which {@link unavailableHtml} escapes. */
+ *  `label` is the grid's family token, `null` when there is no grid. The
+ *  reason names it by its display name ({@link notYetReason}, #1057); a
+ *  token the table does not know is the file's text, which
+ *  {@link unavailableHtml} escapes. */
 export function projectionReason(
   reprojectable: boolean,
   placement: Placement | null | undefined,
@@ -551,7 +563,7 @@ export function projectionReason(
 ): { kind: UnavailableGroup["kind"]; reason: string } | null {
   if (reprojectable) return null;
   if (placement === "unsupported") {
-    return { kind: "notYet", reason: "not yet supported for " + (label === null ? "this grid" : label + " grids") + "." };
+    return { kind: "notYet", reason: notYetReason(label) };
   }
   if (placement === "placed") {
     return { kind: "notYet", reason: "not yet supported for this grid's layout." };
@@ -580,7 +592,8 @@ export function unavailableControls(
 ): UnavailableGroup[] {
   const placed = offersOverlays(field.placement);
   const notPlaced = { kind: "structural", reason: UNPLACED_REASON } as const;
-  const notYet = { kind: "notYet", reason: SATELLITE_NOT_YET_REASON } as const;
+  // Named by the grid's own family (#1057), not assumed to be a satellite view.
+  const notYet = { kind: "notYet", reason: notYetReason(field.label) } as const;
   const found: Array<{ key: UnavailableKey; kind: UnavailableGroup["kind"]; reason: string }> = [];
   const projection = projectionReason(field.reprojectable, field.placement, field.label);
   if (projection) {
@@ -912,6 +925,13 @@ export function composeTruncationNote(meta: Pick<PanelField, "truncation">): str
   return t != null ? `shown at T${t.truncatedTo} of T${t.declared}` : null;
 }
 
+/** A line of the header escaped for HTML, each separator kept with the text
+ *  before it by a no-break space ahead of it, as the page's script writes the
+ *  line again (#1429). */
+function keepSeparatorsHtml(line: string): string {
+  return escapeHtml(line).replace(/ (·|›) /g, "&nbsp;$1 ");
+}
+
 /** Returns the full HTML for the render-panel webview. The DOM mounts,
  *  the script posts `ready`, the provider responds with `gridReady`
  *  carrying paint-ready RGBA, and the canvas blits it. Picker changes
@@ -936,11 +956,25 @@ export function composeTruncationNote(meta: Pick<PanelField, "truncation">): str
  *  being picked: with several panels open on twins of the same data, it is
  *  what tells them apart (#1038). */
 export function composeSubBase(meta: PanelField, sourceName: string): string {
+  return [sourceName, ...fieldPlaceParts(meta)].filter((s) => !!s).join(" · ");
+}
+
+/** {@link composeSubBase}'s parts after the source, the ones it has: the
+ *  level, the reference time, the forecast, and the ensemble member or
+ *  derived forecast. */
+function fieldPlaceParts(meta: PanelField): string[] {
   const levelDescription = meta.level && meta.level !== meta.levelType
     ? [meta.level, meta.levelType].filter((s) => !!s).join(" ")
     : meta.levelType;
-  return [sourceName, levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta)]
-    .filter((s) => !!s).join(" · ");
+  return [levelDescription, meta.referenceTime, meta.forecast, memberLabel(meta), derivedLabel(meta)]
+    .filter((s): s is string => !!s);
+}
+
+/** A GRIB message's crumbs in the header's breadcrumb (#1057): the file, the
+ *  message, then where it sits, `gfs.grib2 › message 0 › 500 (hPa) Isobaric
+ *  level › 2024-01-01 00:00`. The page joins them ({@link composeBreadcrumb}). */
+export function gribCrumbBase(meta: PanelField, sourceName: string): string[] {
+  return [sourceName, `message ${meta.index}`, ...fieldPlaceParts(meta)].filter((s) => !!s);
 }
 
 export function renderImagePanelHtml(
@@ -983,6 +1017,15 @@ export function renderImagePanelHtml(
       : composeTitleLine(meta, source.kind);
   const subBase = composeSubBase(meta, source.name);
   const subLine = picking ? source.name : composeSubtitle(subBase, composeTruncationNote(meta));
+  // The header's breadcrumb (#1057). A GRIB panel's trail is the file, the
+  // message and where it sits; a slice panel's starts at the file or store,
+  // and the page adds the variable and the slice each render draws. While a
+  // pick is awaited it names the source alone.
+  const crumbBase = slice ? [source.name] : gribCrumbBase(meta, source.name);
+  const crumbs = picking
+    ? composeBreadcrumb([source.name])
+    : composeBreadcrumb(slice ? [source.name, meta.parameter] : crumbBase, [composeTruncationNote(meta)]);
+  const badge = extra.badge ?? "";
   // A HEALPix grid drawn turned from the standard one says so under the
   // heading, beside the map (#2103), in Rust's words. The editor's page
   // follows each message it moves to (`PickedMessage.gridTurned`).
@@ -1030,6 +1073,8 @@ export function renderImagePanelHtml(
     wholeNumbers: meta.wholeNumbers === true,
     titleLine,
     subBase,
+    badge,
+    crumbBase,
     subLine,
     sourceName: source.name,
     fieldglassVersion: fieldglassVersion(),
@@ -1158,7 +1203,20 @@ ${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
     .panel-header { height: calc(1.35 * (1.1rem + 0.85rem + 0.8rem + 0.8rem) + 3 * 0.2rem); margin-bottom: 0.6rem; }
     .panel-header > * { line-height: 1.35; height: 1lh; margin: 0 0 0.2rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     h1 { font-size: 1.1rem; }
-    .subtitle { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
+    /* The breadcrumb (#1057) stands where the line under the heading stood,
+       one line high: the format badge, then the trail. */
+    .breadcrumb { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
+    .format-badge {
+      display: inline-block;
+      padding: 0 0.35em;
+      margin-right: 0.2em;
+      border-radius: 2px;
+      font-size: 0.75rem;
+      line-height: 1.3;
+      vertical-align: 0.05em;
+      color: var(--vscode-badge-foreground);
+      background: var(--vscode-badge-background);
+    }
     .grid-note { color: var(--vscode-descriptionForeground); font-size: 0.85rem; font-style: italic; }
     .projection { color: var(--vscode-descriptionForeground); font-size: 0.8rem; }
     /* The controls this grid can't use (#1036), right under the caption it
@@ -1707,8 +1765,8 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
 <div class="panel-grid">
 <main class="map-pane" id="map-pane">
   <header class="panel-header" id="panel-header">
+    <div class="breadcrumb" id="breadcrumb" role="group" aria-label="Where the field comes from"><span class="format-badge" id="format-badge"${badge ? "" : " hidden"}>${escapeHtml(badge)}</span> <span class="crumbs" id="crumbs">${keepSeparatorsHtml(crumbs)}</span></div>
     <h1 id="title-line">${escapeHtml(titleLine)}</h1>
-    <div class="subtitle">${escapeHtml(subLine).replace(/ · /g, "&nbsp;· ")}</div>
     <div class="grid-note" id="grid-turned-note" role="note"${turnedNote ? "" : " hidden"}>${escapeHtml(turnedNote)}</div>
     <div class="projection" id="projection-summary">${pickMessages ? "" : escapeHtml(projectionSummary)}</div>
     <details class="unavailable" id="unavailable"${unavailable.length === 0 ? " hidden" : ""}>${unavailableHtml(unavailable)}</details>

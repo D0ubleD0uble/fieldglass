@@ -332,6 +332,10 @@ release to confirming it went out.
 `crates/fieldglass-core` stays free of anything format-specific and of `napi`
 types. The format crates depend on it, and it depends on none of them.
 
+Text the extension shows a person follows the [copy standard](docs/copy-standard.md):
+"field" or "variable" in any format and "message" only for GRIB, and grid
+families by their display names, never by a reader's token such as `space_view`.
+
 The WMO lookup tables live in `crates/fieldglass-grib1/src/tables.rs` (GRIB1,
 WMO [ON388](https://www.nco.ncep.noaa.gov/pmb/docs/on388/)) and `crates/fieldglass-grib2/src/tables.rs` (GRIB2, [WMO FM 92 Code
 Tables 0.0, 1.x, 3.x and 4.x](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/)). They're the one place parameter, center, level

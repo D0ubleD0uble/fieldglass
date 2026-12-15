@@ -12,6 +12,7 @@ import {
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import { displayProjectionSummary, gridFamilyName, isUnmodeled } from "./grid-names";
 import {
   ATTR_FULL_LIMIT,
   cutAtCharacter,
@@ -94,7 +95,8 @@ import {
   derivedLabel,
   heldSliceParts,
   memberLabel,
-  NO_LONG_CSV_NOTE,
+  gribCrumbBase,
+  noLongCsvNote,
   NO_SUPPORT,
   PICK_FROM_LIST,
   UNPLACED_LONG_CSV_NOTE,
@@ -1075,6 +1077,7 @@ export class FieldglassEditorProvider
     // offered the matrix.
     let longCsv = false;
     let placed = false;
+    let label: string | null = null;
     // Named as its PNG is (#1039), from the file the message is in.
     const source: PanelSource = { kind: "message", name: sourceName(document.uri) };
     let name = composeExportName({ index: messageIndex, parameter: null }, source, "csv");
@@ -1082,11 +1085,12 @@ export class FieldglassEditorProvider
       const meta = handle.messageListing(messageIndex);
       longCsv = meta.supports.longCsv;
       placed = offersOverlays(meta.placement);
+      label = meta.grid ? meta.grid.label : null;
       name = composeExportName(meta, source, "csv");
     } catch {
       // The export below reports what is wrong with the message.
     }
-    const format = await this.pickCsvFormat(longCsv, placed, fieldA);
+    const format = await this.pickCsvFormat(longCsv, placed, label, fieldA);
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
@@ -1128,10 +1132,12 @@ export class FieldglassEditorProvider
    *  long layout is not offered, and the prompt says why, rather than being
    *  offered and then refused. `placed` picks the reason: a field nothing
    *  places has no position anywhere, where a placed one is only not yet
-   *  supported for its family. */
+   *  supported for its family, `label`, which it names as the panel's
+   *  "Not available" line does (#1057). */
   private async pickCsvFormat(
     longCsv: boolean,
     placed: boolean,
+    label: string | null,
     fieldA = false,
   ): Promise<"matrix" | "long" | undefined> {
     const matrix = { label: "Matrix — a 2-D grid of values", format: "matrix" as const };
@@ -1145,7 +1151,7 @@ export class FieldglassEditorProvider
         // written.
         placeHolder: [
           fieldA ? CSV_FIELD_A_NOTE : "",
-          longCsv ? "CSV layout" : `CSV layout. ${placed ? NO_LONG_CSV_NOTE : UNPLACED_LONG_CSV_NOTE}`,
+          longCsv ? "CSV layout" : `CSV layout. ${placed ? noLongCsvNote(label) : UNPLACED_LONG_CSV_NOTE}`,
         ].filter((s) => !!s).join(" "),
       }
     );
@@ -1233,14 +1239,16 @@ export class FieldglassEditorProvider
     // takes it (#945).
     let longCsv = false;
     let placed = false;
+    let label: string | null = null;
     try {
       const grid = handle.sliceGrid(axesOf(spec));
       longCsv = grid.supports.longCsv;
       placed = offersOverlays(grid.placement);
+      label = grid.label;
     } catch {
       // The export below reports what is wrong with the slice.
     }
-    const format = await this.pickCsvFormat(longCsv, placed, fieldA);
+    const format = await this.pickCsvFormat(longCsv, placed, label, fieldA);
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
@@ -1753,6 +1761,8 @@ export class FieldglassEditorProvider
     // The tab names the message and the file (#1038). The panel keeps the
     // name of the file it was opened on: it draws from that document.
     const source = sourceName(document.uri);
+    // The header's format badge (#1057): the file's GRIB edition.
+    const badge = handle.format() === "grib1" ? "GRIB1" : "GRIB2";
     const titleOf = (m: MessageListing): string => gribTabTitle(m, source);
     // The editor's tab is the file's, and names it whatever is drawn.
     const setTitle = (title: string): void => {
@@ -1833,6 +1843,7 @@ export class FieldglassEditorProvider
             : undefined,
           seed: opts.seed,
           source: { kind: "file", uri: document.uri.toString() },
+          badge,
           ...(search?.capped ? { vectorPairCapped: true } : {}),
         },
       );
@@ -2004,6 +2015,7 @@ export class FieldglassEditorProvider
         index: m.index,
         key: messageKey(m),
         subBase: composeSubBase(m, source),
+        crumbBase: gribCrumbBase(m, source),
         gridTurned: m.gridTurned ?? null,
         uvRelativeToGrid: startU.uvRelativeToGrid === true,
         pairSearchCapped: search.capped,
@@ -2793,6 +2805,7 @@ export class FieldglassEditorProvider
             : undefined,
           seed: opts.seed,
           source: subject.origin,
+          badge: subject.container,
         },
       );
     };
@@ -4786,7 +4799,7 @@ export function buildGridReadyMessage(
     usedLatMax: rendered.usedLatMax,
     usedLonMin: rendered.usedLonMin,
     usedLonMax: rendered.usedLonMax,
-    projectionSummary: rendered.projectionSummary,
+    projectionSummary: displayProjectionSummary(rendered.projectionSummary),
     options,
     titleLine: composeTitleLine(meta, source.kind),
     parameterUnits: meta.units ?? "",
@@ -4993,9 +5006,11 @@ function sliceTitle(
   return { index, parameter: v.name, units: v.units, wholeNumbers: v.wholeNumbers && !compare };
 }
 
-/** The slice panel's projection caption: the container and the slice's family. */
+/** The slice panel's projection caption: the container and the slice's family
+ *  by its display name (#1057), `NetCDF slice — satellite view`. A slice the
+ *  handle could not place reads as one nothing places. */
 export function sliceCaption(container: string, grid: SliceGrid | null): string {
-  return `${container} slice — ${grid?.label ?? "not placed"}`;
+  return `${container} slice — ${grid ? gridFamilyName(grid.label) : gridFamilyName("source")}`;
 }
 
 /** How a message table or a panel caption states a message's size: the size
@@ -5033,7 +5048,7 @@ export function formatCorner(value: number): string {
  *  it to Rust's answer for a grid nothing places (#1011). */
 export function describeProjection(meta: Pick<MessageListing, "sizeLabel" | "grid">): string {
   const dims = messageSize(meta, "?");
-  const type = meta.grid?.label ?? "unknown grid";
+  const type = meta.grid ? gridFamilyName(meta.grid.label) : "unknown grid";
   const corners = meta.grid?.corners;
   if (corners != null) {
     const [latFirst, lonFirst, latLast, lonLast] = corners;
@@ -5348,7 +5363,7 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
       const grid = m.grid;
       if (grid == null) return "the message states no grid.";
       // A template this build does not model that states zero points.
-      if (grid.label.startsWith("unsupported(")) return unsupportedGridReason(grid.label);
+      if (isUnmodeled(grid.label)) return unsupportedGridReason(grid.label);
       if (grid.label === "bifourier") {
         return "Bi-Fourier synthesis isn't supported, so these coefficients can't be drawn.";
       }
@@ -5361,13 +5376,10 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
 }
 
 /** `unsupported(3.4)` is a GRIB2 template, `unsupported(90)` a GRIB1 data
- *  representation type. */
+ *  representation type, each named by `gridFamilyName`. */
 function unsupportedGridReason(label: string | undefined): string {
-  const named = /^unsupported\((.+)\)$/.exec(label ?? "")?.[1];
-  if (named == null) return "this grid type isn't supported yet.";
-  return named.includes(".")
-    ? `grid template ${named} isn't supported yet.`
-    : `grid type ${named} isn't supported yet.`;
+  if (!isUnmodeled(label)) return "this grid type isn't supported yet.";
+  return `${gridFamilyName(label)} isn't supported yet.`;
 }
 
 /** The line shown in place of a Render button. */
@@ -5430,7 +5442,7 @@ export function gribInventory(messages: MessageListing[]): Inventory {
     // so, and its Details say how, in Rust's words.
     if (m.gridTurned != null) details.push(["Turned", noteLine(m.gridTurned)]);
     details.push(
-      ["Grid", m.grid?.label ?? "—"],
+      ["Grid", m.grid ? gridFamilyName(m.grid.label) : "—"],
       ["Size", messageSize(m, "—")],
       ["Bounds (lat,lon)", corners != null
         ? `${corner(corners[0])},${corner(corners[1])} → ${corner(corners[2])},${corner(corners[3])}`
@@ -5694,7 +5706,7 @@ export function renderHtml(
         <td>${fcstCell}</td>${hasMember ? `
         <td>${escapeHtml(String(m.ensembleMember ?? "—"))}</td>` : ""}${hasDerived ? `
         <td>${escapeHtml(m.derivedForecast ?? "—")}</td>` : ""}
-        <td>${escapeHtml(m.grid?.label ?? "—")}</td>
+        <td>${escapeHtml(m.grid ? gridFamilyName(m.grid.label) : "—")}</td>
         <td>${escapeHtml(gridDims)}</td>
         <td>${gridBounds}</td>
         <td>${escapeHtml(packingCell(m.packing, native))}</td>

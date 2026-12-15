@@ -248,6 +248,8 @@ suite("Vector arrows", () => {
     const noArrows = html(
       {
         ...meta(true),
+        // The reason names the grid's own family (#1057).
+        grid: { label: "space_view" },
         supports: { contours: false, vectors: false, longCsv: false, zonalMean: false, bilinear: true },
       } as PanelField,
       fields,
