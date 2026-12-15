@@ -20,6 +20,7 @@ import * as vscode from "vscode";
 import { loadNative } from "../../native";
 import { afterDelayCancellable, type FieldglassEditorProvider, resolveRerenderOptions } from "../../provider";
 import { AsyncOffThread, CanceledError, isCanceled } from "../../off-thread";
+import { CANCELING_REASON } from "../../render-panel";
 import { extensionPath, type Msg, openEditor, openReal, pageNumberOf, provider, type RealPanel, waitUntil } from "./real-panel";
 
 const NBM = () => path.join(extensionPath(), "..", "crates", "fieldglass", "tests", "fixtures", "nbm_core_co_apcp.grib2");
@@ -151,7 +152,15 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       assert.strictEqual(up.visibility, "visible", "the busy line is visible once its delay has passed");
 
       const pressed = performance.now();
-      await panel.drive([{ id: "cancel-work", click: true }]);
+      const canceling = await panel.drive([{ id: "cancel-work", click: true }]);
+      // Pressed, Cancel is disabled and says why, and the line says it is
+      // canceling (#1058).
+      assert.strictEqual(canceling.busy?.text, "Canceling…", "the busy line says it is canceling");
+      assert.deepStrictEqual(
+        canceling.disabledControls.find((c) => c.id === "cancel-work"),
+        { id: "cancel-work", shown: true, title: CANCELING_REASON, labelTitle: null, description: CANCELING_REASON },
+        "Cancel, pressed, says why it is disabled",
+      );
       const answer = await panel.waitSent(
         (m: Msg) => m.type === "gridError" || m.type === "gridReady",
         from,
@@ -171,6 +180,13 @@ suite("A slow render holds up nothing, and Cancel stops it (#1060)", function ()
       assert.ok(stoppedInMs < 400, `the work stopped ${stoppedInMs.toFixed(0)} ms after Cancel`);
       const after = await panel.drive([]);
       assert.strictEqual(after.busy?.shown, false, "the busy line is gone");
+      assert.deepStrictEqual(
+        after.disabledControls.find((c) => c.id === "cancel-work"),
+        { id: "cancel-work", shown: false, title: "", labelTitle: null, description: null },
+        "with the line gone, Cancel's reason goes",
+      );
+      // And the cancel is over: the next line will not say Canceling.
+      assert.notStrictEqual(after.busy?.text, "Canceling…", "the canceling state ends with the line");
       assert.match(after.status, /^Canceled\./, "the status line says it was canceled");
 
       // The panel recovers: the next render is drawn.
