@@ -1804,8 +1804,8 @@ is how the header looks and reads in a theme, and when the panel is narrow.
 
 ## 33. A saved view names coastlines and arrows as the theme does (#2149)
 
-`view-reload.test.ts` hands the panel serializer the state a 0.6.2 page
-saved and holds the panel to its coastlines and arrows, and
+`view-file.test.ts` opens a panel on the state a 0.6.2 page saved and
+holds it to its coastlines and arrows, and
 `view-record.test.ts` maps the page's `coastline` and `vectors` to the
 view's `coastlines` and `arrows` and back. `tests/view_spec.rs` and the
 conformance suite hold each new refusal. 0.6.2 registered no serializer for

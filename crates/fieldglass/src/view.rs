@@ -17,7 +17,7 @@
 //! [`fieldglass`](ViewSpec::fieldglass) names a newer writer, the refusal
 //! says so, so a host can say to update. Removing a key,
 //! renaming one, or changing what one means takes a new version. A
-//! [`MessageFingerprint`](crate::MessageFingerprint) field is a key of the
+//! [`MessageFingerprint`] field is a key of the
 //! view too, because [`ViewSelection::Message`] carries one as its
 //! [`MessageIdentity`]: renaming one takes a new version.
 //!
@@ -69,7 +69,7 @@ pub const VIEW_PNG_KEYWORD: &str = "fieldglass:view";
 /// or states it as `null` is refused when it is read (#1528), but for the
 /// GRIB2 template the module docs describe.
 ///
-/// The names are [`MessageFingerprint`](crate::MessageFingerprint)'s wire
+/// The names are [`MessageFingerprint`]'s wire
 /// names, and the test `identity_keys_are_fingerprint_keys` holds them to it.
 pub const IDENTITY_KEYS: &[(&str, &[&str])] = &[
     (
