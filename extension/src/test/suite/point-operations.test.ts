@@ -20,7 +20,7 @@ import * as vscode from "vscode";
 
 import { loadNative, type GridSupport, type Handle } from "../../native";
 import {
-  NO_LONG_CSV_NOTE,
+  noLongCsvNote,
   NO_ZONAL_REASON,
   SATELLITE_NOT_YET_REASON,
   UNPLACED_LONG_CSV_NOTE,
@@ -100,7 +100,7 @@ suite("Point operations follow the grid (#945)", function () {
       assert.strictEqual(reasonFor(state, "Contours"), SATELLITE_NOT_YET_REASON, "with the reason");
       // The real reason (#979): this 6 x 6 sector is wholly on the Earth, so
       // no point of it lacks a position.
-      assert.match(String(reasonFor(state, "Contours")), /not yet supported for satellite-view grids/);
+      assert.match(String(reasonFor(state, "Contours")), /not yet supported for satellite view grids/);
       assert.doesNotMatch(String(reasonFor(state, "Contours")), /position|none/, "and no point is said to lack a position");
       assert.strictEqual(state.controlDisplay.zonal, "none", "Zonal average is hidden");
       assert.strictEqual(reasonFor(state, "Zonal average"), NO_ZONAL_REASON, "with the reason");
@@ -180,7 +180,7 @@ suite("Point operations follow the grid (#945)", function () {
       assert.strictEqual(reasonFor(state, "Vectors"), UNPLACED_REASON);
       assert.strictEqual(reasonFor(state, "Zonal average"), UNPLACED_REASON);
       for (const item of state.unavailable?.items ?? []) {
-        assert.doesNotMatch(item.text, /satellite-view/, "nothing blames a satellite view");
+        assert.doesNotMatch(item.text, /satellite[- ]view/, "nothing blames a satellite view");
       }
       assert.deepStrictEqual(
         panel.sent.filter((m: Msg) => m && /Error$|vectorResult|contourReady/.test(m.type)).map((m: Msg) => m.type),
@@ -375,9 +375,16 @@ suite("Point operations follow the grid (#945)", function () {
       vscode.window.showQuickPick = orig;
     }
     assert.deepStrictEqual(offered, [["matrix"], ["long", "matrix"], ["matrix"], ["long", "matrix"]]);
-    assert.strictEqual(placeholders[0], `CSV layout. ${NO_LONG_CSV_NOTE}`, "a placed space view: not supported yet");
-    assert.match(NO_LONG_CSV_NOTE, /satellite-view grids yet/);
-    assert.doesNotMatch(NO_LONG_CSV_NOTE, /position|none/);
+    // In the words the panel's "Not available" line uses for the same
+    // control, with the family by its display name (#1057).
+    assert.strictEqual(
+      placeholders[0],
+      "CSV layout. The long layout is not yet supported for satellite view grids.",
+      "a placed space view: not supported yet",
+    );
+    assert.strictEqual(placeholders[0], `CSV layout. ${noLongCsvNote("space_view")}`);
+    assert.ok(placeholders[0].endsWith(SATELLITE_NOT_YET_REASON), "the panel's reason, word for word");
+    assert.doesNotMatch(placeholders[0], /position|none|space_view/);
     assert.strictEqual(placeholders[1], "CSV layout");
     assert.strictEqual(placeholders[2], `CSV layout. ${UNPLACED_LONG_CSV_NOTE}`, "an unplaced slice: not placed");
     assert.strictEqual(placeholders[3], "CSV layout");

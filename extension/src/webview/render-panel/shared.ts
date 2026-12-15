@@ -26,10 +26,17 @@ export interface PanelPageData {
   units: string;
   /** Whether the drawn field's values are whole numbers (#1950). */
   wholeNumbers: boolean;
-  /** The heading, the line under it, and that line without its notes. */
+  /** The heading, the line the PNG export draws under it, and that line
+   *  without its notes. */
   titleLine: string;
   subLine: string;
   subBase: string;
+  /** The header's breadcrumb (#1057): the format badge, and the trail's
+   *  crumbs before the ones the page adds. A GRIB panel's are the file, the
+   *  message, its level and its times; a slice panel's the file or store
+   *  alone, as the page adds the variable and the slice it draws. */
+  badge: string;
+  crumbBase: string[];
   /** The file or store's name (#1038). */
   sourceName: string;
   /** The name Export PNG offers. */
@@ -87,6 +94,8 @@ export interface PickedMessage {
    *  (#1065). */
   key: string;
   subBase: string;
+  /** The breadcrumb's crumbs for it (#1057), as `PanelPageData.crumbBase`. */
+  crumbBase: string[];
   /** What the page says under its heading of a HEALPix grid drawn turned
    *  (`MessageInfo.gridTurned`, #2103), `null` for any other message. */
   gridTurned: string | null;
@@ -1196,16 +1205,45 @@ export function composeSliceNote(
   parts: ReadonlyArray<SliceNotePart>,
   partsB: ReadonlyArray<SliceNotePart> | null,
 ): string {
+  const { held, fieldB } = sliceNoteParts(parts, partsB);
+  return [...held, fieldB].filter((s) => !!s).join(" · ");
+}
+
+/** {@link composeSliceNote}'s pieces apart: each held dimension's phrase,
+ *  which the breadcrumb (#1057) makes a crumb each, and the Field B note,
+ *  `null` when there is none, which is no place in the file and so follows
+ *  the trail. */
+export function sliceNoteParts(
+  parts: ReadonlyArray<SliceNotePart>,
+  partsB: ReadonlyArray<SliceNotePart> | null,
+): { held: string[]; fieldB: string | null } {
   const one = (p: SliceNotePart) => p.name + " " + (p.coordinate !== null ? p.coordinate : "index " + p.index);
-  const note = parts.map(one);
+  let fieldB: string | null = null;
   if (partsB) {
     const differ = partsB.filter((b, i) => {
       const [a] = parts.slice(i, i + 1);
       return !a || a.index !== b.index;
     });
-    if (differ.length > 0) note.push("Field B at " + differ.map(one).join(", "));
+    if (differ.length > 0) fieldB = "Field B at " + differ.map(one).join(", ");
   }
-  return note.join(" · ");
+  return { held: parts.map(one), fieldB };
+}
+
+/** The separator between two crumbs of the header's breadcrumb (#1057), a
+ *  single right-pointing angle quotation mark between spaces. */
+export const CRUMB_SEPARATOR = " › ";
+
+/** The header's breadcrumb (#1057): where the field on screen is, from the
+ *  file or store down, `ERA5.nc › air › level 850 millibar › time
+ *  2024-01-01`, then the notes about the picture that are no place in the
+ *  file (a Compare map's Field B, a band limit) after a dot. Empty crumbs and
+ *  notes are left out. */
+export function composeBreadcrumb(
+  crumbs: ReadonlyArray<string | null | undefined>,
+  notes: ReadonlyArray<string | null | undefined> = [],
+): string {
+  const trail = crumbs.filter((s) => !!s).join(CRUMB_SEPARATOR);
+  return [trail, ...notes].filter((s) => !!s).join(" · ");
 }
 
 /** The dimensions a slice holds still, as {@link composeSliceNote} and the
@@ -2066,19 +2104,19 @@ export const VECTOR_KEY_LEFT_OFF = "No arrow key: the map is too small to fit on
  *  arrow not pointing east or west. */
 export const VECTOR_KEY_STRETCHED = "No arrow key: the map is stretched, so an arrow's length does not stand for one speed.";
 
-/** The Vectors row's note when the arrows' two messages are not a u/v pair,
+/** The Vectors row's note when the arrows' two fields are not a u/v pair,
  *  or are one in the wrong order (#1049). `pairing` is the addon's
  *  `ProjectedVectors.pairing`, which Rust reads from the parameter tables;
- *  `u` is this panel's message and `v` the V component pick. The arrows are
+ *  `u` is this panel's field and `v` the V component pick. The arrows are
  *  drawn either way. `"unknown"`, a pair whose parameters no table names, gets
  *  no note: there is nothing to say either way (#1142). */
 export function composeVectorPairingNote(pairing: string | null | undefined, u: string, v: string): string {
   if (pairing === "not_a_pair") {
-    return "These messages aren't a u/v pair (" + u + ", " + v + "). The arrows treat them as the u and v components.";
+    return "These fields aren't a u/v pair (" + u + ", " + v + "). The arrows treat them as the u and v components.";
   }
   if (pairing === "swapped") {
     return (
-      "These messages are a u/v pair the wrong way round: " + u + " is the v component and " + v +
+      "These fields are a u/v pair the wrong way round: " + u + " is the v component and " + v +
       " the u. For arrows that point the right way, open " + v + " and pick " + u + " as V."
     );
   }

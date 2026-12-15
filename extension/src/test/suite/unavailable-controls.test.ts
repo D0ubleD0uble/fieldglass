@@ -228,7 +228,7 @@ suite("Controls a grid can't use are hidden, and the panel says why (#1036)", fu
           },
         ],
       );
-      assert.doesNotMatch(panel.html(), /satellite-view/, "nothing blames a satellite view");
+      assert.doesNotMatch(panel.html(), /satellite[- ]view/, "nothing blames a satellite view");
 
       const checked = await checkEveryBox(panel);
       assert.strictEqual(checked.canvasVisibility, "visible", "'only' hides no raster when there are no contours");
@@ -455,7 +455,7 @@ suite("Which controls a grid can't use, and why (#1036)", () => {
       groups.map((g) => [g.kind, g.controls.map((c) => c.label).join(", "), g.reason]),
       [
         ["structural", "Overlay, Vectors, Zonal average, Export CSV (long layout)", UNPLACED_REASON],
-        ["notYet", "Projection, Resampling", "not yet supported for unsupported(3.4) grids."],
+        ["notYet", "Projection, Resampling", "not yet supported for grid template 3.4."],
       ],
     );
     assert.deepStrictEqual(projectionReason(false, "unsupported", null), {

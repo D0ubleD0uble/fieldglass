@@ -508,7 +508,7 @@ suite("The render panel's own script", function () {
       // message drawn`, it says nothing is drawn, and so do the line under it
       // and the tab (#1230). The page was written so, not only relabeled.
       assert.strictEqual(state.title, NO_VARIABLE_HEADING);
-      assert.strictEqual(state.subtitle, "changing.nc", "the line under it names only the file");
+      assert.strictEqual(state.breadcrumb, "changing.nc", "the line under it names only the file");
       assert.strictEqual(panel.title(), "pick a variable · changing.nc");
       assert.ok(
         panel.html().includes(`<h1 id="title-line">${NO_VARIABLE_HEADING}</h1>`),
@@ -547,7 +547,7 @@ suite("The render panel's own script", function () {
       assert.strictEqual(state.sliceVariable, "CMI");
       assert.strictEqual(state.playDisabled, false, "and Play is back");
       assert.match(state.title, /^CMI\b/, "under its own heading");
-      assert.ok(state.subtitle.startsWith("changing.nc"), state.subtitle);
+      assert.ok(state.breadcrumb.startsWith("changing.nc"), state.breadcrumb);
       assert.strictEqual(panel.title(), "CMI · changing.nc");
     } finally {
       done();
@@ -643,7 +643,7 @@ suite("The render panel's own script", function () {
         assert.match(answer.error, /temp is no longer in the file/, what);
         state = await panel.drive([]);
         assert.strictEqual(state.title, NO_VARIABLE_HEADING, what);
-        assert.strictEqual(state.subtitle, "changing.nc", what);
+        assert.strictEqual(state.breadcrumb, "changing.nc", what);
         assert.strictEqual(state.sliceVariable, "", `after ${what}, the picker has nothing chosen`);
         assert.deepStrictEqual(state.sliceVariables, ["CMI", "DQF"], what);
         assert.strictEqual(state.playDisabled, true, what);
@@ -794,7 +794,7 @@ suite("The render panel's own script", function () {
       state = await panel.drive([]);
       assert.match(state.status, /no longer has a variable to draw/);
       assert.strictEqual(state.title, NO_VARIABLE_HEADING, `not "${opened.titleLine}"`);
-      assert.strictEqual(state.subtitle, "changing.nc");
+      assert.strictEqual(state.breadcrumb, "changing.nc");
       assert.strictEqual(state.canvasPainted, false, "the old picture is gone");
       assert.strictEqual(state.colorbarShown, false, "and its color bar");
       assert.strictEqual(state.probe, "");
@@ -940,7 +940,7 @@ suite("The render panel's own script", function () {
         const step = `${before} → ${after}`;
         assert.strictEqual(state.title, heading, `${step}: the heading`);
         assert.strictEqual(panel.title(), `${after} · changing.nc`, `${step}: the tab`);
-        assert.strictEqual(state.subtitle, "changing.nc", `${step}: the line under the heading`);
+        assert.strictEqual(state.breadcrumb, "changing.nc", `${step}: the line under the heading`);
         assert.strictEqual(state.caption, "", `${step}: no caption of another grid`);
         assert.strictEqual(state.canvasPainted, false, `${step}: no picture of placed`);
         assert.strictEqual(state.colorbarShown, false);
@@ -1012,7 +1012,7 @@ suite("The render panel's own script", function () {
       assert.strictEqual(state.compareShown, false, "the pick does not bring Compare back");
       assert.strictEqual(state.canvasPainted, false);
       assert.strictEqual(state.caption, "");
-      assert.strictEqual(state.subtitle, "closing.nc");
+      assert.strictEqual(state.breadcrumb, "closing.nc");
       assert.strictEqual(panel.title(), "nothing drawn · closing.nc");
 
       // The file is written back: what is drawn is named, and Compare is back.
@@ -1043,7 +1043,7 @@ suite("The render panel's own script", function () {
       let state = await panel.drive([]);
       assert.deepStrictEqual(state.sliceAxesShown, { y: true, x: true, steppers: true });
       assert.notStrictEqual(state.animateRowDisplay, "none", "temperature steps through time");
-      assert.notStrictEqual(state.subtitle, "changing.nc", "the line names the slice drawn");
+      assert.notStrictEqual(state.breadcrumb, "changing.nc", "the line names the slice drawn");
 
       await change(fs.readFileSync(netcdfFixture("netcdf4_hdf5_dummy.nc")));
       let from = panel.sent.length;
@@ -1076,7 +1076,7 @@ suite("The render panel's own script", function () {
       });
       state = await panel.drive([]);
       assert.strictEqual(state.title, NO_FIELD_HEADING);
-      assert.strictEqual(state.subtitle, "changing.nc", "no slice of the old picture under Nothing drawn");
+      assert.strictEqual(state.breadcrumb, "changing.nc", "no slice of the old picture under Nothing drawn");
       assert.strictEqual(state.compareShown, false);
 
       // temperature is back and picked: its axes and Animate row come back.
@@ -1180,7 +1180,7 @@ suite("The render panel's own script", function () {
       assert.ok(rails.shown);
       assert.strictEqual(rails.caption, "x: time · y: lat (degrees_north)");
       let state = await panel.drive([]);
-      assert.notStrictEqual(state.subtitle, "changing.nc", "the line names the held longitude");
+      assert.notStrictEqual(state.breadcrumb, "changing.nc", "the line names the held longitude");
 
       from = panel.sent.length;
       await panel.drive([{ id: "slice-variable", value: indexOf(first, "broken") }]);
@@ -1190,7 +1190,7 @@ suite("The render panel's own script", function () {
       state = await panel.drive([]);
       assert.match(state.title, /^broken\b/);
       assert.strictEqual(state.canvasPainted, false);
-      assert.strictEqual(state.subtitle, "changing.nc", "no held slice of temperature");
+      assert.strictEqual(state.breadcrumb, "changing.nc", "no held slice of temperature");
       rails = state.rails!;
       assert.strictEqual(rails.shown, false, "no rails beside nothing drawn");
       assert.deepStrictEqual([rails.y, rails.x], [[], []], "no ticks of temperature's axes");

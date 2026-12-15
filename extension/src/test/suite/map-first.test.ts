@@ -111,7 +111,7 @@ const sectionIds = (state: PageState, which: (s: { open: boolean; shown: boolean
   (state.layout.drawer?.sections ?? []).filter(which).map((s) => s.id);
 
 /** The header's pieces, the only things on screen above the map. */
-const HEADER_IDS = ["panel-header", "title-line", "projection-summary", "unavailable"];
+const HEADER_IDS = ["panel-header", "breadcrumb", "format-badge", "crumbs", "title-line", "projection-summary", "unavailable"];
 
 suite("Map-first render panel (#1054)", () => {
   test("the map comes first: only the header is above it, and it is on screen without scrolling", async function () {

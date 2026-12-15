@@ -295,6 +295,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2` | 28 |
 | `B: samples/0.6.0/gfs_t_wind.grib2`, `mixed_1048.grib2`, `wind_1048.nc`, `wind_1048.zarr` | 29 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`; `B: samples/0.6.0/ncep_air_daily_2024.nc` | 30 |
+| `B: samples/0.6.0/ncep_air_daily_2024.nc`; `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-netcdf/tests/fixtures/goes_geostationary.nc`, `crates/fieldglass-zarr/tests/fixtures/v3_crc32c_zstd`; `S: samples/gfs.grib2` | 32 |
 
 ---
 
@@ -1747,6 +1748,57 @@ is below 0 °C, and `time` and `lev` hold one slice each.
 - [ ] **Cancel.** Pick Mollweide and press Cancel while the busy line is up:
       the line reads `Canceling…` and the grayed-out Cancel's tooltip reads
       `Canceling: waiting for the drawing to stop` until the line goes.
+
+## 32. The header says where the field comes from, in plain words (#1057)
+
+`extension/src/test/suite/panel-breadcrumb.test.ts` holds the badge, the
+breadcrumb, the tab, the caption and the "Not available" reasons on a NetCDF
+file, a satellite-view NetCDF file, a Zarr store, a store whose root is an
+array, and a GRIB1 and a GRIB2 file. `extension/src/test/unit/grid-names.test.ts`
+holds every grid type the readers report to a display name. What no test sees
+is how the header looks and reads in a theme, and when the panel is narrow.
+
+**`B: samples/0.6.0/ncep_air_daily_2024.nc`, `air`.**
+
+- [ ] **Breadcrumb.** Above the heading: a small `NetCDF` badge in the
+      theme's badge colors, then `ncep_air_daily_2024.nc › air › time
+      2024-01-01`. Step time: the time crumb follows. Failure looks like a
+      `·` line under the heading starting with the file name, the word
+      `message` anywhere on the page, or a badge that is hard to read in
+      Light, Dark or High Contrast.
+- [ ] **Narrow.** Make the panel narrow: the breadcrumb is cut short with
+      `…` on one line, never wrapped, and hovering it shows the whole trail.
+- [ ] **Caption.** The caption under the heading reads `lat/lon 144×73 → …`,
+      with no `latlon` or `source:`.
+- [ ] **PNG.** Export PNG…: the picture's line under the title still reads
+      `ncep_air_daily_2024.nc · time 2024-01-01`, as before.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `sst`.**
+
+- [ ] **A level crumb.** The breadcrumb names the held time and then the
+      held `lev`, each as its own crumb after `sst`.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/goes_geostationary.nc`, `Rad`.**
+
+- [ ] **Satellite view.** The caption reads `satellite view 6×6 → satellite
+      view (no reprojection)`, and the "Not available for this grid" line,
+      opened, ends `not yet supported for satellite view grids.` Export
+      CSV…: the prompt reads `CSV layout. The long layout is not yet
+      supported for satellite view grids.` Failure looks like `space_view`
+      or `satellite-view` anywhere, or two different sentences.
+
+**`F: crates/fieldglass-zarr/tests/fixtures/v3_crc32c_zstd`** (Open Zarr Store… on the folder).
+
+- [ ] **Root array.** The badge reads `Zarr`, the breadcrumb
+      `v3_crc32c_zstd › v3_crc32c_zstd`, the heading and the Variable picker
+      name `v3_crc32c_zstd`, and nothing reads `Variable 0`.
+
+**`S: samples/gfs.grib2`.**
+
+- [ ] **GRIB.** The badge reads `GRIB2`, the breadcrumb `gfs.grib2 ›
+      message N › <level> › <reference time> › <forecast>`, and the heading
+      still `Message N — …`. The message list's Grid column and a message's
+      Details read `lat/lon`.
 
 ---
 

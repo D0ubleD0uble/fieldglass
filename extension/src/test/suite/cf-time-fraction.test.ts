@@ -148,12 +148,12 @@ suite("A CF time under a second apart reads with its fraction (#1481)", function
       assert.strictEqual((await panel.drive([])).steppers?.main[0].coordinate, "1970-01-01 00:00:00.0");
       const one = await step(1);
       assert.strictEqual(one.steppers?.main.find((s) => s.dim === 0)?.coordinate, "1970-01-01 00:00:00.5");
-      assert.ok(one.subtitle.endsWith(" · time 1970-01-01 00:00:00.5"), one.subtitle);
+      assert.ok(one.breadcrumb.endsWith(" › time 1970-01-01 00:00:00.5"), one.breadcrumb);
       const two = await step(2);
       assert.strictEqual(two.steppers?.main.find((s) => s.dim === 0)?.coordinate, "1970-01-01 00:00:01.0");
-      assert.notStrictEqual(two.subtitle, one.subtitle, "stepping from 1 to 2 changes the label");
+      assert.notStrictEqual(two.breadcrumb, one.breadcrumb, "stepping from 1 to 2 changes the label");
       const three = await step(3);
-      assert.ok(three.subtitle.endsWith(" · time 1970-01-01 00:00:01.5"), three.subtitle);
+      assert.ok(three.breadcrumb.endsWith(" › time 1970-01-01 00:00:01.5"), three.breadcrumb);
       const animate = await panel.drive([{ id: "animate-dim", value: 0 }]);
       assert.strictEqual(animate.animateLabel, "1970-01-01 00:00:01.5 (step 3 of 0–3)");
     } finally {
