@@ -695,16 +695,38 @@ jobs:
       - name: Fetch ovsx
         run: npx --yes ovsx@1.5.0 --version
 
+      # A version on Open VSX can never be published again, even after it is
+      # removed, so a package whose version is not the tag's must not go up.
+      # Reads the version each `.vsix` was packaged with.
+      - name: Check the tag matches the packaged version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          for vsix in dist/*.vsix; do
+            packed="$(unzip -p "$vsix" extension/package.json | jq -r .version)"
+            if [ "$tag_version" != "$packed" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} does not match ${vsix}'s version ${packed}" >&2
+              exit 1
+            fi
+          done
+          echo "Publishing version ${tag_version}"
+
       # Only on a tag, so a dry run publishes nothing. Each `.vsix` carries its
       # own target platform, so no `--target` is passed. `--trusted-publishing`
       # fails rather than prompting when no ID token can be had. ovsx asks the
       # registry which audience to request the token for.
       #
-      # `--skip-duplicate` makes a re-run safe: ovsx skips a file when the
-      # registry answers that this version and platform "is already
-      # published.", so a re-run publishes only what is missing. A version
-      # that was published and then removed or deactivated is not skipped; it
-      # fails. Every file is tried, and the step fails afterwards if any did.
+      # `--skip-duplicate` lets a re-run skip a file when the registry answers
+      # that this version and platform "is already published.", so a re-run
+      # publishes only what is missing. Two cases are not skipped, and fail:
+      # - a version Open VSX has received but not yet activated. It stays
+      #   inactive until storage and its scans finish, and the registry says
+      #   it "currently isn't active". Wait for the listing to show it, then
+      #   re-run.
+      # - a version that was removed. Its number stays reserved, and only an
+      #   Open VSX administrator can purge it.
+      # Every file is tried, and the step fails afterwards if any did.
       - name: Publish to Open VSX
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
