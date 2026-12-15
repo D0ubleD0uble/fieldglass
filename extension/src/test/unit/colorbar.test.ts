@@ -43,6 +43,14 @@ suite("The color bar is an axis (#1064)", () => {
     assert.deepStrictEqual(texts({ min: 0, max: 5, log10: false, center: null }), ["5.000", "4.000", "3.000", "2.000", "1.000", "0.000"]);
     // A field of whole numbers drops the padding zeros (#1950).
     assert.deepStrictEqual(texts({ min: 0, max: 5, log10: false, center: null, whole: true }), ["5", "4", "3", "2", "1", "0"]);
+    // And is ticked at whole numbers only: no 0.2 steps on a 0/1 mask, no
+    // halves on 0 to 2, no 2.5 steps on 0 to 12.
+    const whole = (min: number, max: number, log10 = false) => texts({ min, max, log10, center: null, whole: true });
+    assert.deepStrictEqual(whole(0, 1), ["1", "0"]);
+    assert.deepStrictEqual(whole(0, 2), ["2", "1", "0"]);
+    assert.deepStrictEqual(whole(0, 3), ["3", "2", "1", "0"]);
+    assert.ok(whole(0, 12).every((t) => /^\d+$/.test(t)), JSON.stringify(whole(0, 12)));
+    assert.ok(whole(1, 20, true).every((t) => /^\d+$/.test(t)), JSON.stringify(whole(1, 20, true)));
     // Ends four figures read alike take decimals, and the values between
     // with them (#1474).
     assert.deepStrictEqual(texts({ min: 101325.12, max: 101325.18, log10: false, center: null }), [
@@ -138,6 +146,23 @@ suite("The color bar is an axis (#1064)", () => {
     // An exported column is laid out tall enough for it.
     assert.strictEqual(colorbarLeastHeight(11, false), 39);
     assert.ok(colorbarLeastHeight(11, true) >= 39 + 13);
+  });
+
+  test("on a short bar the swatch never overlaps the ramp or a label, and goes when there is no room", () => {
+    const flagged = spec({ noData: true, above: true, below: true });
+    const wide = layoutColorbar(flagged, 200, 11, measure).width;
+    for (let h = 1; h <= 80; h++) {
+      const layout = layoutColorbar(flagged, h, 11, measure);
+      assert.strictEqual(layout.width, wide, `${h} px: the width holds`);
+      const s = layout.swatch;
+      if (!s) continue;
+      assert.ok(layout.bar.y + layout.bar.h <= s.y, `${h} px: the bar ends above the swatch`);
+      for (const t of layout.ticks) assert.ok(t.top + layout.lineH <= s.top, `${h} px: ${t.text} clear of the swatch`);
+      assert.ok(s.y >= 0 && s.y + s.h <= h, `${h} px: the swatch is inside the column`);
+    }
+    // Below a line of ramp and the swatch's row, no swatch.
+    assert.strictEqual(layoutColorbar(flagged, 28, 11, measure).swatch, null);
+    assert.ok(layoutColorbar(flagged, 40, 11, measure).swatch);
   });
 
   test("the caption is the field's units and the colormap with why", () => {

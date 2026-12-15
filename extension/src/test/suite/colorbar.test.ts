@@ -163,6 +163,16 @@ function dumpView(name: string, state: PageState, png?: Buffer): void {
   fs.writeFileSync(path.join(DUMP, `${name}-state.json`), JSON.stringify({ image: state.image, header: state.layout.header, colorbar: bar && { ...bar, pixels: undefined } }, null, 2));
 }
 
+/** With FIELDGLASS_1064_DUMP set, export a PNG of the view and write it
+ *  beside the bar on screen, with where the PNG's bar is, for a side-by-side
+ *  image the owner judges. Nothing without it. */
+async function dumpSideBySide(panel: RealPanel, name: string, state: PageState): Promise<void> {
+  if (!DUMP) return;
+  const exported = await exportPng(panel);
+  dumpView(name, state, exported.bytes);
+  fs.writeFileSync(path.join(DUMP, `${name}-export-bar.json`), JSON.stringify(exported.state.exportedColorbar));
+}
+
 /** One pixel of a decoded PNG, RGB. */
 const pixel = (png: { width: number; rgba: Uint8Array }, x: number, y: number) => {
   const i = (Math.round(y) * png.width + Math.round(x)) * 4;
@@ -175,12 +185,12 @@ suite("The color bar is an axis (#1064)", function () {
   test("at 420 and 1200 px the bar has round ticks that keep apart, the field's units, and words a screen reader reads", async () => {
     const { panel, first, close } = await panelOn(TEMPERATURE, { type: "decodeGrid", messageIndex: 0 });
     try {
-      assert.strictEqual(first.maskedCells, 0, "every cell has a value");
+      assert.strictEqual(first.maskedPixels, 0, "every cell has a value");
       for (const px of [420, 1200]) {
         await panel.drive([pageWidth(px)]);
         const state = await settled(panel);
         const bar = barOf(state, `${px} px`);
-        dumpView(`temperature-${px}`, state);
+        await dumpSideBySide(panel, `temperature-${px}`, state);
         // As tall as the map (#1054).
         assert.ok(Math.abs(bar.box.bottom - bar.box.top - (state.image.bottom - state.image.top)) <= 1, `${px} px: the bar is the map's height`);
         assert.ok(Math.abs(bar.box.top - state.image.top) <= 1, `${px} px: and level with it`);
@@ -276,7 +286,7 @@ suite("The color bar is an axis (#1064)", function () {
   test("the no-data swatch is drawn only for a field with cells that have no value", async () => {
     const sst = await panelOn(ERSST, { variable: "sst" });
     try {
-      assert.ok(sst.first.maskedCells > 0, "ERSST masks its land");
+      assert.ok(sst.first.maskedPixels > 0, "ERSST masks its land");
       await sst.panel.drive([pageWidth(1200)]);
       let state = await settled(sst.panel);
       let bar = barOf(state, "sst");
@@ -313,7 +323,7 @@ suite("The color bar is an axis (#1064)", function () {
       await panel.drive([pageWidth(1200)]);
       const { state, ready } = await rendered(panel, [{ id: "scale-log", checked: true }], (m) => m.options.scaleMode === "log10");
       const bar = barOf(state, "log10");
-      dumpView("wind-log10", state);
+      await dumpSideBySide(panel, "wind-log10", state);
       const [lo, hi] = [Math.log10(ready.usedMin), Math.log10(ready.usedMax)];
       for (const t of bar.record.ticks) {
         assert.ok(Math.abs(t.at - (Math.log10(t.value) - lo) / (hi - lo)) < 1e-9, `${t.text} at ${t.at}`);
@@ -340,7 +350,7 @@ suite("The color bar is an axis (#1064)", function () {
         { id: "compare-field-b", value: 2 },
       ], (m) => m.compare?.messageIndexB === 2);
       const bar = barOf(state, "the difference");
-      dumpView("difference", state);
+      await dumpSideBySide(panel, "difference", state);
       const zero = bar.record.ticks.find((t) => t.value === 0);
       assert.ok(zero && zero.at === 0.5 && zero.center, `0 in the middle, as the center: ${JSON.stringify(bar.record.ticks)}`);
       assert.strictEqual(bar.record.name, "Balance (diverging, centered on 0: difference)");
@@ -397,6 +407,7 @@ suite("The color bar is an axis (#1064)", function () {
         const out = exported.state.exportedColorbar;
         assert.ok(out, `${name}: the PNG has a bar`);
         dumpView(`${name}-same`, state, exported.bytes);
+        if (DUMP) fs.writeFileSync(path.join(DUMP, `${name}-same-export-bar.json`), JSON.stringify(out));
         // The same record: ticks, their texts and places, markers, swatch,
         // units and name.
         assert.deepStrictEqual(out.record, bar.record, `${name}: the PNG's bar says what the screen's says`);
@@ -478,6 +489,114 @@ suite("The color bar is an axis (#1064)", function () {
       assert.ok(Math.abs(bar.box.right - bar.box.left - width) < 0.5, "the same width");
       assert.ok(bar.record.ticks.length >= 3);
     } finally {
+      close();
+    }
+  });
+
+  test("a field of whole numbers is ticked at whole numbers only (#1950)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1064-whole-"));
+    try {
+      for (const [top, want] of [
+        [1, ["1", "0"]],
+        [2, ["2", "1", "0"]],
+        // A 2.5 step's halves go.
+        [12, ["12", "10", "5", "0"]],
+      ] as const) {
+        const file = path.join(dir, `mask${top}.nc`);
+        const values = Array.from({ length: 24 }, (_, i) => Math.min(top, i));
+        fs.writeFileSync(file, classicNetcdf([["y", 4], ["x", 6]], [{ name: "m", dims: ["y", "x"], attrs: { units: "1" }, values, int: true }]));
+        const { panel, close } = await panelOn(file, { variable: "m" });
+        try {
+          await panel.drive([pageWidth(1200)]);
+          const bar = barOf(await settled(panel), `0 to ${top}`);
+          assert.deepStrictEqual(bar.record.ticks.map((t) => t.text), want, `0 to ${top}`);
+          assert.deepStrictEqual(seenLabels(bar).map((w) => w.text), want);
+        } finally {
+          close();
+        }
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the swatch says what the map shows: a window with no masked cells has none, log10's missing cells count", async () => {
+    const sst = await panelOn(ERSST, { variable: "sst" });
+    try {
+      await sst.panel.drive([pageWidth(1200)]);
+      await rendered(sst.panel, [{ id: "picker-projection", value: "equirectangular" }], (m) => m.options.projection === "equirectangular");
+      await rendered(sst.panel, [{ selector: 'input[name="bounds-mode"][value="manual"]', checked: true }]);
+      const window = async (latMin: number, latMax: number, lonMin: number, lonMax: number, what: string) => {
+        const { state, ready } = await rendered(sst.panel, [
+          { id: "bounds-lat-max", value: latMax },
+          { id: "bounds-lat-min", value: latMin },
+          { id: "bounds-lon-min", value: lonMin },
+          { id: "bounds-lon-max", value: lonMax },
+        ]);
+        return { bar: barOf(state, what), ready };
+      };
+      const ocean = await window(-30, -10, -150, -120, "the open South Pacific");
+      assert.strictEqual(ocean.ready.maskedPixels, 0, "no land in the window");
+      assert.strictEqual(ocean.bar.record.noData, false, "no swatch over open ocean");
+      const land = await window(0, 20, 10, 30, "Africa");
+      assert.ok(land.ready.maskedPixels > 0);
+      assert.strictEqual(land.bar.record.noData, true, "a swatch over land");
+    } finally {
+      sst.close();
+    }
+    // Every cell present, some at or below zero: under log10 with a minimum
+    // of 1 those are painted as missing, and the swatch says so.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1064-log-"));
+    const file = path.join(dir, "cold.nc");
+    fs.writeFileSync(file, classicNetcdf([["y", 4], ["x", 6]], [{ name: "t", dims: ["y", "x"], attrs: { units: "K" }, values: Array.from({ length: 24 }, (_, i) => i - 4) }]));
+    const cold = await panelOn(file, { variable: "t" });
+    try {
+      await cold.panel.drive([pageWidth(1200)]);
+      assert.strictEqual(barOf(await settled(cold.panel), "linear").record.noData, false, "linear: every cell is painted");
+      await rendered(cold.panel, [MANUAL, { id: "range-min", value: "1" }, { id: "range-max", value: "19" }], (m) => m.range.rangeSource === "manual");
+      const { state, ready } = await rendered(cold.panel, [{ id: "scale-log", checked: true }], (m) => m.options.scaleMode === "log10");
+      assert.strictEqual(ready.maskedPixels, 5, "-4 to 0 have no logarithm");
+      assert.strictEqual(barOf(state, "log10").record.noData, true, "and the swatch explains them");
+    } finally {
+      cold.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the bar is painted again only when its size, what it shows or the theme changes", async () => {
+    const { panel, close } = await panelOn(TEMPERATURE, { type: "decodeGrid", messageIndex: 0 });
+    const config = vscode.workspace.getConfiguration("workbench");
+    const original = config.inspect<string>("colorTheme")?.globalValue;
+    try {
+      await panel.drive([pageWidth(1200)]);
+      const before = barOf(await settled(panel), "settled");
+      // A refit that changes nothing leaves it: at 900 px the panel is
+      // resized and refitted, but the map is as tall as at 1200.
+      for (let i = 0; i < 10; i++) await panel.pageTimer(30);
+      await panel.refit();
+      await panel.drive([pageWidth(900)]);
+      await panel.refit();
+      assert.ok(Math.abs(barOf(await settled(panel), "900").box.bottom - before.box.bottom) < 0.5, "the map is as tall at 900 px");
+      assert.strictEqual(barOf(await settled(panel), "again").paints, before.paints, "no repaint without a change");
+      // A resize that changes the map's height paints it.
+      await panel.drive([pageWidth(420)]);
+      const resized = barOf(await settled(panel), "resized");
+      assert.ok(resized.paints > before.paints, "a resize repaints");
+      // A theme change paints it in the theme's colors.
+      const kind = (await panel.drive([])).themeKind;
+      const [theme, next] = kind.includes("light") ? ["Default Dark Modern", "vscode-dark"] : ["Default Light Modern", "vscode-light"];
+      await config.update("colorTheme", theme, vscode.ConfigurationTarget.Global);
+      let themed: ColorbarState | null = null;
+      for (const until = Date.now() + 15_000; !themed && Date.now() < until; ) {
+        const s = await panel.drive([]);
+        if (s.themeKind.includes(next) && s.colorbar && s.colorbar.paints > resized.paints) themed = s.colorbar;
+        else await panel.pageTimer(50);
+      }
+      assert.ok(themed, "the bar is painted again in the new theme");
+      assert.notStrictEqual(themed.pixels, resized.pixels, "in other colors");
+      assert.deepStrictEqual(themed.record, resized.record, "showing the same");
+    } finally {
+      await config.update("colorTheme", original, vscode.ConfigurationTarget.Global);
       close();
     }
   });

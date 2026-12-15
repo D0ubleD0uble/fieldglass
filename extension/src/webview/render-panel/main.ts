@@ -2213,7 +2213,7 @@ function colorbarSpec(): ColorbarSpec | null {
     stops,
     above: !!range && range.above > 0,
     below: !!range && range.below > 0,
-    noData: typeof p.maskedCells === 'number' && p.maskedCells > 0,
+    noData: typeof p.maskedPixels === 'number' && p.maskedPixels > 0,
     units: caption.units,
     name: caption.name,
   };
@@ -2238,6 +2238,10 @@ function screenColorbarStyle(font: string): ColorbarStyle {
 // The layout of the bar on screen as last drawn, whose ticks an exported
 // PNG keeps (#1064); null while none is drawn.
 let shownColorbar: ColorbarLayout | null = null;
+// What the bar on screen was last drawn for: its height, the pixel ratio,
+// the font, what it shows and the theme's colors. A refit that changes
+// none of them leaves the bar as it is (#1064), as the rails do.
+let drawnColorbarKey = '';
 
 // Draw the color bar `h` pixels tall, as tall as the image (#1054),
 // with the paint Export PNG uses (#1064), and lay its words over it: the
@@ -2255,29 +2259,37 @@ function drawColorbar(h: number) {
   if (!spec || !ctx || !(height > 0)) {
     bar.dataset.drawn = '';
     shownColorbar = null;
+    drawnColorbarKey = '';
     return;
   }
   const style = getComputedStyle(bar);
   const fontPx = parseFloat(style.fontSize) || 12;
   const font = fontPx + 'px ' + (style.fontFamily || 'sans-serif');
+  const ratio = window.devicePixelRatio || 1;
+  const colors = screenColorbarStyle(font);
+  const key = JSON.stringify([height, ratio, font, spec, colors]);
+  if (key === drawnColorbarKey && shownColorbar) return;
+  drawnColorbarKey = key;
   ctx.font = font;
   const layout = layoutColorbar(spec, height, fontPx, (t) => ctx.measureText(t).width);
   shownColorbar = layout;
   bar.style.width = layout.width + 'px';
-  const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.max(1, Math.round(layout.width * ratio));
   canvas.height = Math.max(1, Math.round(height * ratio));
   canvas.style.width = layout.width + 'px';
   canvas.style.height = height + 'px';
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, layout.width, height);
-  paintColorbar(ctx, layout, spec, screenColorbarStyle(font), 0, 0);
+  paintColorbar(ctx, layout, spec, colors, 0, 0);
   layColorbarWords(layout, spec);
   bar.dataset.drawn = JSON.stringify(colorbarRecord(layout));
   // Where the ramp is, for a reader of the page to compare its pixels
   // with an exported PNG's.
   bar.dataset.ramp = JSON.stringify(layout.ramp);
   bar.dataset.barWidth = String(layout.bar.w);
+  // How many times the bar was painted, for a reader of the page to tell a
+  // repaint from none.
+  bar.dataset.paints = String((Number(bar.dataset.paints) || 0) + 1);
 }
 
 // The bar's words, laid where the canvas writes them (#1064). The two

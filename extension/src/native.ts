@@ -283,10 +283,11 @@ export interface RenderedGrid {
    *  automatic and no cell had a value, so there is none to show (#871). */
   usedMin: number | null;
   usedMax: number | null;
-  /** How many cells of the field have no value, masked or not finite
-   *  (#1064), counted before any warp: the color bar's no-data swatch shows
-   *  only when this is above zero. */
-  maskedCells: number;
+  /** How many pixels of `rgba` show the no-data color because the field has
+   *  no value there (#1064): masked, not finite, or at or below zero under
+   *  log10. Pixels off the grid or a projection's disc are not counted. The
+   *  color bar's no-data swatch shows only when this is above zero. */
+  maskedPixels: number;
   /** The whole range result (#1155): which ends were given, the center, and
    *  how many present cells were below and above the range. */
   range: ColorRange;

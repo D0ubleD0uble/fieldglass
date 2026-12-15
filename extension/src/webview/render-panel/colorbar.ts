@@ -100,7 +100,10 @@ export function colorbarTicks(s: ColorbarScale, count = COLORBAR_TICK_STEPS): Co
     const at = rampPosition(v, scale);
     return at > 1e-6 && at < 1 - 1e-6;
   };
-  const values = (log ? logTicks(min, max, count) : niceTicks(min, max, count)).filter(inside);
+  // A field of whole numbers (#1950) is ticked at whole numbers only: a step
+  // under 1 keeps just its whole values, and a 2.5 step loses its halves.
+  const values = (log ? logTicks(min, max, count) : niceTicks(min, max, count))
+    .filter((v) => inside(v) && (!whole || Number.isInteger(v)));
   const center = s.center;
   const hasCenter = center != null && Number.isFinite(center) && inside(center);
   if (hasCenter && !values.some((v) => Math.abs(v - center) <= span * 1e-9)) values.push(center);
@@ -149,8 +152,8 @@ export function colorbarCaption(parts: {
 
 /** What the bar shows besides its ticks: the colormap's stops, bottom first,
  *  whether cells were painted past either end (they take the end's color,
- *  `ColorRange.below` and `above`), whether the field has cells with no
- *  value (`RenderedGrid.maskedCells`), and the caption.
+ *  `ColorRange.below` and `above`), whether pixels of the map show no
+ *  data (`RenderedGrid.maskedPixels`), and the caption.
  *
  *  `kind` is the seam for a classed palette (#1748): `continuous` is the
  *  only kind a 0.7.0 palette has, and paints one smooth ramp. A classed one
@@ -287,9 +290,12 @@ export function layoutColorbar(
   const m = metrics(fontPx);
   const h = Math.max(0, height);
   const candidates = colorbarTicks(spec.scale);
+  // The swatch takes a row under the bar, and only when a line of ramp is
+  // left above it, so on a short bar it never runs into the ramp or the
+  // max label; a bar too short for both draws no swatch.
   const swatchRow = spec.noData ? m.lineH + m.swatchGap : 0;
-  // Never more than half the column, so a short bar keeps a ramp.
-  const barBottom = Math.max(0, h - Math.min(swatchRow, h / 2));
+  const hasSwatch = spec.noData && h - swatchRow >= m.lineH;
+  const barBottom = Math.max(0, h - (hasSwatch ? swatchRow : 0));
   const triH = Math.max(0, Math.min(Math.round(m.barW * 0.8), Math.floor(barBottom / 4)));
   const rampTop = spec.above ? triH : 0;
   const rampBottom = barBottom - (spec.below ? triH : 0);
@@ -322,7 +328,7 @@ export function layoutColorbar(
     ...candidates.map((t) => Math.ceil(measure(t.text))),
     spec.noData ? Math.ceil(measure(NO_DATA_LABEL)) : 0,
   );
-  const swatch = spec.noData
+  const swatch = hasSwatch
     ? {
         x: 0,
         y: h - m.lineH,

@@ -1143,12 +1143,14 @@ pub struct RenderedGrid {
     pub used_min: Option<f64>,
     /// High end of the range actually used to paint — see `used_min`.
     pub used_max: Option<f64>,
-    /// How many cells of the field painted from have no value: masked, or
-    /// not a finite number (#1064). Counted over the decoded field (a display
-    /// grid's own cells for `renderDisplayGrid`), before any warp, so a
-    /// window, a projection or the edge of a projection's disc adds none. A
-    /// color bar shows its no-data swatch only when this is above zero.
-    pub masked_cells: f64,
+    /// How many pixels of `rgba` are painted in the no-data color because the
+    /// field has no value there (#1064): the cell under them is masked or not
+    /// a finite number, or, under a log10 scale, is zero or below and has no
+    /// logarithm. A pixel off the grid's domain or off a projection's disc is
+    /// not counted, nor is a cell outside the window drawn. A color bar shows
+    /// its no-data swatch only when this is above zero, so the swatch explains
+    /// what the map shows, as the range's `above` and `below` do.
+    pub masked_pixels: f64,
     /// The whole range result (#1155): the two ends above, which ends were
     /// given, the center, and how many present cells of this raster were
     /// below and above the range and took an end's color, counted as they
@@ -1378,7 +1380,7 @@ impl std::fmt::Debug for RenderedGrid {
             .field("height", &self.height)
             .field("used_min", &self.used_min)
             .field("used_max", &self.used_max)
-            .field("masked_cells", &self.masked_cells)
+            .field("masked_pixels", &self.masked_pixels)
             .field("range", &self.range)
             .field("used_lat_min", &self.used_lat_min)
             .field("used_lat_max", &self.used_lat_max)
@@ -3974,18 +3976,41 @@ fn render_over(
     };
 
     let range = range.counted(&counts, u64::from(width) * u64::from(height));
-    // Exact up to 2^53 cells, far past any grid this addon can hold.
-    let masked_cells = raw
+    // A present pixel the palette paints as missing: not finite, or with no
+    // logarithm under log10.
+    let log = resolved.scale.is_logarithmic();
+    let mut masked_pixels = values
         .iter()
-        .filter(|v| !v.is_some_and(f64::is_finite))
-        .count() as f64;
+        .zip(&mask)
+        .filter(|&(&v, &m)| m != 0 && (!v.is_finite() || (log && v <= 0.0)))
+        .count();
+    // A pixel the mask leaves out is masked or off the grid's domain, which
+    // the mask does not tell apart. The same projection of a field with a
+    // value in every cell leaves out only the second, so a pixel in that
+    // one's domain but not in this mask has no value. Projected only when a
+    // cell has none, through the same kept warp plan.
+    if raw.iter().any(|v| !v.is_some_and(f64::is_finite)) {
+        let full = vec![Some(0.0); raw.len()];
+        let domain = match warps {
+            Some((memo, geometry)) => memo.project(geometry, source, &full, &engine)?,
+            None => fieldglass::render::project(source, &full, &engine)?,
+        };
+        masked_pixels += domain
+            .mask
+            .iter()
+            .zip(&mask)
+            .filter(|&(&d, &m)| d != 0 && m == 0)
+            .count();
+    }
+    // Exact up to 2^53 pixels, far past any raster this addon can hold.
+    let masked_pixels = masked_pixels as f64;
     Ok(RenderedGrid {
         rgba: rgba.into(),
         width: width as i32,
         height: height as i32,
         used_min: range.used_min,
         used_max: range.used_max,
-        masked_cells,
+        masked_pixels,
         range: serde_json::to_value(&range).expect("a color range serializes"),
         used_lat_min,
         used_lat_max,
@@ -5787,13 +5812,15 @@ mod netcdf_slice_tests {
             .expect("a drawn axis's entry is ignored");
     }
 
-    /// A render says how many cells of the field have no value (#1064), the
-    /// count a color bar's no-data swatch keys on: ERSST's land cells, counted
-    /// off the decoded slice. A warp counts the same, not the pixels off the
-    /// grid or off a projection's disc, and a field with every cell present
-    /// counts none.
+    /// A render says how many of its pixels show no data because the field
+    /// has no value there (#1064), the count a color bar's no-data swatch
+    /// keys on. In the source view, a pixel a cell, that is ERSST's land; a
+    /// warp counts some, never the pixels off the grid or off a projection's
+    /// disc, so a field with every cell present counts none; a window over
+    /// open ocean counts none and one over land some; and under log10 a cell
+    /// at or below zero, painted as missing, counts too.
     #[test]
-    fn a_render_counts_the_fields_cells_with_no_value() {
+    fn a_render_counts_the_pixels_that_show_no_data() {
         let ersst = handle(ERSST);
         let sst = listed(&ersst, "sst");
         let v = sst.variable_index as u32;
@@ -5801,13 +5828,68 @@ mod netcdf_slice_tests {
         let (y, x) = (2, 3);
         let slice = ersst.slice(v, y, x, &indices).expect("the slice decodes");
         let land = slice.values.iter().filter(|c| c.is_none()).count();
-        assert!(land > 0, "ERSST masks its land");
-        for projection in ["source", "equirectangular", "mollweide"] {
-            let r = ersst
-                .render_slice(v, y, x, indices.clone(), opts(projection))
-                .expect("renders");
-            assert_eq!(r.masked_cells, land as f64, "{projection}");
+        let frozen = slice
+            .values
+            .iter()
+            .filter(|c| c.is_some_and(|t| t <= 0.0))
+            .count();
+        assert!(
+            land > 0 && frozen > 0,
+            "ERSST masks its land and has sea ice"
+        );
+        let render = |o: RenderOptions| {
+            ersst
+                .render_slice(v, y, x, indices.clone(), o)
+                .expect("renders")
+        };
+        assert_eq!(render(opts("source")).masked_pixels, land as f64);
+        // Mollweide is equal-area and its disc fills π/4 of its raster, so
+        // the land is π/4 of the raster times its share of the globe's area:
+        // ERSST's 2° rows run from 88°S to 88°N, a row's cells weighted by
+        // the cosine of its latitude. The pixels off the disc, the other
+        // fifth of the raster, are not counted.
+        assert_eq!(slice.values.len(), 89 * 180, "ERSST is 89 rows of 180");
+        let ni = 180;
+        let (mut land_area, mut area) = (0.0, 0.0);
+        for (k, cell) in slice.values.iter().enumerate() {
+            let weight = (-88.0 + 2.0 * (k / ni) as f64).to_radians().cos();
+            area += weight;
+            if cell.is_none() {
+                land_area += weight;
+            }
         }
+        let r = render(opts("mollweide"));
+        let share = r.masked_pixels / (f64::from(r.width) * f64::from(r.height));
+        let expected = std::f64::consts::FRAC_PI_4 * land_area / area;
+        assert!(
+            (share - expected).abs() < 0.03,
+            "mollweide: {share} of the raster shows no data, not {expected}"
+        );
+        let r = render(opts("equirectangular"));
+        assert!(r.masked_pixels > 0.0, "equirectangular");
+        let window = |lat: (f64, f64), lon: (f64, f64)| RenderOptions {
+            bounds_lat_min: Some(lat.0),
+            bounds_lat_max: Some(lat.1),
+            bounds_lon_min: Some(lon.0),
+            bounds_lon_max: Some(lon.1),
+            ..opts("equirectangular")
+        };
+        assert_eq!(
+            render(window((-30.0, -10.0), (210.0, 240.0))).masked_pixels,
+            0.0,
+            "the open South Pacific"
+        );
+        assert!(
+            render(window((0.0, 20.0), (10.0, 30.0))).masked_pixels > 0.0,
+            "Africa"
+        );
+        let log = render(RenderOptions {
+            scale_mode: Some("log10".to_string()),
+            range_min: Some(1.0),
+            ..opts("source")
+        });
+        assert_eq!(log.masked_pixels, (land + frozen) as f64, "log10");
+
         let full = handle(DIMSCALE);
         let t = listed(&full, "temperature");
         let r = full
@@ -5820,7 +5902,7 @@ mod netcdf_slice_tests {
             )
             .expect("renders");
         assert_eq!(
-            r.masked_cells, 0.0,
+            r.masked_pixels, 0.0,
             "every cell present: the disc's edge counts none"
         );
     }

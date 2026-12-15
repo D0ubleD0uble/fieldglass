@@ -724,6 +724,8 @@ export interface ColorbarState {
    *  bar's top left. */
   ramp: { top: number; bottom: number };
   barWidth: number;
+  /** How many times the page has painted the bar (#1064). */
+  paints: number;
   /** The words laid over the bar, in page order, each shown or not and its
    *  box: what a screen reader reads (`hidden` words are not read). */
   words: Array<{ id: string; text: string; read: boolean; seen: boolean; box: Box }>;
@@ -1192,6 +1194,7 @@ const DRIVER = `
             ratio: cssW > 0 ? canvas.width / cssW : 1,
             ramp: JSON.parse(bar.dataset.ramp || '{"top":0,"bottom":0}'),
             barWidth: Number(bar.dataset.barWidth || 0),
+            paints: Number(bar.dataset.paints || 0),
             words: Array.from(bar.querySelectorAll('span')).filter((w) => w.id !== 'cb-ticks').map((w) => ({
               id: w.id || w.className,
               text: w.textContent,
@@ -1711,6 +1714,13 @@ const DRIVER = `
         setTimeout(() => api.postMessage({ type: 'test:timer', tag: m.tag }), m.ms);
         return;
       }
+      // A window resize event with nothing resized, as a window that is
+      // moved or that the browser tells of twice sends one (#1064).
+      if (m && m.type === 'test:refit') {
+        window.dispatchEvent(new Event('resize'));
+        api.postMessage({ type: 'test:refit', tag: m.tag });
+        return;
+      }
       // A message posted to the provider as it is, as some page of this
       // panel's would post it: one already replaced, say (#1202).
       if (m && m.type === 'test:send') {
@@ -1998,6 +2008,8 @@ export interface RealPanel {
    *  shorter wait the page started before it, such as a wheel settling,
    *  however much a hidden page's timers are held back. */
   pageTimer(ms: number): Promise<void>;
+  /** Fire the page's window resize handler with nothing resized. */
+  refit(): Promise<void>;
   /** What the page draws in the current theme (#1056): see \`themeProbe\`. */
   theme(spec: ThemeSpec): Promise<ThemeState>;
   /** Move every enabled control off its value, as a user would. `values`
@@ -2320,6 +2332,11 @@ export async function openReal(
         `the page's timer ${mine}`,
         60_000,
       );
+    },
+    refit: async () => {
+      const mine = ++tag;
+      await ask({ type: "test:refit", tag: mine });
+      await waitUntil(() => received.find((m) => m.type === "test:refit" && m.tag === mine), `the page's refit ${mine}`);
     },
     perturb: async (skip, values) => {
       const mine = ++tag;

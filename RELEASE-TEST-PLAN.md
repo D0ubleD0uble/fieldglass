@@ -1829,8 +1829,19 @@ temperature from 270.5 to 311.1 K with every cell present.
       and go. Failure looks like a triangle on the automatic range.
 - [ ] **No swatch.** Nothing under the bar, also in Mollweide, where the
       corners off the map are not cells with no value.
-- [ ] **Export PNG.** Export at 280 to 300. The PNG's bar has the same ticks,
-      triangles and caption as the screen's, dark text on white.
+- [ ] **priority. Screen and PNG side by side.** Export at 280 to 300 and
+      open the PNG next to the panel at the same zoom. Read down both bars:
+      the same tick values in the same order, each at the same fraction of
+      the ramp, the same triangles, the same caption words, and the same
+      colors along the ramp. The PNG's text is dark on white. Failure looks
+      like a tick on one bar and not the other, or a ramp whose colors shift
+      between them.
+- [ ] **priority. Contrast (WCAG 1.4.11).** In a dark and in a light theme,
+      zoom the screenshot until a tick mark and the bar's frame are several
+      pixels wide and pick their colors. Against the panel's background each
+      is at least 3:1, and the tick labels at least 4.5:1 (any contrast
+      checker). The same in the PNG, against white. Failure looks like a
+      frame or tick that fades into the background.
 
 **`F: crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc`,
 `sst`**, land masked.
@@ -1840,6 +1851,17 @@ temperature from 270.5 to 311.1 K with every cell present.
       land. The caption reads `degree_C · Viridis`. Export a PNG in
       equirectangular: the swatch is there too. Failure looks like a swatch
       in a different color from the land, or none.
+- [ ] **The swatch follows the window.** In equirectangular, set Manual
+      bounds to latitude −30 to −10 and longitude −150 to −120, open South
+      Pacific: no swatch. Set 0 to 20 and 10 to 30, over Africa: the swatch
+      is back. Failure looks like a swatch over a map with no land.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`,
+`dset_szip`**, whole numbers from 0 to 799 (§9).
+
+- [ ] **Whole-number ticks.** Every label on the bar is a whole number,
+      such as `0`, `200`, `400`, `600`, `799`, with no decimals. Narrow the
+      panel: still none. Failure looks like `199.5` or `0.2`.
 
 **`F: extension/src/test/fixtures/cmc_wind_300_2010052400_p012.grib`**, a
 wind speed from 0.21 to 75.2.

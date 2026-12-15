@@ -1453,11 +1453,13 @@ ${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
     #cb-canvas { position: absolute; left: 0; top: 0; }
     /* The bar's words, laid over the canvas where it draws them and
        unseen: a screen reader reads them, and a selection copies them
-       (#1390). */
+       (#1390). Forced colors (Windows high contrast) would paint them
+       over the canvas's own words, so they keep their transparency. */
     .cb-word {
       position: absolute;
       color: transparent;
       white-space: nowrap;
+      forced-color-adjust: none;
     }
     .cb-word::selection { color: transparent; background: var(--vscode-editor-selectionBackground, Highlight); }
     /* The caption runs up the bar, as the canvas draws it. */

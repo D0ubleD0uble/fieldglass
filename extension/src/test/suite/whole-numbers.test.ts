@@ -60,9 +60,10 @@ suite("An integer variable reads as whole numbers (#1950)", function () {
     assert.deepStrictEqual(barLabels(0, 800, false, true), ["800", "600", "400", "200", "0"]);
     // A flat range is one label.
     assert.deepStrictEqual(barLabels(5, 5, false, true), ["5"]);
-    // A tick between is written with no padding, and a fraction keeps it.
+    // A tick between is written with no padding, and only whole values are
+    // ticked: a 0/1 mask has its two ends alone (#1064).
     assert.deepStrictEqual(barLabels(0, 5, false, true), ["5", "4", "3", "2", "1", "0"]);
-    assert.deepStrictEqual(barLabels(0, 1, false, true), ["1", "0.8", "0.6", "0.4", "0.2", "0"]);
+    assert.deepStrictEqual(barLabels(0, 1, false, true), ["1", "0"]);
     assert.strictEqual(composeContourKey(10, 0, 799, "", true), "Contours every 10 · 0 … 799");
     assert.strictEqual(composeContourKey(null, 5, 5, "", true), "No contours · 5");
   });
