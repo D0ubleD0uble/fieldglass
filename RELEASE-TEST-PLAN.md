@@ -1770,8 +1770,8 @@ select's list, the check marks, the slider, and the icons.
   drawn depends on the machine's speed, so a manual check would pass or fail
   by timing. `extension/src/test/suite/canceled-overlays.test.ts` holds each
   request until Cancel is pressed, and checks the panel and the exported PNG
-  after each of the three arrow paths, the contours, the zonal average and an
-  unticked map layer, and that a canceled redraw of the same field keeps them.
+  after each of the three arrow paths, the contours, the zonal average, a
+  cell's line plot and an unticked map layer, and that a canceled redraw of the same field keeps them.
 - **#1988, an ICON grid NetCDF file as the coordinates.** API only until
   #1987: the extension has no way yet to hand a file to `attachGrid`.
   `tests/icon_grid_netcdf.rs` places a synthetic grid's field from its grid

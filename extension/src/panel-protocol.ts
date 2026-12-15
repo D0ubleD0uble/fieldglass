@@ -349,7 +349,7 @@ export interface ZonalResultReply extends MaybeHandleGone, MaybeCanceled {
 }
 
 /** `lineResult`: the line through a probed cell (#172), or `null`. */
-export interface LineResultReply extends MaybeHandleGone {
+export interface LineResultReply extends MaybeHandleGone, MaybeCanceled {
   type: "lineResult";
   seq?: number;
   messageIndex: number;

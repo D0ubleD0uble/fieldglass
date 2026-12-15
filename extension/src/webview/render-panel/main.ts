@@ -4237,12 +4237,20 @@ function lineReplacesZonal() {
   putLineAway();
 }
 
+// The cell, axis and field the latest line was asked for, and the ones the
+// line on screen is of. A canceled answer keeps the line only when they are
+// the same; a line through another cell, or along another axis, would sit
+// under a readout it is not of (#2131).
+let lineAskedFor: string | null = null;
+let lineHeldFor: string | null = null;
+
 function requestLine() {
   const sel = document.getElementById('line-axis');
   if (!lineCell || !sel || sel.value === '') return;
   // On a Compare map, the line through the map drawn (#1208).
   const rider = drawnCompareRequest();
   lineOf = compareOpLabel(rider);
+  lineAskedFor = JSON.stringify([drawnSpec(), lineCell.gridI, lineCell.gridJ, sel.value, rider]);
   vscode.postMessage(Object.assign({
     type: 'lineRequest',
     seq: channels.line.ask(),
@@ -4296,6 +4304,17 @@ function setAxisPickerHidden(hidden: boolean) {
 function handleLineResult(msg: LineResultReply) {
   if (!channels.line.accept(msg)) return;
   if (!lineCell) return;
+  // Canceled (#1060): not a cell with no line. The line on screen stays
+  // when it is the one asked for; one through another cell or along
+  // another axis goes, and the readout's cell stays for the next ask.
+  if (msg.canceled) {
+    if (lastLine && lineHeldFor !== lineAskedFor) {
+      lastLine = null;
+      const panel = document.getElementById('line-panel');
+      if (panel) panel.hidden = true;
+    }
+    return;
+  }
   const alongDim = Number(document.getElementById('line-axis')!.value);
   const spec = drawnSpec();
   // Where the cell sits along the axis plotted: the index held on a
@@ -4310,6 +4329,7 @@ function handleLineResult(msg: LineResultReply) {
   // The plot is a cell's line now, not a zonal average of any field.
   zonalHeldFor = null;
   drawLine(msg.result, here, 'No line through this cell.', lineOf);
+  lineHeldFor = lineAskedFor;
 }
 
 // --- Zonal average (#240) --------------------------------------------

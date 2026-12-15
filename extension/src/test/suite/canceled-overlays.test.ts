@@ -74,7 +74,8 @@ function holdCalls(p: FieldglassEditorProvider, methods: string[]): { held(): nu
 }
 
 /** Run `act` with `methods` held, then press Cancel once `count` calls are
- *  held and wait for the canceled answer `answer` picks. */
+ *  held and wait for the canceled answer `answer` picks. With `unmarked`,
+ *  any answer `answer` picks: one the provider does not mark canceled. */
 async function cancelDuring(
   panel: RealPanel,
   methods: string[],
@@ -82,6 +83,7 @@ async function cancelDuring(
   answer: (m: Msg) => boolean,
   what: string,
   count = 1,
+  unmarked = false,
 ): Promise<Msg> {
   const from = panel.sent.length;
   const hold = holdCalls(await provider(), methods);
@@ -89,7 +91,7 @@ async function cancelDuring(
     await act();
     await waitUntil(() => (hold.held() >= count ? true : undefined), `${what}: the request held`);
     await panel.drive([{ id: "cancel-work", click: true }]);
-    const reply = await panel.waitSent((m: Msg) => answer(m) && m.canceled === true, from, `${what}: the canceled answer`);
+    const reply = await panel.waitSent((m: Msg) => answer(m) && (unmarked || m.canceled === true), from, `${what}: the canceled answer`);
     return reply;
   } finally {
     hold.release();
@@ -467,6 +469,54 @@ suite("A canceled request leaves nothing of another step, pair or layer on the m
       state = await panel.drive([]);
       assert.strictEqual(state.linePlot?.checked, false, "Line plot unticked");
       assert.strictEqual(state.linePlot?.shown, false, "no cell's line under Zonal average");
+    } finally {
+      close();
+    }
+  });
+
+  test("a cell's line canceled is not 'no line': the same cell's line stays, another cell's goes", async () => {
+    const { panel, close } = await windPanel();
+    const noLine = "No line through this cell.";
+    try {
+      // A line alone does not offer Cancel either, so contours are on and
+      // asked for again beside it.
+      let from = panel.sent.length;
+      await panel.drive([{ id: "overlay-contours", checked: true }, { id: "line-toggle", checked: true }]);
+      await panel.waitSent(isType("contourReady"), from, "the contours");
+      from = panel.sent.length;
+      await panel.probe(0.5, 0.5);
+      await panel.waitSent(isType("lineResult"), from, "the line through the middle cell");
+      let state = await panel.drive([]);
+      assert.ok(state.linePlot?.shown, "the line is plotted");
+      assert.ok(!state.text.includes(noLine), "a line was drawn");
+      const caption = state.linePlot?.caption;
+
+      // The same cell clicked again: a canceled redraw keeps its line (#1060).
+      let interval = 1;
+      const again = (fy: number, fx: number) => async () => {
+        interval += 1;
+        await panel.drive([{ id: "contour-interval", value: interval }]);
+        await panel.probe(fy, fx);
+      };
+      await cancelDuring(panel, ["decodeLine", "projectContours"], again(0.5, 0.5), isType("lineResult"), "the same cell's line", 2, true);
+      state = await panel.drive([]);
+      assert.ok(!state.text.includes(noLine), "a cancel does not say the cell has no line");
+      assert.ok(state.linePlot?.shown, "the line stays");
+      assert.strictEqual(state.linePlot?.caption, caption, "the same line");
+      assert.strictEqual(panel.sent.filter(isType("lineResult")).pop().canceled, true, "the line's answer says it was canceled");
+
+      // Another cell: its readout is up, and the middle cell's line goes.
+      await cancelDuring(panel, ["decodeLine", "projectContours"], again(0.2, 0.2), isType("lineResult"), "another cell's line", 2, true);
+      state = await panel.drive([]);
+      assert.ok(!state.text.includes(noLine), "a cancel does not say the cell has no line");
+      assert.strictEqual(state.linePlot?.shown, false, "no line of the middle cell under the other cell's readout");
+
+      // The next click draws it.
+      from = panel.sent.length;
+      await panel.probe(0.2, 0.2);
+      await panel.waitSent((m: Msg) => isType("lineResult")(m) && m.result, from, "the other cell's line");
+      state = await panel.drive([]);
+      assert.ok(state.linePlot?.shown, "plotted");
     } finally {
       close();
     }
