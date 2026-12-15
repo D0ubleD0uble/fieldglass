@@ -4944,11 +4944,12 @@ export type ViewSelection =
  * the view is `./gfs.grib2`, one elsewhere `../data/t2m.nc`, each segment
  * percent-encoded as in any URI. A bare name such as `gfs.grib2` is read the
  * same way, as the file of that name beside the view. A writer uses one
- * only for a picture whose source shares no folder with it, and since
- * another file of that name may stand beside it, a host says which file it
- * opened. Which schemes and hosts a host opens is the host's
- * to decide: a view is data, and a host does not open a web address or
- * another machine's share on its say-so.
+ * only when it has nothing to say where the file was, as the VS Code
+ * extension does for an exported PNG whose source shares no folder with it
+ * or is not a local file; since another file of that name may stand beside
+ * the view, a host that reads one says so. Which schemes and hosts a host
+ * opens is the host's to decide: a view is data, and a host does not open
+ * a web address or another machine's share on its say-so.
  *
  * Each kind is `#[non_exhaustive]`, so it can gain a key: build one with
  * `ViewSource::file` or `ViewSource::store`.
