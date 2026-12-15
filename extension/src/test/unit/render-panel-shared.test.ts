@@ -13,11 +13,14 @@ import {
   composeRangeText,
   composeSubtitle,
   displayAspect,
+  followSliceGrid,
+  holdChoice,
   isWorldProjection,
   MAP_PROJECTIONS,
   nextFrame,
   niceTicks,
   projectionOptionsHtml,
+  releasedChoice,
   typesetMinus,
   unavailableItemsHtml,
   unavailableSummary,
@@ -72,6 +75,57 @@ suite("Render panel page logic, without Electron (#1809)", () => {
     next = applyReprojectable(picker, list, true, MAP_PROJECTIONS);
     assert.deepStrictEqual(next, { offered: true, moved: false });
     assert.strictEqual(picker.value, "mollweide");
+  });
+
+  // The picker as the panel script keeps it across slice answers (#2134):
+  // an ICON field has no source view, an ordinary message has one.
+  const ICON = { reprojectable: true, supports: { sourceView: false } };
+  const ORDINARY = { reprojectable: true, supports: { sourceView: true } };
+
+  function walk(choice: string, answers: Array<typeof ICON>, crossSection = false) {
+    const picker = select(projectionOptionsHtml(MAP_PROJECTIONS, true), choice);
+    let state = { held: null as string | null, mapsOffered: true };
+    const shown: string[] = [];
+    for (const answer of answers) {
+      const next = followSliceGrid(picker, answer, state, MAP_PROJECTIONS, crossSection);
+      state = { held: next.held, mapsOffered: next.mapsOffered };
+      shown.push(picker.value);
+    }
+    return { shown, state };
+  }
+
+  test("the source view, an ICON field, then an ordinary message: the source view again (#2134)", () => {
+    const { shown, state } = walk("source", [ICON, ORDINARY]);
+    assert.deepStrictEqual(shown, ["equirectangular", "source"]);
+    assert.strictEqual(state.held, null, "nothing left held");
+  });
+
+  test("a map, an ICON field, then an ordinary message: that map throughout (#2134)", () => {
+    const { shown } = walk("mollweide", [ICON, ORDINARY]);
+    assert.deepStrictEqual(shown, ["mollweide", "mollweide"]);
+  });
+
+  test("the source view stays held across more than one ICON field (#2134)", () => {
+    const { shown } = walk("source", [ICON, ICON, ORDINARY]);
+    assert.deepStrictEqual(shown, ["equirectangular", "equirectangular", "source"]);
+  });
+
+  test("a held source view is not put back in a cross-section, and the first held stands (#2134)", () => {
+    assert.deepStrictEqual(walk("source", [ICON, ORDINARY], true).shown, ["equirectangular", "equirectangular"]);
+    assert.strictEqual(holdChoice(null, "source"), "source");
+    assert.strictEqual(holdChoice("mollweide", "source"), "mollweide");
+    assert.strictEqual(holdChoice(null, ""), null);
+    assert.strictEqual(holdChoice(null, null), null);
+  });
+
+  test("a held choice goes back only where the picker offers it (#2134)", () => {
+    const maps = MAP_PROJECTIONS.map((t) => t.value);
+    assert.strictEqual(releasedChoice("source", ["source"], false, false), "source");
+    assert.strictEqual(releasedChoice("source", maps, true, false), null, "an ICON picker has no source view");
+    assert.strictEqual(releasedChoice("mollweide", ["source"], false, false), null, "no maps on offer");
+    assert.strictEqual(releasedChoice("mollweide", ["source", ...maps], true, false), "mollweide");
+    assert.strictEqual(releasedChoice("source", ["source"], true, true), null, "not in a cross-section");
+    assert.strictEqual(releasedChoice(null, ["source"], true, false), null);
   });
 
   test("only the lat/lon targets take a bounds window, and only the world maps a central meridian", () => {
