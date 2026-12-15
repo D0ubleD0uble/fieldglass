@@ -2588,6 +2588,10 @@ function handleGridError(msg: GridErrorMessage) {
   const latest = channels.render.accept(msg);
   if (latest) {
     clearGesturePreview();
+  }
+  // A cancel is not a failure: the picture before stays, and Export PNG
+  // exports it, as it did before the render was asked for (#2143).
+  if (latest && msg.canceled !== true) {
     // A refused range has its own export message (rangeRefused), and does
     // not clear an earlier failure: the picture is still the old one.
     // A field with no cells is not a failure either (#1425).
