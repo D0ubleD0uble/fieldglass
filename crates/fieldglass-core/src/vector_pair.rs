@@ -71,6 +71,20 @@
 //! rather than the component, and so does one that holds `square_of_` or
 //! `variance_of_` (`square_of_eastward_wind`).
 //!
+//! CF also names scalars along one axis with the `x` and `y` words, and their
+//! partners on the other axis read like a pair: a coordinate
+//! (`projection_x_coordinate`, `projection_x_angular_coordinate`), a length
+//! (`cell_x_length`), an angle (`angle_of_rotation_from_east_to_x`), a
+//! magnitude (`magnitude_of_derivative_of_position_wrt_x_coordinate_index`)
+//! and a mean square (`sea_surface_wave_mean_square_x_slope`). None of them is
+//! a component, so a name holding `coordinate`, `length`, `angle`,
+//! `magnitude` or `mean_square` is not one. Neither is a derivative along one
+//! axis of a component along the same axis
+//! (`eastward_derivative_of_eastward_wind`, partnered by
+//! `northward_derivative_of_northward_wind`): the two are diagonal elements of
+//! the wind's gradient, not a vector. These are every such name in CF
+//! standard name table 96.
+//!
 //! # Not every field has a name to read
 //!
 //! A GRIB parameter no table names, or a NetCDF or Zarr variable with no
@@ -252,7 +266,8 @@ const STANDARD_NAME_MODIFIERS: [&str; 4] = [
 ];
 
 /// Whether a bare CF standard name (no modifier) is a statistic of one
-/// component rather than a component: see the module docs.
+/// component, or another scalar along one axis, rather than a component: see
+/// the module docs.
 fn is_per_axis_standard_name_statistic(name: &str) -> bool {
     let folded = words(name);
     let holds = |phrase: &[&str]| {
@@ -260,7 +275,20 @@ fn is_per_axis_standard_name_statistic(name: &str) -> bool {
             .windows(phrase.len())
             .any(|w| w.iter().zip(phrase).all(|(a, b)| a == b))
     };
-    holds(&["square", "of"]) || holds(&["variance", "of"])
+    let is_direction = |at: usize| direction_at(&folded, at, STANDARD_NAME_WORDS).is_some();
+    let directions = (0..folded.len()).filter(|&at| is_direction(at)).count();
+    // A direction word just before `derivative` takes a derivative along
+    // that axis; with a second direction word, of a component.
+    let derivative_of_a_component = directions > 1
+        && (0..folded.len())
+            .any(|at| is_direction(at) && folded.get(at + 1).is_some_and(|w| w == "derivative"));
+    holds(&["square", "of"])
+        || holds(&["variance", "of"])
+        || holds(&["mean", "square"])
+        || ["coordinate", "length", "angle", "magnitude"]
+            .iter()
+            .any(|scalar| folded.iter().any(|w| w == scalar))
+        || derivative_of_a_component
 }
 
 /// Whether a GRIB parameter name is a table's placeholder for a code it
@@ -786,6 +814,81 @@ mod tests {
             pairing_of_standard_names(Some("  eastward_wind "), Some("northward_wind\n")),
             VectorPairing::Recognized
         );
+    }
+
+    /// Every pair of CF standard name table 96 that reads like an x/y or
+    /// east/north pair and is not a vector (#1048).
+    #[test]
+    fn cf_scalars_along_one_axis_are_not_components() {
+        for (u, v) in [
+            ("projection_x_coordinate", "projection_y_coordinate"),
+            (
+                "projection_x_angular_coordinate",
+                "projection_y_angular_coordinate",
+            ),
+            ("cell_x_length", "cell_y_length"),
+            (
+                "angle_of_rotation_from_east_to_x",
+                "angle_of_rotation_from_east_to_y",
+            ),
+            (
+                "magnitude_of_derivative_of_position_wrt_x_coordinate_index",
+                "magnitude_of_derivative_of_position_wrt_y_coordinate_index",
+            ),
+            (
+                "sea_surface_wave_mean_square_x_slope",
+                "sea_surface_wave_mean_square_y_slope",
+            ),
+            (
+                "eastward_derivative_of_eastward_wind",
+                "northward_derivative_of_northward_wind",
+            ),
+        ] {
+            for (a, b) in [(u, v), (v, u)] {
+                assert_eq!(
+                    pairing_of_standard_names(Some(a), Some(b)),
+                    VectorPairing::NotAPair,
+                    "{a} / {b}"
+                );
+                assert_eq!(standard_name_along_grid(a), None, "{a}");
+            }
+            // Read, and not a component: no partner makes it a vector.
+            assert_eq!(
+                pairing_of_standard_names(Some(u), None),
+                VectorPairing::NotAPair,
+                "{u}"
+            );
+        }
+        // Vectors whose names hold the words those do, or two directions.
+        for (u, v) in [
+            (
+                "x_component_of_unit_vector_away_from_instrument",
+                "y_component_of_unit_vector_away_from_instrument",
+            ),
+            (
+                "x_derivative_of_ocean_rigid_lid_pressure",
+                "y_derivative_of_ocean_rigid_lid_pressure",
+            ),
+            (
+                "eastward_derivative_of_wind_from_direction",
+                "northward_derivative_of_wind_from_direction",
+            ),
+            (
+                "atmosphere_x_relative_vorticity",
+                "atmosphere_y_relative_vorticity",
+            ),
+            ("sea_ice_x_displacement", "sea_ice_y_displacement"),
+            (
+                "product_of_eastward_wind_and_air_temperature",
+                "product_of_northward_wind_and_air_temperature",
+            ),
+        ] {
+            assert_eq!(
+                pairing_of_standard_names(Some(u), Some(v)),
+                VectorPairing::Recognized,
+                "{u} / {v}"
+            );
+        }
     }
 
     #[test]
