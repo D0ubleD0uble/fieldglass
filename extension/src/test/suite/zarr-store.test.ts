@@ -267,7 +267,7 @@ suite("Zarr store", () => {
     assert.ok(entry, "an explorer/context entry");
     assert.strictEqual(
       entry.when,
-      "explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /^\\.zarr$/i",
+      "explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceExtname =~ /^\\.zarr$/i",
     );
     // The pattern the manifest holds, tried on names: any case, and only the
     // whole extension.
