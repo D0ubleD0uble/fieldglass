@@ -1735,9 +1735,18 @@ is below 0 °C, and `time` and `lev` hold one slice each.
       with no tooltip, or a tooltip that keeps an old value.
 - [ ] **One-slice steppers.** Hover the `time` stepper: `Nothing to step:
       time has only one slice`.
-- [ ] **Screen reader.** With Orca (Linux), NVDA (Windows) or VoiceOver
-      (macOS) on, Tab to Log₁₀ while it is grayed out: the reader says the
-      reason after the control's name. Failure looks like the name alone.
+- [ ] **Screen reader.** A disabled control is not in the Tab order, so
+      reach Log₁₀ while it is grayed out with the reader's own cursor: NVDA
+      (Windows) browse mode, Orca (Linux) caret navigation, or VoiceOver
+      (macOS) VO+arrow keys. The reader says the reason after the control's
+      name. Failure looks like the name alone. Reaching the reason with the
+      keyboard alone is #1059's.
+
+**`F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`**, slow to draw in Mollweide.
+
+- [ ] **Cancel.** Pick Mollweide and press Cancel while the busy line is up:
+      the line reads `Canceling…` and the grayed-out Cancel's tooltip reads
+      `Canceling: waiting for the drawing to stop` until the line goes.
 
 ---
 

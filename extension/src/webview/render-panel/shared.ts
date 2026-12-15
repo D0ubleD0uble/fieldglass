@@ -237,6 +237,10 @@ export function singleSliceReason(dimName: string): string {
   return "Nothing to step: " + dimName + " has only one slice";
 }
 
+/** Why Cancel is disabled once pressed, while the busy line is still up
+ *  (#1058). */
+export const CANCELING_REASON = "Canceling: waiting for the drawing to stop";
+
 /** What the page does with one control: `hidden` puts it away (the `hidden`
  *  attribute, the page's one way to hide a control), `disabled` leaves it on
  *  screen but not usable, and `reason` says why while that is so (#1058): the

@@ -57,6 +57,7 @@ import {
   joinNotes,
   noteLine,
   layoutAxisLabels,
+  CANCELING_REASON,
   type LogFloorFrom,
   type MapWindow,
   type PickedMessage,
@@ -569,6 +570,8 @@ let messagesOffered = false;
 let logFloor = true;
 // What that verdict was judged on, which its reason names (#1058).
 let logFloorFrom: LogFloorFrom | undefined;
+// Cancel was pressed and the busy line it ends is still up (syncBusy).
+let canceling = false;
 
 function controlFacts() {
   const el = ((id: string) => document.getElementById(id)) as Document['getElementById'];
@@ -643,6 +646,10 @@ function showReason(el: HTMLElement, reason: string | null, nodeId = reasonNodeI
   if (reason) {
     for (const t of targets) {
       // The own tooltip is kept once, the first time a reason covers it.
+      // Code that changes a control's tooltip while it may hold a reason
+      // (as Play/Pause would, were Play given one) must write
+      // data-own-title too while it is there, or the reason
+      // going puts back a stale one.
       if (!t.hasAttribute('data-own-title')) t.setAttribute('data-own-title', t.getAttribute('title') || '');
       if (t.title !== reason) t.title = reason;
     }
@@ -898,6 +905,10 @@ function buildCompareAxes() {
 // every disabled control (#1058). Its slider and number box share one
 // reason node, named for the container and the dimension.
 function explainSingleSteppers(wrap: HTMLElement, v: VariableInfo) {
+  // The steppers were just rebuilt: no node keeps the old variable's
+  // reasons.
+  const prefix = wrap.id + '-dim-';
+  document.querySelectorAll('#control-reasons > [id^="' + prefix + '"]').forEach((n) => { n.textContent = ''; });
   wrap.querySelectorAll<HTMLInputElement>('input[data-dim]:disabled').forEach((el) => {
     const dim = Number(el.dataset.dim);
     const d = v.dims[dim];
@@ -5080,17 +5091,31 @@ function syncBusy() {
   const on = drawing || channels.linesPending();
   const was = !busy.hidden;
   busy.hidden = !on;
+  // The line comes or goes: a Cancel pressed for the last one is over.
+  if (on !== was) canceling = false;
   const text = document.getElementById('busy-text');
-  if (text) text.textContent = drawing ? 'Drawing…' : 'Drawing lines…';
+  // Pressed, Cancel is disabled and the focus leaves it, so the line,
+  // a status, says what is happening (#1058).
+  if (text) text.textContent = canceling ? 'Canceling…' : drawing ? 'Drawing…' : 'Drawing lines…';
   // Left disabled once pressed, until the line goes.
   const cancel = document.getElementById('cancel-work');
-  if (cancel && on !== was) cancel.disabled = !on;
+  if (cancel && on !== was) {
+    cancel.disabled = !on;
+    showReason(cancel, null);
+  }
 }
 function cancelWork() {
   // Each request in flight is answered as canceled, which ends the wait.
   vscode.postMessage({ type: 'cancel' });
   const cancel = document.getElementById('cancel-work');
-  if (cancel) cancel.disabled = true;
+  if (cancel) {
+    cancel.disabled = true;
+    // Disabled while the line is up, so it says why (#1058).
+    showReason(cancel, CANCELING_REASON);
+  }
+  canceling = true;
+  const text = document.getElementById('busy-text');
+  if (text) text.textContent = 'Canceling…';
 }
 function exportAnswered() {
   if (exportWait === null || channels.drawing()) return;
