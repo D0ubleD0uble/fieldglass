@@ -249,3 +249,37 @@ fn lay_out(spec: Spec, ifds: &[Vec<E>], sort: bool) -> Built {
     }
     b
 }
+
+/// The least of `runs` timings of `work`: the one a busy runner, or a
+/// coverage build, disturbed least.
+pub(crate) fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> std::time::Duration {
+    (0..runs)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            std::hint::black_box(work());
+            start.elapsed()
+        })
+        .min()
+        .expect("at least one run")
+}
+
+/// Work on `k` times the input must not cost much more than `k` times the
+/// time: a linear cost gives a ratio near `k`, a quadratic one near
+/// `k * k`, so the ceiling is twice `k`. The ratio is of two timings from
+/// this run on this machine, so a slow or instrumented runner moves both.
+/// The floor keeps a case too quick to measure from making the ratio noise.
+#[track_caller]
+pub(crate) fn assert_scales_linearly(
+    what: &str,
+    k: u32,
+    small: std::time::Duration,
+    big: std::time::Duration,
+) {
+    let floor = std::time::Duration::from_millis(2);
+    let ceiling = small.max(floor) * (2 * k);
+    assert!(
+        big <= ceiling,
+        "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
+         {ceiling:?} that twice a linear cost allows"
+    );
+}

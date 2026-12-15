@@ -70,35 +70,53 @@ fn build_cost_scales_sub_quadratically() {
     );
 }
 
-#[test]
-fn a_million_cell_index_answers_quickly() {
-    let (ni, nj) = (1000, 1000);
+/// The least of three timings of 10k queries spread over the grid, and how
+/// many found a cell.
+fn query_millis(ni: u32, nj: u32) -> (f64, usize, usize) {
     let (lats, lons) = bent(ni, nj);
     let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
-
-    // 10k queries spread over the grid. At O(log n) this is trivial; if the
-    // search degenerated to a scan it would be 1e10 distance computations and
-    // would not finish.
-    let t = Instant::now();
     let mut found = 0;
-    for k in 0..10_000 {
-        let f = k as f64 / 10_000.0;
-        if ix.nearest(-70.0 + 140.0 * f, -170.0 + 340.0 * f).is_some() {
-            found += 1;
+    let mut least = f64::INFINITY;
+    for _ in 0..3 {
+        found = 0;
+        let t = Instant::now();
+        for k in 0..10_000 {
+            let f = k as f64 / 10_000.0;
+            if ix.nearest(-70.0 + 140.0 * f, -170.0 + 340.0 * f).is_some() {
+                found += 1;
+            }
         }
+        least = least.min(t.elapsed().as_secs_f64() * 1e3);
     }
-    let ms = t.elapsed().as_millis();
+    (least, found, ix.len())
+}
+
+#[test]
+fn a_million_cell_index_answers_quickly() {
+    // The same 10k queries against 62.5k cells, then against a million: 16
+    // times the cells. A search that prunes costs about what its depth does,
+    // which grows by a couple of levels, so the ratio stays near 1, and well
+    // under 4 even with the cache misses of a bigger tree. A search that
+    // degenerated to a scan costs 16 times as much, so the ceiling of 8 is
+    // between them, and a slow or instrumented runner moves both timings.
+    let (small_ms, small_found, small_len) = query_millis(250, 250);
+    let (big_ms, found, len) = query_millis(1000, 1000);
+    assert_eq!(small_len, 62_500);
+    assert_eq!(len, 1_000_000);
     println!(
-        "spatial index: 10000 queries against {} cells in {ms} ms",
-        ix.len()
+        "spatial index: 10000 queries in {small_ms:.1} ms against {small_len} cells, \
+         {big_ms:.1} ms against {len}"
     );
     assert!(
-        found > 9_000,
-        "most query points are inside the grid: {found}"
+        small_found > 9_000 && found > 9_000,
+        "most query points are inside the grid: {small_found}, {found}"
     );
+    // `max` keeps a sub-millisecond small case from making the ratio noise.
+    let ratio = big_ms / small_ms.max(1.0);
     assert!(
-        ms < 10_000,
-        "10k queries took {ms} ms — the search is not pruning"
+        ratio < 8.0,
+        "10k queries went from {small_ms:.1} ms at {small_len} cells to {big_ms:.1} ms at \
+         {len} (x{ratio:.1}): the search is not pruning"
     );
 }
 

@@ -550,6 +550,13 @@ mod tests {
     /// Unoptimized, which is how tests build, the walk this replaced took
     /// about 90 seconds at `u32::MAX`, and `usize::MAX` is four billion times
     /// that on a 64-bit target.
+    ///
+    /// The one wall-clock bound kept, as a hang detector, not a speed
+    /// assertion. There is nothing to scale: the correct cost is a width
+    /// comparison, microseconds at any width, and the walk is linear in a
+    /// width the test cannot grow in proportion. Ten seconds is millions of
+    /// times the correct cost, which no instrumented build closes, and under
+    /// the walk's 90 seconds at `u32::MAX`.
     #[test]
     fn a_width_past_the_buffer_returns_at_once() {
         let data = [1u8, 2, 3];
@@ -559,7 +566,7 @@ mod tests {
             assert_eq!(shuffle(&data, width), data);
         }
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(1),
+            started.elapsed() < std::time::Duration::from_secs(10),
             "took {:?}",
             started.elapsed()
         );

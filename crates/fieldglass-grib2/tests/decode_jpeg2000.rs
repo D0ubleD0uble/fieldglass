@@ -16,6 +16,46 @@
 use fieldglass_grib2::{Grib2Reader, GridTemplate};
 use serde_json::Value;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// The least of `runs` timings of `work`: the one a busy runner, or a
+/// coverage build, disturbed least.
+fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> Duration {
+    (0..runs)
+        .map(|_| {
+            let start = Instant::now();
+            std::hint::black_box(work());
+            start.elapsed()
+        })
+        .min()
+        .expect("at least one run")
+}
+
+/// Decode `seed`'s first message, which must be refused, and say what it
+/// was refused for. The refusal must cost far less than a real decode: at
+/// most ten times the decode of the small committed 16×31 field, timed in
+/// the same run, so a slow or instrumented runner moves both. Decoding the
+/// seed's stated 8192 × 8192 image takes seconds where this takes
+/// microseconds, so the factor leaves room for noise and still fails the
+/// regression. The floor keeps a decode too quick to measure from making the
+/// ceiling noise.
+#[track_caller]
+fn refusal_costs_less_than_a_small_decode(seed: &[u8]) -> String {
+    const SMALL: &[u8] = include_bytes!("fixtures/jpeg2000_regular_latlon.grib2");
+    let small = Grib2Reader::from_bytes(SMALL.to_vec()).expect("parse");
+    let decode = fastest(3, || small.decode_message_values(0).expect("decodes"));
+    let reader = Grib2Reader::from_bytes(seed.to_vec()).expect("parse");
+    let refuse = fastest(3, || reader.decode_message_values(0).expect_err("refused"));
+    let ceiling = decode.max(Duration::from_millis(1)) * 10;
+    assert!(
+        refuse <= ceiling,
+        "the refusal took {refuse:?}, over ten times a real decode ({decode:?})"
+    );
+    reader
+        .decode_message_values(0)
+        .expect_err("refused")
+        .to_string()
+}
 
 /// Load a fixture's bytes and its `*_expected.json` value oracle.
 fn load(fixture: &str) -> (Vec<u8>, Value) {
@@ -163,23 +203,17 @@ fn check_against_oracle(fixture: &str) {
 /// `jpeg2000_regular_latlon.grib2` on a 1 × 1 grid with a 102-byte codestream
 /// stating 8192 × 8192. Decoding it in full took about 14 s before the sample
 /// count refused it. The refusal now names SIZ, which only the pre-decode
-/// check does. The issue asks for under 10 ms; the bound is 100 ms so a loaded
-/// runner cannot flake it.
+/// check does. The issue asks for under 10 ms; the test holds the refusal to a
+/// multiple of a real small decode, timed in the same run, which a loaded
+/// runner moves along with it.
 #[test]
 fn a_codestream_far_larger_than_its_field_is_refused_before_decoding() {
     let bytes = include_bytes!("fuzz_seeds/jpeg2000_codestream_8192x8192_on_1x1.grib2");
-    let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-    let start = std::time::Instant::now();
-    let err = reader
-        .decode_message_values(0)
-        .expect_err("SIZ disagrees with the field");
-    let elapsed = start.elapsed();
+    let err = refusal_costs_less_than_a_small_decode(bytes);
     assert!(
-        err.to_string()
-            .contains("SIZ states a 8192×8192 image (67108864 samples) but 1 values are required"),
+        err.contains("SIZ states a 8192×8192 image (67108864 samples) but 1 values are required"),
         "{err}"
     );
-    assert!(elapsed.as_millis() < 100, "took {elapsed:?}");
 }
 
 /// A JP2 file in §7 is refused before it is decoded (#1801).
@@ -193,16 +227,9 @@ fn a_codestream_far_larger_than_its_field_is_refused_before_decoding() {
 #[test]
 fn a_jp2_file_in_section_7_is_refused_before_decoding() {
     let bytes = include_bytes!("fuzz_seeds/jpeg2000_jp2_8192x8192_on_1x1.grib2");
-    let reader = Grib2Reader::from_bytes(bytes.to_vec()).expect("parse");
-    let start = std::time::Instant::now();
-    let err = reader
-        .decode_message_values(0)
-        .expect_err("a JP2 file is not a codestream");
-    let elapsed = start.elapsed();
+    let err = refusal_costs_less_than_a_small_decode(bytes);
     assert!(
-        err.to_string()
-            .contains("does not start with a JPEG 2000 codestream's SOC marker"),
+        err.contains("does not start with a JPEG 2000 codestream's SOC marker"),
         "{err}"
     );
-    assert!(elapsed.as_millis() < 100, "took {elapsed:?}");
 }

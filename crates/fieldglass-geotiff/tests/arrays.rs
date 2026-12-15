@@ -1037,21 +1037,30 @@ fn a_fractional_no_data_on_an_integer_band_masks_rounded_and_truncated() {
 /// longest number at its front is found in one pass, not by parsing every
 /// shorter prefix (#1980). Parsed prefix by prefix it took 147 s in a
 /// test build; in one pass, under a second.
+///
+/// Timed as a scaling: a text four times as long is read in under eight times
+/// the time. Prefix by prefix is quadratic, which is sixteen.
 #[test]
 fn a_no_data_of_a_megabyte_is_read_quickly() {
-    // Digits, then a run GDAL's span takes in but no number continues into.
-    let nodata = format!("{}{}", "1".repeat(500_000), "-1".repeat(250_000));
-    let mut entries = strip_image(CLASSIC_LE, 1, 1, 8);
-    entries.push(e(258, SHORT, &[64]));
-    entries.push(e(339, SHORT, &[3]));
-    entries.push(text(42113, &nodata));
-    let bytes = build(CLASSIC_LE, &[entries]).bytes;
-    let started = std::time::Instant::now();
-    let arrays = open(&bytes);
-    let fill = arrays.ifd(BAND_DATA).unwrap().nodata();
-    let read = started.elapsed();
-    assert_eq!(fill, Some(SampleValue::F64(f64::INFINITY)));
-    assert!(read < std::time::Duration::from_secs(5), "read in {read:?}");
+    let read_nodata = |digits: usize| {
+        // Digits, then a run GDAL's span takes in but no number continues into.
+        let nodata = format!("{}{}", "1".repeat(digits), "-1".repeat(digits / 2));
+        let mut entries = strip_image(CLASSIC_LE, 1, 1, 8);
+        entries.push(e(258, SHORT, &[64]));
+        entries.push(e(339, SHORT, &[3]));
+        entries.push(text(42113, &nodata));
+        let bytes = build(CLASSIC_LE, &[entries]).bytes;
+        let mut fill = None;
+        let read = fastest(3, || {
+            let arrays = open(&bytes);
+            fill = arrays.ifd(BAND_DATA).unwrap().nodata();
+        });
+        assert_eq!(fill, Some(SampleValue::F64(f64::INFINITY)));
+        read
+    };
+    let small = read_nodata(125_000);
+    let big = read_nodata(500_000);
+    assert_scales_linearly("a no-data text", 4, small, big);
 }
 
 /// GDAL reads a no-data text with `CPLAtofM`: a comma before any point is
@@ -1126,47 +1135,51 @@ fn gdal_metadata_gdal_reads_past_is_read_and_listed_as_repaired() {
 /// (3.6 MB of it), opens in time in proportion to its bands: the band
 /// metadata is kept by band, not searched band by band (#1980). Searched,
 /// it took 42 s in a test build (8 s optimized); kept by band, under 1 s.
+///
+/// Timed as a scaling: four times the bands open in under eight times the
+/// time. Searched band by band is quadratic, which is sixteen.
 #[test]
 fn an_image_of_every_band_a_tiff_may_hold_opens_quickly() {
-    let bands: u64 = 65_535;
-    let mut metadata = String::from("<GDALMetadata>");
-    for b in 0..bands {
-        metadata.push_str(&format!(
-            r#"<Item name="SCALE" sample="{b}" role="scale">{}</Item>"#,
-            b + 1
-        ));
-    }
-    metadata.push_str("</GDALMetadata>");
-    let entries = vec![
-        e(256, LONG, &[1]),
-        e(257, LONG, &[1]),
-        e(258, SHORT, &[8]),
-        e(277, SHORT, &[bands]),
-        // An unwritten strip.
-        e(273, LONG, &[0]),
-        e(279, LONG, &[0]),
-        text(42112, &metadata),
-    ];
-    let bytes = build(CLASSIC_LE, &[entries]).bytes;
-    assert!(bytes.len() > 3_500_000, "{}", bytes.len());
-    let started = std::time::Instant::now();
-    let arrays = open(&bytes);
-    let opened = started.elapsed();
-    let ifd = arrays.ifd(BAND_DATA).unwrap();
-    assert_eq!(ifd.samples_per_pixel(), 65_535);
-    assert_eq!(ifd.band_metadata(65_534).scale(), Some(65_535.0));
-    // Every band differs, so no one rule covers two of them.
-    assert_eq!(arrays.unpacking(BAND_DATA, &[0..bands, 0..1, 0..1]), None);
-    assert_eq!(
-        arrays
-            .unpacking(BAND_DATA, &[7..8, 0..1, 0..1])
-            .map(|r| r.scale()),
-        Some(8.0)
-    );
-    // Generous for an unoptimized build on a loaded machine; searched band
-    // by band it takes minutes there.
-    assert!(
-        opened < std::time::Duration::from_secs(10),
-        "opened in {opened:?}"
-    );
+    let open_bands = |bands: u64| {
+        let mut metadata = String::from("<GDALMetadata>");
+        for b in 0..bands {
+            metadata.push_str(&format!(
+                r#"<Item name="SCALE" sample="{b}" role="scale">{}</Item>"#,
+                b + 1
+            ));
+        }
+        metadata.push_str("</GDALMetadata>");
+        let entries = vec![
+            e(256, LONG, &[1]),
+            e(257, LONG, &[1]),
+            e(258, SHORT, &[8]),
+            e(277, SHORT, &[bands]),
+            // An unwritten strip.
+            e(273, LONG, &[0]),
+            e(279, LONG, &[0]),
+            text(42112, &metadata),
+        ];
+        let bytes = build(CLASSIC_LE, &[entries]).bytes;
+        let opened = fastest(3, || open(&bytes));
+        let arrays = open(&bytes);
+        let ifd = arrays.ifd(BAND_DATA).unwrap();
+        assert_eq!(u64::from(ifd.samples_per_pixel()), bands);
+        assert_eq!(
+            ifd.band_metadata(u16::try_from(bands - 1).unwrap()).scale(),
+            Some(bands as f64)
+        );
+        // Every band differs, so no one rule covers two of them.
+        assert_eq!(arrays.unpacking(BAND_DATA, &[0..bands, 0..1, 0..1]), None);
+        assert_eq!(
+            arrays
+                .unpacking(BAND_DATA, &[7..8, 0..1, 0..1])
+                .map(|r| r.scale()),
+            Some(8.0)
+        );
+        (opened, bytes.len())
+    };
+    let (small, _) = open_bands(16_383);
+    let (big, len) = open_bands(65_535);
+    assert!(len > 3_500_000, "{len}");
+    assert_scales_linearly("the bands of an image", 4, small, big);
 }

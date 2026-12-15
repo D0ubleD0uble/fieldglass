@@ -422,11 +422,32 @@ mod tests {
         assert_eq!(e.expected(), ["north_up"]);
     }
 
+    /// A name a megabyte long is answered without the distance table, at the
+    /// cost of folding it. The table of a name this long against one of a dozen
+    /// letters is tens of millions of cells, which costs scores of times the
+    /// fold, so the answer is held to a few times the fold: timed in the same
+    /// run, so a slow or instrumented runner moves both.
     #[test]
     fn a_long_name_costs_no_table() {
         let long = "y".repeat(1 << 20);
-        let started = std::time::Instant::now();
+        let fold = fastest(5, || folded(&long));
+        let suggestion = fastest(5, || suggest(&long, PROJECTIONS));
         assert_eq!(suggest(&long, PROJECTIONS), None);
-        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert!(
+            suggestion <= fold.max(std::time::Duration::from_millis(1)) * 4,
+            "suggesting for a long name took {suggestion:?} against {fold:?} to fold it"
+        );
+    }
+
+    /// The least of `runs` timings of `work`.
+    fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> std::time::Duration {
+        (0..runs)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                std::hint::black_box(work());
+                start.elapsed()
+            })
+            .min()
+            .expect("at least one run")
     }
 }

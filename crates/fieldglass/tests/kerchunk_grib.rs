@@ -786,18 +786,39 @@ fn restated(ni: u32, nj: u32, points: u32, packed: u32, bits: u8) -> Vec<u8> {
 /// bits, which a decode would spend a gigabyte filling. The grid is compared
 /// with the array's before anything is decoded, so it is refused for the
 /// grid, at no cost.
+///
+/// The cost is held to the refusal of a small wrong grid, 64 by 64, timed in
+/// the same run (a slow or instrumented runner moves both): the huge one may
+/// cost at most ten times as much, though it states 16,384 times the points.
+/// Decoding it takes seconds in a debug build.
 #[cfg(feature = "grib2")]
 #[test]
 fn a_small_chunk_stating_a_huge_grid_is_refused_before_it_decodes() {
+    let small = restated(64, 64, 64 * 64, 64 * 64, 0);
     let huge = restated(8192, 8192, 8192 * 8192, 8192 * 8192, 0);
-    let started = std::time::Instant::now();
-    let (said, _) = refusal(&document(&REGULAR), &huge, "t2m");
+    let doc = document(&REGULAR);
+    let least = |object: &[u8]| {
+        (0..5)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                let _ = std::hint::black_box(refusal(&doc, object, "t2m"));
+                started.elapsed()
+            })
+            .min()
+            .expect("five runs")
+    };
+    let (small_cost, huge_cost) = (least(&small), least(&huge));
+    let (said, _) = refusal(&doc, &huge, "t2m");
     assert!(
         said.contains("8192 rows by 8192 columns, and the array declares 31 by 16"),
         "{said}"
     );
-    // A decode takes seconds in a debug build; the refusal, a parse.
-    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // `max` keeps a refusal too quick to measure from making the ceiling noise.
+    let ceiling = small_cost.max(std::time::Duration::from_millis(1)) * 10;
+    assert!(
+        huge_cost <= ceiling,
+        "the huge grid's refusal took {huge_cost:?}, against {small_cost:?} for a small one"
+    );
 }
 
 /// A message whose grid has the array's count but not its shape, such as
