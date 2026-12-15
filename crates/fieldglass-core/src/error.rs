@@ -409,8 +409,8 @@ impl FieldglassError {
     /// 64 bits wide can be valid, and it is
     /// [`UnsupportedSection`](Self::UnsupportedSection): not read by this
     /// build (#2155). A field wider than 64 bits is [`Parse`](Self::Parse),
-    /// as eccodes refuses it, since its decoders hold a packed value in a
-    /// 64-bit `long`.
+    /// as eccodes refuses one wider than the `long` it reads a packed value
+    /// into, 64 bits on 64-bit Linux and macOS.
     #[must_use]
     pub fn packed_width(what: &str, bits: u64) -> Self {
         if bits <= 64 {

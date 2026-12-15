@@ -76,21 +76,25 @@ fn assert_code(err: &Error, code: &str, what: &str) {
 const WIDTHS: [(u8, &str); 3] = [(33, "unsupported"), (64, "unsupported"), (65, "decode")];
 
 /// `fixture` with the octet at `at(bytes)` set to each of [`WIDTHS`]: the
-/// decode refuses it with that width's code.
-fn assert_widths(fixture: &str, at: impl Fn(&[u8]) -> usize, what: &str) {
+/// decode refuses it with that width's code, and a message that names
+/// `field`, so the field's own check refused it and not the bit reader's.
+fn assert_widths(fixture: &str, at: impl Fn(&[u8]) -> usize, field: &str) {
     let bytes = std::fs::read(fixture).unwrap_or_else(|e| panic!("{fixture}: {e}"));
     let at = at(&bytes);
     Session::open(bytes.clone())
         .expect("opens")
         .decode(0, &DecodeOptions::default())
-        .unwrap_or_else(|e| panic!("{what}: the unpatched fixture decodes: {e}"));
+        .unwrap_or_else(|e| panic!("{fixture}: the unpatched fixture decodes: {e}"));
     for (bits, code) in WIDTHS {
         let mut patched = bytes.clone();
         patched[at] = bits;
-        assert_code(
-            &decode_error(patched),
-            code,
-            &format!("{what}, {bits} bits"),
+        let err = decode_error(patched);
+        let what = format!("{fixture}, {bits} bits");
+        assert_code(&err, code, &what);
+        assert!(
+            err.message().contains(&format!("{field} of {bits} bits")),
+            "{what}: {}",
+            err.message()
         );
     }
 }
@@ -99,23 +103,37 @@ fn assert_widths(fixture: &str, at: impl Fn(&[u8]) -> usize, what: &str) {
 /// and decodes to a grid or to spectral coefficients.
 #[test]
 fn a_grib2_bits_per_value_from_33_to_64_is_unsupported() {
-    for (file, what) in [
-        ("regular_latlon_surface.grib2", "5.0 simple"),
-        ("complex_regular_latlon.grib2", "5.2 complex"),
+    // Complex packing (5.2, 5.3) packs its group references at bits per
+    // value, so the field that refuses is theirs.
+    for (file, field) in [
+        (
+            "regular_latlon_surface.grib2",
+            "simple packing: bits_per_value",
+        ),
+        ("complex_regular_latlon.grib2", "the group reference field"),
         (
             "complex_spd2_regular_latlon.grib2",
-            "5.3 complex with differencing",
+            "the group reference field",
         ),
-        ("jpeg2000_regular_latlon.grib2", "5.40 JPEG 2000"),
-        ("png_eta_lambert.grib2", "5.41 PNG"),
-        ("spectral_simple_t63.grib2", "5.50 spectral simple"),
-        ("spectral_complex_t63.grib2", "5.51 spectral complex"),
-        ("log_regular_latlon.grib2", "5.61 logarithmic"),
+        (
+            "jpeg2000_regular_latlon.grib2",
+            "JPEG 2000 packing: bits_per_value",
+        ),
+        ("png_eta_lambert.grib2", "PNG packing: bits_per_value"),
+        (
+            "spectral_simple_t63.grib2",
+            "spectral_simple: bits_per_value",
+        ),
+        (
+            "spectral_complex_t63.grib2",
+            "spectral_complex: bits_per_value",
+        ),
+        ("log_regular_latlon.grib2", "simple packing: bits_per_value"),
     ] {
         assert_widths(
             &format!("{GRIB2}/{file}"),
             |b| grib2_section(b, 5) + 19,
-            what,
+            field,
         );
     }
 }
@@ -139,7 +157,7 @@ fn a_run_length_width_from_33_to_64_is_unsupported() {
     assert_widths(
         &format!("{GRIB2}/runlength_regular_latlon.grib2"),
         |b| grib2_section(b, 5) + 11,
-        "5.200 run-length",
+        "run-length packing: bits_per_value",
     );
 }
 
@@ -149,12 +167,12 @@ fn a_run_length_width_from_33_to_64_is_unsupported() {
 #[test]
 fn a_second_order_field_width_from_33_to_64_is_unsupported() {
     let fixture = format!("{GRIB2}/second_order_regular_latlon.grib2");
-    for (octet, what) in [
-        (21, "widthOfFirstOrderValues"),
-        (30, "widthOfWidths"),
-        (31, "widthOfLengths"),
+    for (octet, field) in [
+        (21, "second-order packing: widthOfFirstOrderValues"),
+        (30, "second-order packing: widthOfWidths"),
+        (31, "second-order packing: widthOfLengths"),
     ] {
-        assert_widths(&fixture, |b| grib2_section(b, 5) + octet - 1, what);
+        assert_widths(&fixture, |b| grib2_section(b, 5) + octet - 1, field);
     }
 }
 
@@ -185,7 +203,7 @@ fn a_complex_group_width_from_33_to_64_is_unsupported() {
     assert_widths(
         &fixture,
         |b| grib2_section(b, 5) + 36,
-        "bits of the group widths",
+        "the group width field",
     );
     let bytes = std::fs::read(&fixture).unwrap();
     let at = grib2_section(&bytes, 5) + 35;
@@ -225,13 +243,20 @@ fn a_spatial_differencing_descriptor_over_four_octets_is_unsupported() {
 #[test]
 fn a_grib1_second_order_field_width_from_33_to_64_is_unsupported() {
     let fixture = format!("{GRIB1}/hand_second_order_SPD1.grib1");
-    for (octet, what) in [
-        (22, "widthOfWidths"),
-        (23, "widthOfLengths"),
-        (26, "widthOfSPD"),
+    for (octet, field) in [
+        (22, "BDS widthOfWidths"),
+        (23, "BDS widthOfLengths"),
+        (26, "BDS widthOfSPD"),
     ] {
-        assert_widths(&fixture, |b| grib1_bds(b) + octet - 1, what);
+        assert_widths(&fixture, |b| grib1_bds(b) + octet - 1, field);
     }
+    // 0 bits leaves the differencing values none: damage.
+    let mut bytes = std::fs::read(&fixture).unwrap();
+    let at = grib1_bds(&bytes) + 25;
+    bytes[at] = 0;
+    let err = decode_error(bytes);
+    assert_code(&err, "decode", "widthOfSPD 0");
+    assert!(err.message().contains("widthOfSPD=0"), "{}", err.message());
 }
 
 /// The conformance suite's `error_class/*` cases decode each message of these
@@ -278,17 +303,23 @@ fn each_error_class_fixture_is_refused_for_its_change() {
 /// first-order values of second-order packing, extended and classic.
 #[test]
 fn a_grib1_bits_per_value_from_33_to_64_is_unsupported() {
-    for (file, what) in [
-        ("j_consecutive_latlon.grib1", "simple"),
-        ("matrix_simple_cmc_wind.grib1", "matrix, one value a point"),
-        ("spectral_simple_t63.grib1", "spectral simple"),
-        ("spectral_complex_t63.grib1", "spectral complex"),
-        ("hand_second_order_SPD1.grib1", "second order"),
+    for (file, field) in [
+        ("j_consecutive_latlon.grib1", "BDS bits_per_value"),
+        (
+            "matrix_simple_cmc_wind.grib1",
+            "grid_simple_matrix bits_per_value",
+        ),
+        ("spectral_simple_t63.grib1", "spectral BDS bits_per_value"),
+        ("spectral_complex_t63.grib1", "spectral BDS bits_per_value"),
+        (
+            "hand_second_order_SPD1.grib1",
+            "BDS widthOfFirstOrderValues",
+        ),
         (
             "hand_second_order_general_grib1.grib1",
-            "classic second order",
+            "BDS widthOfFirstOrderValues",
         ),
     ] {
-        assert_widths(&format!("{GRIB1}/{file}"), |b| grib1_bds(b) + 10, what);
+        assert_widths(&format!("{GRIB1}/{file}"), |b| grib1_bds(b) + 10, field);
     }
 }

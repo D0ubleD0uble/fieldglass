@@ -586,6 +586,40 @@ mod tests {
         assert_eq!(present, want);
     }
 
+    /// The check ahead of the allocations refuses a group wider than 32
+    /// bits as the decoder does (#2155): 33 to 64 bits is a width this build
+    /// does not read, wider is damage. The group is large beside the section,
+    /// so the check's full pass runs; without its own width check it would
+    /// count the group's bits and call the section short instead.
+    #[test]
+    fn a_wide_group_is_refused_by_its_width_ahead_of_the_allocations() {
+        let count = 60_000u16;
+        let expected_count = usize::from(count) + 1;
+        for (width, unsupported) in [(40u8, true), (65, false)] {
+            let (mut bds, header) = zero_width_spd1_bds(count, 33);
+            bds[28] = width; // groupWidths[0]
+            let err = decode(
+                &bds,
+                &header,
+                0,
+                None,
+                expected_count,
+                StoredRuns::Uniform(expected_count),
+            )
+            .expect_err("refused");
+            assert!(
+                err.to_string()
+                    .contains(&format!("group 0 of {width} bits")),
+                "{err}"
+            );
+            assert_eq!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                unsupported,
+                "{width} bits: {err:?}"
+            );
+        }
+    }
+
     #[test]
     fn rejects_n2_past_section_end() {
         // The relaxed guard must still catch a genuinely out-of-bounds N2.
