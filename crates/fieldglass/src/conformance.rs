@@ -1735,6 +1735,32 @@ pub fn cases() -> Vec<Case> {
             ..Args::default()
         },
     });
+    // A color range that is inverted, refused the same way by every operation
+    // that takes one (#1193): the code and the `rangeRefusal`, which the
+    // browser's `contours` once did not carry to its caller while the addon's
+    // did. `render` is the one the Node addon's runner compares; `contours` is
+    // the one it does not.
+    for (id, op) in [
+        ("error/invalid_option_range/render", Op::Render),
+        ("error/invalid_option_range/contours", Op::Contours),
+        ("error/invalid_option_range/palette", Op::Palette),
+    ] {
+        out.push(Case {
+            id: id.to_string(),
+            fixture: latlon.clone(),
+            op,
+            args: Args {
+                // `contours` takes the range half of the options only, and
+                // refuses a `colormap` or `reversed` as an unknown key.
+                colormap: (op != Op::Contours).then(|| "viridis".to_string()),
+                reversed: (op != Op::Contours).then_some(false),
+                scale: Some(crate::ScaleMode::Linear),
+                range_min: Some(400.0),
+                range_max: Some(200.0),
+                ..Args::default()
+            },
+        });
+    }
     out.push(Case {
         id: "error/invalid_option".to_string(),
         fixture: latlon.clone(),
@@ -3008,6 +3034,12 @@ fn error_value(e: &Error) -> Value {
     let mut error = json!({ "code": e.code(), "hasMessage": !e.message().is_empty() });
     if let Error::AmbiguousVariable { candidates, .. } = e {
         error["candidates"] = json!(candidates);
+    }
+    // The fields of a refused color range, which a host branches on and
+    // which the code alone does not say (#1193): the reason, the end, the
+    // value given and the field's own ends.
+    if let Some(refusal) = e.range_refusal() {
+        error["rangeRefusal"] = json!(refusal);
     }
     // Whether a newer Fieldglass wrote the view, which a host words as
     // "update" rather than "damaged" (#1528).

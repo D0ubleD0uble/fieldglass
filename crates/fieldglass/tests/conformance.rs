@@ -357,6 +357,11 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // A decode options object no host can read (#1073): refused with the
     // code, on every host.
     "error/invalid_option_dtype",
+    // An inverted color range, refused with its `rangeRefusal` by the three
+    // operations that take one (#1193).
+    "error/invalid_option_range/contours",
+    "error/invalid_option_range/palette",
+    "error/invalid_option_range/render",
     // A colormap table sent beside a colormap name (#236): refused rather than
     // choosing one, by every host.
     "error/invalid_option_table_and_name",
