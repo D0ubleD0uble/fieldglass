@@ -217,7 +217,9 @@ mod tests {
     fn zero_bits_is_a_constant_field() {
         // As in every simple packing, and as GRIB1 reads it (#2155): each set
         // cell is R·10^-D, here 7 with D = 1, and a cleared one is missing.
-        let t = template(1, 3, 70.0, 0, 1, 0, 2);
+        // E = 2000 makes 2^E infinite, so reading a 0-bit X and scaling it
+        // would give 0·∞, NaN: the constant is R·10^-D alone.
+        let t = template(1, 3, 70.0, 2000, 1, 0, 2);
         let ds = ds_payload(&[true, false, true], &[], 0);
         let out = decode_matrix_of_values(&ds, &t, None, 1).unwrap();
         assert_eq!(out, [Some(7.0), None, Some(7.0)]);

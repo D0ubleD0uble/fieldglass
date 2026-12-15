@@ -210,13 +210,16 @@ fn checks_bits_per_value_before_the_datum_as_grib2_does() {
 }
 
 /// The matrix-of-values fixture with BDS octet 11, bits per value, set to
-/// `bits`, and its reference value (octets 7-10) set to 2.5, so a constant
-/// field is told apart from the fixture's reference of 0.
+/// `bits`, its reference value (octets 7-10) set to 2.5, so a constant field
+/// is told apart from the fixture's reference of 0, and its binary scale
+/// factor (octets 5-6) to 2000, so 2^E is infinite and a 0-bit value scaled
+/// by it would be 0·∞, NaN, where the constant is R·10^-D alone.
 fn matrix_of_values_with_bits(bits: u8) -> Grib1Reader {
     let reader =
         Grib1Reader::from_bytes(MATRIX_OF_VALUES_FIXTURE.to_vec()).expect("fixture parses");
     let bds = reader.messages()[0].bds_range().start as usize;
     let mut bytes = MATRIX_OF_VALUES_FIXTURE.to_vec();
+    bytes[bds + 4..bds + 6].copy_from_slice(&2000u16.to_be_bytes()); // E
     bytes[bds + 6..bds + 10].copy_from_slice(&[0x41, 0x28, 0x00, 0x00]); // IBM 2.5
     bytes[bds + 10] = bits;
     Grib1Reader::from_bytes(bytes).expect("the edit keeps the framing")
