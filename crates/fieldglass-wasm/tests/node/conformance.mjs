@@ -16,7 +16,7 @@
 //   fieldglass-napi/src/conformance_host   the napi handles
 //   this file                              the browser bundle, from Node
 //
-// It is a CI gate, not a manual check: unlike `parity.mjs` it needs no sample
+// It is a CI gate, not a manual check: it needs no sample
 // corpus, only the committed fixtures and a built `pkg/nodejs`. It therefore
 // fails loudly when the bundle is missing rather than skipping — a conformance
 // runner that quietly compared nothing is worse than none.
