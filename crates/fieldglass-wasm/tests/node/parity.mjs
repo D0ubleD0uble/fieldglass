@@ -9,14 +9,23 @@
 // exactly the class the Rust suite cannot see because it only ever runs on the
 // host.
 //
-// This is a CI check (the `range-hosts` job, #1193). By default it reads two
+// This is a CI check (the `range-hosts` job, #1193). By default it reads four
 // committed fixtures, so it needs no sample corpus:
 //   hrrr_complex_spd_lambert.grib2   5.3 complex packing with spatial
-//                                    differencing, Lambert
-//   rap_jpeg2000_lambert.grib2       5.40 JPEG 2000, Lambert
-// They come from the same HRRR and RAP sources, with the same packings, as
+//                                    differencing, Lambert, D=0
+//   rap_jpeg2000_lambert.grib2       5.40 JPEG 2000, Lambert, D=0
+//   gfs_c255_latlon.grib2            5.3, D=1 (the 10^-D scaling), with a
+//                                    bitmap (7,665 of 10,512 cells missing)
+//   icon_d2_t_2m.grib2               5.42 CCSDS, with 16,968 cells missing
+// That reaches decimal scaling, masks and three packings. The HRRR and RAP
+// files come from the same sources, with the same packings, as
 // `samples/hrrr.grib2` and `samples/rap.grib2`. Name other files (for example
 // fresh ones from `tools/fetch_samples.sh`) to compare those instead.
+//
+// What it does not reach: values only, so the grid's georeferencing and
+// projection are not compared, and no fixture is larger than 2^32 bits, so a
+// 32-bit offset overflow on wasm is not exercised. Values are compared with
+// `Object.is`, so +0 against -0 counts as a difference.
 //
 // It fails loudly when the addon, the wasm build or a file is missing rather
 // than skipping: a parity check that quietly passes because it compared
@@ -47,7 +56,12 @@ const WASM = join(repoRoot, flag('--pkg', 'crates/fieldglass-wasm/pkg/nodejs'), 
 const FIXTURES = join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures');
 const SAMPLES = args.length
   ? args.map((a) => resolve(a))
-  : ['hrrr_complex_spd_lambert.grib2', 'rap_jpeg2000_lambert.grib2'].map((f) => join(FIXTURES, f));
+  : [
+      'hrrr_complex_spd_lambert.grib2',
+      'rap_jpeg2000_lambert.grib2',
+      'gfs_c255_latlon.grib2',
+      'icon_d2_t_2m.grib2',
+    ].map((f) => join(FIXTURES, f));
 
 function require_file(path, how) {
   if (!existsSync(path)) {
@@ -63,6 +77,7 @@ require_file(WASM, 'crates/fieldglass-wasm/build.sh nodejs');
 const native = require(ADDON);
 const wasm = require(WASM);
 
+const show = (x) => (Object.is(x, -0) ? '-0' : String(x));
 let failures = 0;
 let comparedCells = 0;
 
@@ -93,6 +108,7 @@ for (const rel of SAMPLES) {
   }
 
   const before = comparedCells;
+  let missing = 0;
   let maskDiff = 0;
   let valueDiff = 0;
   let firstDiff = null;
@@ -105,9 +121,17 @@ for (const rel of SAMPLES) {
       maskDiff++;
       continue;
     }
-    if (!wasmPresent) continue;
+    if (!wasmPresent) {
+      missing++;
+      continue;
+    }
     comparedCells++;
-    if (values[k] !== nativeGrid.values[k]) {
+    // Object.is, so +0 against -0 is a difference; a present NaN is one too.
+    if (
+      !Object.is(values[k], nativeGrid.values[k]) ||
+      Number.isNaN(values[k]) ||
+      Number.isNaN(nativeGrid.values[k])
+    ) {
       valueDiff++;
       if (firstDiff === null) firstDiff = { k, wasm: values[k], native: nativeGrid.values[k] };
     }
@@ -117,7 +141,7 @@ for (const rel of SAMPLES) {
   if (valueDiff) {
     problems.push(
       `${valueDiff} of ${n} values differ; first at ${firstDiff.k}: ` +
-        `wasm ${firstDiff.wasm}, native ${firstDiff.native}`,
+        `wasm ${show(firstDiff.wasm)}, native ${show(firstDiff.native)}`,
     );
   }
 
@@ -128,7 +152,7 @@ for (const rel of SAMPLES) {
     const grid = field.georef();
     console.log(
       `ok   ${label}: ${field.ni()}x${field.nj()} ${grid.kind}, ` +
-        `${n} values identical, dtype ${field.dtype()}`,
+        `${n - missing} present cells identical, ${missing} missing on both, dtype ${field.dtype()}`,
     );
   }
 

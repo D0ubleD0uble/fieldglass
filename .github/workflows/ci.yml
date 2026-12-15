@@ -654,8 +654,8 @@ jobs:
             --addon artifacts/napi-addon/fieldglass.linux-x64-gnu.node \
             --pkg artifacts/wasm-nodejs
 
-      # Every present cell of two committed fixtures (5.3 and 5.40, both
-      # Lambert), addon against wasm (#1193).
+      # Every present cell of four committed fixtures (5.3, 5.40 and 5.42,
+      # with masks and decimal scaling), addon against wasm (#1193).
       - name: Decoded values through both hosts
         run: |
           node crates/fieldglass-wasm/tests/node/parity.mjs \
