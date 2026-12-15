@@ -14913,7 +14913,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -14958,7 +14968,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -15008,7 +15028,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -15053,7 +15083,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -15103,7 +15143,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21551,7 +21601,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21596,7 +21656,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21646,7 +21716,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21691,7 +21771,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21741,7 +21831,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21954,7 +22054,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -21999,7 +22109,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -22204,7 +22324,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -22253,7 +22383,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -28541,7 +28681,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -28589,7 +28739,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -28809,7 +28969,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -28861,7 +29031,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -30625,7 +30805,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -30672,7 +30862,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -30887,7 +31087,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -30938,7 +31148,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -39112,7 +39332,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 1,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 9999,
+          "rangeRefusal": null
         }
       }
     },
@@ -39156,8 +39380,13 @@
       },
       "expect": {
         "error": {
+          "called": "messageListing",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "variables",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "variables",
+          "rangeRefusal": null
         }
       }
     },
@@ -39833,7 +40062,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 14,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 14,
+          "rangeRefusal": null
         }
       }
     },
@@ -40218,7 +40451,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 8,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 8,
+          "rangeRefusal": null
         }
       }
     },
@@ -40312,7 +40549,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 14,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 14,
+          "rangeRefusal": null
         }
       }
     },
@@ -41414,7 +41655,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 2,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 9,
+          "rangeRefusal": null
         }
       }
     },
@@ -42396,7 +42641,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -42451,7 +42698,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -42826,7 +43075,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -42880,7 +43131,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -42934,7 +43187,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -42983,8 +43238,13 @@
       },
       "expect": {
         "error": {
+          "called": "findMessages",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "variables",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "variable",
+          "rangeRefusal": null
         }
       }
     },
@@ -43313,7 +43573,10 @@
             "forecast/t2m"
           ],
           "code": "ambiguous_variable",
-          "hasMessage": true
+          "hasHelp": true,
+          "hasMessage": true,
+          "rangeRefusal": null,
+          "variable": "t2m"
         }
       }
     },
@@ -43358,7 +43621,10 @@
       "expect": {
         "error": {
           "code": "no_such_variable",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null,
+          "variable": "/t2m"
         }
       }
     },
@@ -43554,7 +43820,10 @@
       "expect": {
         "error": {
           "code": "no_such_variable",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null,
+          "variable": "SST"
         }
       }
     },
@@ -43598,8 +43867,13 @@
       },
       "expect": {
         "error": {
+          "called": "variable",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "messages",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "findMessages",
+          "rangeRefusal": null
         }
       }
     },
@@ -45018,7 +45292,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -45342,7 +45626,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -45666,7 +45960,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 2,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -48962,7 +49266,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -49007,7 +49313,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49294,7 +49610,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49339,7 +49665,9 @@
       "expect": {
         "error": {
           "code": "unsupported_format",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -49384,7 +49712,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 1,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 9999,
+          "rangeRefusal": null
         }
       }
     },
@@ -49429,7 +49761,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 0,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49474,7 +49816,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49519,7 +49871,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 178,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": 7,
+            "template": "5.4",
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49564,7 +49926,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 2349,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": 7,
+            "template": "5.4",
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49609,7 +49981,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 4555,
+            "fieldInMessage": null,
+            "messageIndex": 2,
+            "section": 7,
+            "template": "5.2",
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49654,7 +50036,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 5656,
+            "fieldInMessage": null,
+            "messageIndex": 3,
+            "section": 7,
+            "template": "5.3",
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49699,7 +50091,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 6770,
+            "fieldInMessage": null,
+            "messageIndex": 4,
+            "section": 7,
+            "template": "5.0",
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49744,7 +50146,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49789,7 +50201,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49834,7 +50256,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 196,
+            "fieldInMessage": null,
+            "messageIndex": 2,
+            "section": 4,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -49878,8 +50310,21 @@
       },
       "expect": {
         "error": {
+          "at": 1184,
           "code": "short_read",
-          "hasMessage": true
+          "got": 3,
+          "hasHelp": true,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 0,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null,
+          "wanted": 4
         }
       }
     },
@@ -49926,7 +50371,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -49973,7 +50420,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -50787,7 +51236,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -50832,6 +51283,7 @@
       "expect": {
         "error": {
           "code": "invalid_option",
+          "hasHelp": false,
           "hasMessage": true,
           "rangeRefusal": {
             "end": "both",
@@ -50884,6 +51336,7 @@
       "expect": {
         "error": {
           "code": "invalid_option",
+          "hasHelp": false,
           "hasMessage": true,
           "rangeRefusal": {
             "end": "both",
@@ -50936,6 +51389,7 @@
       "expect": {
         "error": {
           "code": "invalid_option",
+          "hasHelp": false,
           "hasMessage": true,
           "rangeRefusal": {
             "end": "both",
@@ -50988,7 +51442,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -51033,7 +51489,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -51077,8 +51543,13 @@
       },
       "expect": {
         "error": {
+          "called": "decode",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "variables",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "decodeSlice",
+          "rangeRefusal": null
         }
       }
     },
@@ -51125,8 +51596,13 @@
       },
       "expect": {
         "error": {
+          "called": "decodeSlice",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "messages",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "decode",
+          "rangeRefusal": null
         }
       }
     },
@@ -51927,7 +52403,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 4,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 4,
+          "rangeRefusal": null
         }
       }
     },
@@ -51972,7 +52452,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 4,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 4,
+          "rangeRefusal": null
         }
       }
     },
@@ -52217,7 +52701,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 4,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 4,
+          "rangeRefusal": null
         }
       }
     },
@@ -52262,7 +52750,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 4,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 4,
+          "rangeRefusal": null
         }
       }
     },
@@ -52347,7 +52839,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 2,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 9,
+          "rangeRefusal": null
         }
       }
     },
@@ -53156,7 +53652,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": "all_nan"
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -53204,7 +53710,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": "hole"
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -53252,7 +53768,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": "infinite_end"
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -53428,7 +53954,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": "masked"
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -54238,7 +54774,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": "bz"
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -54521,7 +55067,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -54571,7 +55119,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 2,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 99,
+          "rangeRefusal": null
         }
       }
     },
@@ -54621,7 +55173,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -54669,7 +55223,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -54719,7 +55283,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -54769,7 +55335,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -54816,8 +55384,13 @@
       },
       "expect": {
         "error": {
+          "called": "decodeLine",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "messages",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "decode",
+          "rangeRefusal": null
         }
       }
     },
@@ -54865,7 +55438,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -54915,7 +55490,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -54965,7 +55542,11 @@
       "expect": {
         "error": {
           "code": "no_such_message",
-          "hasMessage": true
+          "count": 2,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 99,
+          "rangeRefusal": null
         }
       }
     },
@@ -55010,7 +55591,10 @@
       "expect": {
         "error": {
           "code": "closed",
-          "hasMessage": true
+          "hasHelp": true,
+          "hasMessage": true,
+          "rangeRefusal": null,
+          "what": "handle"
         }
       }
     },
@@ -55055,7 +55639,10 @@
       "expect": {
         "error": {
           "code": "closed",
-          "hasMessage": true
+          "hasHelp": true,
+          "hasMessage": true,
+          "rangeRefusal": null,
+          "what": "handle"
         }
       }
     },
@@ -55102,7 +55689,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55149,7 +55738,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55196,7 +55787,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55244,7 +55837,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55291,7 +55886,9 @@
       "expect": {
         "error": {
           "code": "unsupported_format",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55338,7 +55935,9 @@
       "expect": {
         "error": {
           "code": "unsupported_format",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55385,7 +55984,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55432,7 +56033,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55479,7 +56082,9 @@
       "expect": {
         "error": {
           "code": "invalid_option",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -55526,7 +56131,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -55573,7 +56188,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -55620,7 +56245,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -55666,8 +56301,13 @@
       },
       "expect": {
         "error": {
+          "called": "attachGrid",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "variables",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -55713,8 +56353,13 @@
       },
       "expect": {
         "error": {
+          "called": "attachGrid",
           "code": "wrong_addressing",
-          "hasMessage": true
+          "expected": "variables",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -55801,6 +56446,7 @@
         },
         "fieldglass": "0.7.0",
         "overlays": {
+          "arrows": null,
           "contours": {
             "color": null,
             "interval": 10.0,
@@ -55810,7 +56456,7 @@
           },
           "graticuleSpacing": 15.0,
           "layers": {
-            "coastline": {
+            "coastlines": {
               "color": "#ff8800",
               "on": true,
               "width": 1.5
@@ -55820,8 +56466,7 @@
               "on": true,
               "width": null
             }
-          },
-          "vectors": null
+          }
         },
         "plots": {
           "line": false,
@@ -55881,7 +56526,7 @@
         },
         "source": {
           "kind": "file",
-          "uri": "gfs_0p25_rh_2mb.grib2"
+          "uri": "./gfs_0p25_rh_2mb.grib2"
         },
         "version": 2
       }
@@ -56139,6 +56784,7 @@
         },
         "fieldglass": "0.7.0",
         "overlays": {
+          "arrows": null,
           "contours": {
             "color": null,
             "interval": 10.0,
@@ -56148,7 +56794,7 @@
           },
           "graticuleSpacing": 15.0,
           "layers": {
-            "coastline": {
+            "coastlines": {
               "color": "#ff8800",
               "on": true,
               "width": 1.5
@@ -56158,8 +56804,7 @@
               "on": true,
               "width": null
             }
-          },
-          "vectors": null
+          }
         },
         "plots": {
           "line": false,
@@ -56219,7 +56864,7 @@
         },
         "source": {
           "kind": "file",
-          "uri": "gfs_0p25_rh_2mb.grib2"
+          "uri": "./gfs_0p25_rh_2mb.grib2"
         },
         "version": 2
       }
@@ -56269,10 +56914,7 @@
         "compare": null,
         "fieldglass": "0.7.0",
         "overlays": {
-          "contours": null,
-          "graticuleSpacing": null,
-          "layers": {},
-          "vectors": {
+          "arrows": {
             "color": null,
             "on": true,
             "picked": true,
@@ -56352,7 +56994,10 @@
               "kind": "message"
             },
             "width": 1.0
-          }
+          },
+          "contours": null,
+          "graticuleSpacing": null,
+          "layers": {}
         },
         "plots": null,
         "projection": null,
@@ -56447,10 +57092,7 @@
         "compare": null,
         "fieldglass": "0.7.0",
         "overlays": {
-          "contours": null,
-          "graticuleSpacing": null,
-          "layers": {},
-          "vectors": {
+          "arrows": {
             "color": "#202020",
             "on": true,
             "picked": false,
@@ -56478,7 +57120,10 @@
               "y": "lat"
             },
             "width": null
-          }
+          },
+          "contours": null,
+          "graticuleSpacing": null,
+          "layers": {}
         },
         "plots": null,
         "projection": null,
@@ -56543,9 +57188,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": true,
           "hasMessage": true,
           "newerVersion": 3,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -56590,9 +57237,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -56637,9 +57286,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -56684,9 +57335,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -56731,9 +57384,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": true,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": "99.0.0"
+          "newerWriter": "99.0.0",
+          "rangeRefusal": null
         }
       }
     },
@@ -56778,9 +57433,501 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/identity_wrong_type",
+      "fixture": "fieldglass/tests/fixtures/views/identity_wrong_type.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/empty_axis",
+      "fixture": "fieldglass/tests/fixtures/views/empty_axis.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/blank_uri",
+      "fixture": "fieldglass/tests/fixtures/views/blank_uri.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/inverted_window",
+      "fixture": "fieldglass/tests/fixtures/views/inverted_window.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/inverted_range",
+      "fixture": "fieldglass/tests/fixtures/views/inverted_range.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/equal_range",
+      "fixture": "fieldglass/tests/fixtures/views/equal_range.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/equal_window",
+      "fixture": "fieldglass/tests/fixtures/views/equal_window.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/inverted_lon_window",
+      "fixture": "fieldglass/tests/fixtures/views/inverted_lon_window.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/empty_surface",
+      "fixture": "fieldglass/tests/fixtures/views/empty_surface.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "view/error/read/partial_surface",
+      "fixture": "fieldglass/tests/fixtures/views/partial_surface.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_view",
+          "hasHelp": false,
+          "hasMessage": true,
+          "newerVersion": null,
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -56825,9 +57972,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -56915,6 +58064,7 @@
           },
           "fieldglass": "0.7.0",
           "overlays": {
+            "arrows": null,
             "contours": {
               "color": null,
               "interval": 10.0,
@@ -56924,7 +58074,7 @@
             },
             "graticuleSpacing": 15.0,
             "layers": {
-              "coastline": {
+              "coastlines": {
                 "color": "#ff8800",
                 "on": true,
                 "width": 1.5
@@ -56934,8 +58084,7 @@
                 "on": true,
                 "width": null
               }
-            },
-            "vectors": null
+            }
           },
           "plots": {
             "line": false,
@@ -56995,7 +58144,7 @@
           },
           "source": {
             "kind": "file",
-            "uri": "gfs_0p25_rh_2mb.grib2"
+            "uri": "./gfs_0p25_rh_2mb.grib2"
           },
           "version": 2
         }
@@ -57084,7 +58233,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -57129,7 +58288,17 @@
       "expect": {
         "error": {
           "code": "decode",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -57174,9 +58343,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57221,7 +58392,17 @@
       "expect": {
         "error": {
           "code": "unsupported",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
         }
       }
     },
@@ -57266,9 +58447,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57313,7 +58496,9 @@
       "expect": {
         "error": {
           "code": "unsupported_format",
-          "hasMessage": true
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
         }
       }
     },
@@ -57560,9 +58745,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     }

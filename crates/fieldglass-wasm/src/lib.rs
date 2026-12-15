@@ -149,7 +149,12 @@ pub fn glsl_snippet() -> String {
 /// `not_fetched`, `detail` and the rest; `help`, what a caller can do, or
 /// `null`; and `cause`, an `Error` holding the reader's error behind it when
 /// there is one. The Node addon throws the same shape.
+///
+/// A `wrong_addressing` error names the calls by this module's names
+/// (`fieldglass::Error::in_javascript`), in its `called`, `instead` and
+/// `message` (#2144).
 fn throw(e: fieldglass::Error) -> JsValue {
+    let e = e.in_javascript();
     let err = js_sys::Error::new(&e.message());
     err.set_name("FieldglassError");
     let set = |key: &str, value: &JsValue| {
@@ -563,7 +568,9 @@ impl Handle {
     /// `Handle.dimensions` and `decodeSlice`. Asking one mode's
     /// question of the other throws `wrong_addressing` naming the call to make
     /// instead, rather than an index error that would blame the number when the
-    /// question was wrong.
+    /// question was wrong. It names the call by its name on this `Handle`, in
+    /// its message and in `instead` (`null` when there is none), and the call
+    /// made in `called`.
     #[wasm_bindgen(unchecked_return_type = "Addressing")]
     pub fn addressing(&self) -> Result<JsValue, JsValue> {
         to_js(&self.session()?.addressing())

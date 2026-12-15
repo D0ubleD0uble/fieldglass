@@ -2306,6 +2306,23 @@ fn view_cases() -> Vec<Case> {
             "error/read/arrows_elsewhere",
             "arrows_elsewhere.fgview.json",
         ),
+        // Values wrong whoever wrote them (#2149).
+        read(
+            "error/read/identity_wrong_type",
+            "identity_wrong_type.fgview.json",
+        ),
+        read("error/read/empty_axis", "empty_axis.fgview.json"),
+        read("error/read/blank_uri", "blank_uri.fgview.json"),
+        read("error/read/inverted_window", "inverted_window.fgview.json"),
+        read("error/read/inverted_range", "inverted_range.fgview.json"),
+        read("error/read/equal_range", "equal_range.fgview.json"),
+        read("error/read/equal_window", "equal_window.fgview.json"),
+        read(
+            "error/read/inverted_lon_window",
+            "inverted_lon_window.fgview.json",
+        ),
+        read("error/read/empty_surface", "empty_surface.fgview.json"),
+        read("error/read/partial_surface", "partial_surface.fgview.json"),
         case(
             "error/read/not_json",
             "message.fgview.json",
@@ -3067,33 +3084,32 @@ fn axis_value(axis: &AxisValues) -> Value {
 
 /// The observation for a failed call.
 ///
-/// The message is deliberately reduced to "is there one": `code` is the stable
-/// half of the contract and `message` is prose a reword should not redden. An
-/// `ambiguous_variable` refusal adds its `candidates`, which are data a host
-/// offers its user rather than prose (#1071).
+/// The error as both JavaScript hosts throw it ([`Error::in_javascript`]):
+/// its whole wire form, `code` and every field, with the `rangeRefusal` the
+/// hosts set on every error, less the prose (#2144).
+///
+/// The prose is reduced to "is there one": `detail` is dropped, and
+/// `hasMessage` and `hasHelp` stand for `message` and `help`, which a reword
+/// should not redden. Every other field is data a host branches on or offers
+/// its user, such as an `ambiguous_variable`'s `candidates` (#1071), a refused
+/// color range's `rangeRefusal` (#1193), a refused view's `newerVersion`
+/// (#1528), the `location` of a reader's error (#1072), and the calls a
+/// `wrong_addressing` error names, so all of it is compared. Recording the
+/// wire form whole, rather than a field per error, means a field a variant
+/// gains is compared from the next recording on.
 fn error_value(e: &Error) -> Value {
-    let mut error = json!({ "code": e.code(), "hasMessage": !e.message().is_empty() });
-    if let Error::AmbiguousVariable { candidates, .. } = e {
-        error["candidates"] = json!(candidates);
-    }
-    // The fields of a refused color range, which a host branches on and
-    // which the code alone does not say (#1193): the reason, the end, the
-    // value given and the field's own ends.
-    if let Some(refusal) = e.range_refusal() {
-        error["rangeRefusal"] = json!(refusal);
-    }
-    // Whether a newer Fieldglass wrote the view, which a host words as
-    // "update" rather than "damaged" (#1528).
-    // And whether a newer Fieldglass wrote one refused at this version.
-    if let Error::InvalidView {
-        newer_version,
-        newer_writer,
-        ..
-    } = e
-    {
-        error["newerVersion"] = json!(newer_version);
-        error["newerWriter"] = json!(newer_writer);
-    }
+    let e = e.clone().in_javascript();
+    let mut error = match serde_json::to_value(&e) {
+        Ok(Value::Object(fields)) => fields,
+        // A unit variant still serializes as an object, by its tag.
+        _ => serde_json::Map::new(),
+    };
+    error.remove("detail");
+    error.insert("code".to_string(), json!(e.code()));
+    // Both hosts set it on every error, `null` but on a refused color range.
+    error.insert("rangeRefusal".to_string(), json!(e.range_refusal()));
+    error.insert("hasMessage".to_string(), json!(!e.message().is_empty()));
+    error.insert("hasHelp".to_string(), json!(e.help().is_some()));
     json!({ "error": error })
 }
 

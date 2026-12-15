@@ -20,7 +20,7 @@
     "layers": {},
     "graticuleSpacing": null,
     "contours": null,
-    "vectors": {
+    "arrows": {
       "on": true,
       "u": {
         "kind": "variable",

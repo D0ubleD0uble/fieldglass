@@ -388,10 +388,10 @@ pub use session::{
 /// A view as a document: which field, and how it is drawn (#1528).
 #[cfg(feature = "view")]
 pub use view::{
-    IDENTITY_KEYS, VIEW_PNG_KEYWORD, VIEW_VERSION, ViewAnimation, ViewCamera, ViewColormap,
-    ViewCompare, ViewContours, ViewLayer, ViewMode, ViewOverlays, ViewPlots, ViewProjection,
-    ViewRange, ViewSelection, ViewSource, ViewSpec, ViewVectors, png_with_view, read_view,
-    view_in_png, write_view,
+    IDENTITY_KEYS, MessageIdentity, VIEW_PNG_KEYWORD, VIEW_VERSION, ViewAnimation, ViewArrows,
+    ViewCamera, ViewColormap, ViewCompare, ViewContours, ViewLayer, ViewMode, ViewOverlays,
+    ViewPlots, ViewProjection, ViewRange, ViewSelection, ViewSource, ViewSpec, png_with_view,
+    read_view, view_in_png, write_view,
 };
 
 // The seams a **host** implements, and the error they return. `Session::open`

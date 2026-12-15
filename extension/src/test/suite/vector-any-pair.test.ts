@@ -727,7 +727,7 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       );
       assert.deepStrictEqual(drawn.result.pair, [3, 4]);
       const view = await copiedView(panel);
-      const vectors = view.overlays?.vectors;
+      const vectors = view.overlays?.arrows;
       assert.ok(vectors, "the view has arrows");
       assert.strictEqual(vectors.on, true);
       assert.strictEqual(vectors.picked, true, "the user picked the pair");
@@ -751,7 +751,7 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       const controls = await back.controls();
       assert.deepStrictEqual([controls["vector-field-u"], controls["vector-field-v"]], ["3", "4"]);
       const reread = await copiedView(back);
-      assert.deepStrictEqual(reread.overlays?.vectors, { ...vectors }, "and the same view of them");
+      assert.deepStrictEqual(reread.overlays?.arrows, { ...vectors }, "and the same view of them");
     } finally {
       back?.dispose();
       panel.dispose();
@@ -791,7 +791,7 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
         "v10 and u10",
       );
       const view = await copiedView(panel);
-      const vectors = view.overlays?.vectors;
+      const vectors = view.overlays?.arrows;
       assert.ok(vectors, "the view has arrows");
       const map = view.selection as { kind: string; y: string; x: string; indices: Record<string, number> };
       assert.deepStrictEqual(vectors.u, { kind: "variable", variable: "v10", y: map.y, x: map.x, indices: map.indices });

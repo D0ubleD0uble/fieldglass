@@ -1,0 +1,129 @@
+{
+  "version": 2,
+  "fieldglass": "0.7.0",
+  "source": {
+    "kind": "file",
+    "uri": "./gfs_0p25_rh_2mb.grib2"
+  },
+  "selection": {
+    "kind": "message",
+    "index": 0,
+    "identity": {
+      "dataPoints": 1038240,
+      "derivedForecast": null,
+      "dimensions": [
+        1440,
+        721
+      ],
+      "discipline": 0,
+      "edition": "grib2",
+      "ensembleMember": null,
+      "ensembleType": null,
+      "firstSurface": {
+        "scaleFactor": 0,
+        "scaledValue": 200,
+        "surfaceType": 100
+      },
+      "forecastTime": 0,
+      "forecastTimeUnit": 1,
+      "gridTemplate": 0,
+      "localCentre": null,
+      "parameterCategory": "1",
+      "parameterNumber": 1,
+      "productOctets": null,
+      "productTemplate": 0,
+      "rangeEnd": null,
+      "referenceTime": "2026-09-04T00:00:00Z",
+      "secondSurface": {
+        "scaleFactor": 0,
+        "scaledValue": 0,
+        "surfaceType": 255
+      },
+      "statistics": []
+    }
+  },
+  "colormap": {
+    "name": "viridis",
+    "reverse": true
+  },
+  "scaleMode": "log10",
+  "range": {
+    "mode": "manual",
+    "min": 0.5,
+    "max": 100.0
+  },
+  "projection": {
+    "target": "polar_stereographic",
+    "preset": "south",
+    "centerLat": null,
+    "centerLon": -45.0,
+    "resampling": "bilinear",
+    "orientation": "flipped"
+  },
+  "camera": {
+    "mode": "auto",
+    "latMin": null,
+    "latMax": null,
+    "lonMin": null,
+    "lonMax": null
+  },
+  "overlays": {
+    "layers": {
+      "coastlines": {
+        "on": true,
+        "color": "#ff8800",
+        "width": 1.5
+      },
+      "graticule": {
+        "on": true,
+        "color": null,
+        "width": null
+      }
+    },
+    "graticuleSpacing": 15.0,
+    "contours": {
+      "on": true,
+      "color": null,
+      "width": 0.8,
+      "interval": 10.0,
+      "only": false
+    },
+    "arrows": null
+  },
+  "compare": {
+    "op": "a_minus_b",
+    "fieldB": {
+      "kind": "message",
+      "index": 0,
+      "identity": {
+        "dimensions": [
+          135,
+          95
+        ],
+        "edition": "grib1",
+        "extensionOctets": "000000000000000000000000",
+        "gridNumber": null,
+        "gridType": 5,
+        "levelOctets": [
+          1,
+          44
+        ],
+        "levelType": 100,
+        "localCentre": null,
+        "p1": 0,
+        "p2": 12,
+        "parameter": 32,
+        "referenceTime": "2010-05-24T00:00:00Z",
+        "tableVersion": 2,
+        "timeRange": 10,
+        "timeUnit": 1
+      }
+    }
+  },
+  "animation": null,
+  "plots": {
+    "zonal": true,
+    "line": false,
+    "lineAxis": null
+  }
+}

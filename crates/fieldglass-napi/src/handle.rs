@@ -181,7 +181,9 @@ pub fn wire_dispose(exports: Object, env: Env) -> napi::Result<()> {
 /// file is a stream of messages, addressed by index, and a NetCDF file or a
 /// store holds variables, addressed by a slice. A message question asked of a
 /// variable container, or the reverse, is refused with `code:
-/// "wrong_addressing"` naming the call to make instead.
+/// "wrong_addressing"` naming the call to make instead when there is one, by
+/// its name on this `Handle`, in its message and in `instead`; `called` is the
+/// call made.
 ///
 /// Call `close()`, or open it with `using`, to release the file and its memos
 /// before the garbage collector would.
@@ -512,7 +514,9 @@ impl Handle {
     /// How many GRIB messages this handle has decoded or synthesized (#1803).
     #[cfg(test)]
     pub(crate) fn grib_decodes_made(&self) -> u64 {
-        let shared = self.messages("a test").expect("a GRIB handle");
+        let shared = self
+            .messages("a_test", "decode_slice")
+            .expect("a GRIB handle");
         let stream = shared.stream();
         stream.decodes.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -521,7 +525,9 @@ impl Handle {
     /// `off_thread`'s panic test runs.
     #[cfg(test)]
     pub(crate) fn panic_holding_value_memo(&self) -> ! {
-        let shared = self.messages("a test").expect("a GRIB handle");
+        let shared = self
+            .messages("a_test", "decode_slice")
+            .expect("a GRIB handle");
         let stream = shared.stream();
         let _held = stream.values.lock();
         panic!("a test panic holding the value memo");
@@ -530,7 +536,9 @@ impl Handle {
     /// How many messages a GRIB handle's value memo holds (#1803).
     #[cfg(test)]
     pub(crate) fn memo_len(&self) -> usize {
-        let shared = self.messages("a test").expect("a GRIB handle");
+        let shared = self
+            .messages("a_test", "decode_slice")
+            .expect("a GRIB handle");
         let stream = shared.stream();
         stream
             .values
@@ -581,51 +589,52 @@ impl Handle {
     }
 
     /// A GRIB handle's container, shared, whose stream [`Shared::stream`]
-    /// reads; or the refusal `called` gets on a variable container.
-    fn messages(&self, called: &str) -> Result<Shared, RenderError> {
+    /// reads; or the refusal `called` gets on a variable container, naming
+    /// `instead`, as `Session` refuses it.
+    fn messages(&self, called: &str, instead: &str) -> Result<Shared, RenderError> {
         let shared = self.inner()?;
         if matches!(&*shared.read(), Inner::Grib1(_) | Inner::Grib2(_)) {
             Ok(shared)
         } else {
-            Err(wrong_addressing(
+            Err(RenderError::from(wrong_addressing(
                 Addressing::Variables,
-                &format!(
-                    "`{called}` addresses a message; call `decodeSlice` or `variables` instead"
-                ),
-            ))
+                called,
+                Some(instead),
+            )))
         }
     }
 }
 
-/// `Error::WrongAddressing` for a handle in `mode`.
-fn wrong_addressing(mode: Addressing, detail: &str) -> RenderError {
-    let expected = match mode {
-        Addressing::Messages => "messages",
-        Addressing::Variables => "variables",
-        // `Addressing` is `#[non_exhaustive]`.
-        _ => "another addressing",
-    };
-    Error::WrongAddressing {
-        expected: expected.to_string(),
-        detail: detail.to_string(),
-    }
-    .into()
+/// `Error::wrong_addressing` for a handle in `mode`.
+///
+/// The calls are named as `Session` names them, snake_case, as every refusal
+/// `Session` raises itself does: `throw` names them as JavaScript does, for
+/// both, so there is one rule (#2144).
+fn wrong_addressing(mode: Addressing, called: &str, instead: Option<&str>) -> Error {
+    Error::wrong_addressing(mode, called, instead)
 }
 
-/// The refusal a target of the wrong kind gets: a slice asked of a message
-/// stream, or a message index asked of a variable container.
-fn wrong_target(inner: &Inner) -> RenderError {
-    match inner {
-        Inner::Grib1(_) | Inner::Grib2(_) => wrong_addressing(
+/// What a message stream says for a call that reads along a variable's axes,
+/// worded as `Session`'s refusal of `decode_line` is, which the browser
+/// module throws.
+const NO_AXES: &str = "a message has no axes to read along";
+
+/// The refusal `called` gets for a target of the wrong kind: a slice asked of
+/// a message stream, or a message index asked of a variable container. The
+/// call is right, so there is no other call to make; the hint says what to
+/// pass.
+fn wrong_target(inner: &Inner, called: &str) -> RenderError {
+    let (mode, hint) = match inner {
+        Inner::Grib1(_) | Inner::Grib2(_) => (
             Addressing::Messages,
-            "a slice addresses a variable, and this handle holds messages; pass a message index",
+            "pass a message index, not a slice { variable, yDim, xDim, sliceIndices }",
         ),
-        Inner::Netcdf(_) | Inner::Zarr(_) => wrong_addressing(
+        Inner::Netcdf(_) | Inner::Zarr(_) => (
             Addressing::Variables,
-            "a message index addresses a message, and this handle holds variables; pass a slice \
-             { variable, yDim, xDim, sliceIndices }",
+            "pass a slice { variable, yDim, xDim, sliceIndices }, not a message index",
         ),
-    }
+    };
+    RenderError::from(wrong_addressing(mode, called, None).with_hint(hint))
 }
 
 /// An argument that did not read is the caller's to fix: `invalid_option`.
@@ -1627,7 +1636,7 @@ impl Handle {
 
     /// See `message_for_js`.
     pub(crate) fn message(&self, index: u32) -> Result<serde_json::Value, RenderError> {
-        let shared = self.messages("message")?;
+        let shared = self.messages("message", "variables")?;
         let stream = shared.stream();
         to_js(serde_json::to_value(stream.session.message(index)?))
     }
@@ -1643,10 +1652,9 @@ impl Handle {
             Inner::Grib2(h) => &mut h.stream,
             // As `Session::attach_grid` refuses a container of variables.
             Inner::Netcdf(_) | Inner::Zarr(_) => {
-                return Err(wrong_addressing(
-                    Addressing::Variables,
-                    "`attachGrid` places messages on a §3.101 grid, and a container of \
-                     variables holds none",
+                return Err(RenderError::from(
+                    wrong_addressing(Addressing::Variables, "attach_grid", None)
+                        .with_hint("this session holds none"),
                 ));
             }
         };
@@ -1656,7 +1664,7 @@ impl Handle {
 
     /// See `message_listing_for_js`.
     pub(crate) fn message_listing(&self, index: u32) -> Result<serde_json::Value, RenderError> {
-        let shared = self.messages("messageListing")?;
+        let shared = self.messages("message_listing", "variables")?;
         let stream = shared.stream();
         to_js(serde_json::to_value(stream.session.message_listing(index)?))
     }
@@ -1752,10 +1760,11 @@ impl Handle {
             Inner::Grib1(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Grib2(h) => Ok(h.stream.session.find_messages(&filter)?),
             Inner::Zarr(h) => Ok(h.session.find_messages(&filter)?),
-            Inner::Netcdf(_) => Err(wrong_addressing(
+            Inner::Netcdf(_) => Err(RenderError::from(wrong_addressing(
                 Addressing::Variables,
-                "`findMessages` addresses messages; call `variable` instead",
-            )),
+                "find_messages",
+                Some("variable"),
+            ))),
         }
     }
 
@@ -1796,10 +1805,11 @@ impl Handle {
     ) -> Result<DecodedGrid, RenderError> {
         let options = decode_options(options)?;
         on_messages!(&*self.inner()?.read(), |h| h.decode(index, &options)).ok_or_else(|| {
-            wrong_addressing(
+            RenderError::from(wrong_addressing(
                 Addressing::Variables,
-                "`decode` addresses a message; call `decodeSlice` instead",
-            )
+                "decode",
+                Some("decode_slice"),
+            ))
         })?
     }
 
@@ -1814,10 +1824,11 @@ impl Handle {
         match &*self.inner()?.read() {
             Inner::Netcdf(h) => h.store()?.decode_slice(&slice, &options),
             Inner::Zarr(h) => h.decode_slice(&slice, &options),
-            Inner::Grib1(_) | Inner::Grib2(_) => Err(wrong_addressing(
+            Inner::Grib1(_) | Inner::Grib2(_) => Err(RenderError::from(wrong_addressing(
                 Addressing::Messages,
-                "`decodeSlice` addresses a variable; call `decode` instead",
-            )),
+                "decode_slice",
+                Some("decode"),
+            ))),
         }
     }
 
@@ -1836,9 +1847,9 @@ impl Handle {
             &options
         ))
         .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "`decodeLine` addresses a variable; a message has no axes to read along",
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "decode_line", Some("decode"))
+                    .with_hint(NO_AXES),
             )
         })?
     }
@@ -1862,9 +1873,9 @@ impl Handle {
         on_slices!(&*self.inner()?.read(), |h| h
             .line_combined(&a, &b, read_b, &op, &options))
         .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "`decodeLineCombined` addresses variables; a message has no axes to read along",
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "decode_line_combined", Some("decode"))
+                    .with_hint(NO_AXES),
             )
         })?
     }
@@ -1875,7 +1886,7 @@ impl Handle {
         index: u32,
         options: Option<serde_json::Value>,
     ) -> Result<DisplayGrid, RenderError> {
-        self.messages("decodeDisplay")?
+        self.messages("decode_display", "decode_slice")?
             .stream()
             .decode_display(index, options)
     }
@@ -1934,7 +1945,7 @@ impl Handle {
             (Inner::Zarr(h), GridField::Slice(s)) => {
                 Ok(h.project_overlay(s.variable, s.y_dim, s.x_dim, options, latlon, ring_lengths)?)
             }
-            (inner, _) => Err(wrong_target(inner)),
+            (inner, _) => Err(wrong_target(inner, "project_overlay")),
         }
     }
 
@@ -1971,14 +1982,14 @@ impl Handle {
             (GridField::Message(u), GridField::Message(v), Some(GridField::Message(o))) => {
                 Ok((u, v, Some(o)))
             }
-            _ => Err(wrong_target(inner)),
+            _ => Err(wrong_target(inner, "project_vectors")),
         };
         let slices = || match fields.clone() {
             (GridField::Slice(u), GridField::Slice(v), None) => Ok((u, v, None)),
             (GridField::Slice(u), GridField::Slice(v), Some(GridField::Slice(o))) => {
                 Ok((u, v, Some(o)))
             }
-            _ => Err(wrong_target(inner)),
+            _ => Err(wrong_target(inner, "project_vectors")),
         };
         match inner {
             Inner::Grib1(h) => {
@@ -2017,7 +2028,7 @@ impl Handle {
                 (Inner::Zarr(h), GridField::Slice(s)) => {
                     Ok(h.zonal_mean(s.variable, s.y_dim, s.x_dim, s.slice_indices)?)
                 }
-                (inner, _) => Err(wrong_target(inner)),
+                (inner, _) => Err(wrong_target(inner, "zonal_mean")),
             },
             GridTarget::Combined { a, b, op } => match (inner, a, b) {
                 (Inner::Grib1(h), GridField::Message(a), GridField::Message(b)) => {
@@ -2034,7 +2045,7 @@ impl Handle {
                     same_axes(&a, &b)?;
                     Ok(h.zonal_mean_slice_combined(&a, &b, &op)?)
                 }
-                (inner, _, _) => Err(wrong_target(inner)),
+                (inner, _, _) => Err(wrong_target(inner, "zonal_mean")),
             },
         }
     }
@@ -2060,7 +2071,7 @@ impl Handle {
             (Inner::Zarr(h), GridField::Slice(s)) => {
                 h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
             }
-            (inner, _) => return Err(wrong_target(inner)),
+            (inner, _) => return Err(wrong_target(inner, "export_csv")),
         })
     }
 
@@ -2070,10 +2081,9 @@ impl Handle {
         on_slices!(&*self.inner()?.read(), |h| h
             .slice_grid(variable, axes.y_dim, axes.x_dim))
         .ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "`sliceGrid` places a slice, and this handle holds messages; read the message's \
-                 `grid` instead",
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "slice_grid", Some("message"))
+                    .with_hint("read its grid"),
             )
         })?
     }
@@ -2085,9 +2095,9 @@ impl Handle {
         dim: u32,
     ) -> Result<serde_json::Value, RenderError> {
         on_slices!(&*self.inner()?.read(), |h| h.axis_values(variable, dim)).ok_or_else(|| {
-            wrong_addressing(
-                Addressing::Messages,
-                "`axisValues` reads a variable's axis, and this handle holds messages",
+            RenderError::from(
+                wrong_addressing(Addressing::Messages, "axis_values", Some("message"))
+                    .with_hint(NO_AXES),
             )
         })?
     }
@@ -2127,7 +2137,7 @@ impl Handle {
                 (Inner::Zarr(h), GridField::Slice(s)) => {
                     h.render_slice(s.variable, s.y_dim, s.x_dim, s.slice_indices, options)
                 }
-                (inner, _) => Err(wrong_target(inner)),
+                (inner, _) => Err(wrong_target(inner, "render_grid")),
             },
             GridTarget::Combined { a, b, op } => match (inner, a, b) {
                 (Inner::Grib1(h), GridField::Message(a), GridField::Message(b)) => {
@@ -2162,7 +2172,7 @@ impl Handle {
                         options,
                     )
                 }
-                (inner, _, _) => Err(wrong_target(inner)),
+                (inner, _, _) => Err(wrong_target(inner, "render_grid")),
             },
         }
     }
@@ -2201,7 +2211,7 @@ impl Handle {
                     options,
                     interval,
                 ),
-                (inner, _) => Err(wrong_target(inner)),
+                (inner, _) => Err(wrong_target(inner, "project_contours")),
             },
             GridTarget::Combined { a, b, op } => match (inner, a, b) {
                 (Inner::Grib1(h), GridField::Message(a), GridField::Message(b)) => {
@@ -2238,7 +2248,7 @@ impl Handle {
                         interval,
                     )
                 }
-                (inner, _, _) => Err(wrong_target(inner)),
+                (inner, _, _) => Err(wrong_target(inner, "project_contours")),
             },
         }
     }
@@ -2276,7 +2286,7 @@ impl Handle {
                     px,
                     py,
                 ),
-                (inner, _) => Err(wrong_target(inner)),
+                (inner, _) => Err(wrong_target(inner, "probe_pixel")),
             },
             GridTarget::Combined { a, b, op } => match (inner, a, b) {
                 (Inner::Grib1(h), GridField::Message(a), GridField::Message(b)) => {
@@ -2315,7 +2325,7 @@ impl Handle {
                         py,
                     )
                 }
-                (inner, _, _) => Err(wrong_target(inner)),
+                (inner, _, _) => Err(wrong_target(inner, "probe_pixel")),
             },
         }
     }
