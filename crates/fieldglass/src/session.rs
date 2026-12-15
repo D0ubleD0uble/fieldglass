@@ -4943,7 +4943,7 @@ impl Session {
                     let msg = &r.messages()[i];
                     // A grid the reader refuses to place lands nowhere, as
                     // `MessageInfo::placement` says (#2103).
-                    let refused = grib2_refused_placement(msg.gds());
+                    let refused = grib2_refused_placement(msg);
                     let mut placed = Georef::from_container(
                         &GridGeometry::from(msg.gds()),
                         grib2_scan(msg),
@@ -6289,16 +6289,14 @@ fn grib2_without_geometry(gds: &fieldglass_grib2::GridDefinitionSection) -> Plac
 /// message does, but its values land nowhere, which `no_raster` would not say:
 /// damage, a value its code table reserves or codes missing, is `refused`,
 /// and a defined value this build does not place is `unsupported`, by the
-/// variant the format crate refuses it with (#2119). Not `unplaceable`, which
-/// still renders in its own grid coordinates, and a list of pixels has none.
+/// variant the format crate refuses it with (#2119). A value reserved in the
+/// tables edition this build knows is damage only in a message that follows
+/// that edition; under a newer one it is `unsupported` (#1061). Not
+/// `unplaceable`, which still renders in its own grid coordinates, and a list
+/// of pixels has none.
 #[cfg(feature = "grib2")]
-fn grib2_refused_placement(
-    gds: &fieldglass_grib2::GridDefinitionSection,
-) -> Option<(Placement, String)> {
-    let fieldglass_grib2::GridTemplate::Healpix(t) = &gds.template else {
-        return None;
-    };
-    Some(match t.placement_refusal()? {
+fn grib2_refused_placement(msg: &fieldglass_grib2::Grib2Message) -> Option<(Placement, String)> {
+    Some(match msg.placement_refusal()? {
         fieldglass_grib2::FieldglassError::UnsupportedSection(why) => (Placement::Unsupported, why),
         fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Refused, why),
         // `placement_refusal` returns those two alone; anything else would
@@ -6933,7 +6931,7 @@ fn grib2_message(
     };
     // A HEALPix grid placed some way this build does not lands nowhere, and
     // nothing draws it (#2103).
-    let refused = grib2_refused_placement(msg.gds());
+    let refused = grib2_refused_placement(msg);
     // Every GRIB2 message carries a §3, so the no-grid answer is unreachable;
     // `NoRaster` is what it would be.
     let (placement, reprojectable, supports) = match &refused {

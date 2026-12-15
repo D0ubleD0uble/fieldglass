@@ -526,8 +526,17 @@ impl<S: ByteSource> Grib1Reader<S> {
                     .to_string(),
             ));
         }
-        let (ni, nj) = gds.dimensions().ok_or_else(|| {
-            FieldglassError::Parse("grid type has no declared dimensions".to_string())
+        // A data representation type this build does not model is a valid
+        // grid it does not read, whether ON388 Table 6 defines the type or
+        // reserves it, as for a GRIB2 template number (#1061).
+        let (ni, nj) = gds.dimensions().ok_or_else(|| match gds {
+            GridDescription::Unsupported { grid_type } => {
+                FieldglassError::UnsupportedSection(format!(
+                    "grid data representation type {grid_type} (ON388 Table 6) is not one \
+                     this build reads, so it has no grid size to decode onto"
+                ))
+            }
+            _ => FieldglassError::Parse("grid type has no declared dimensions".to_string()),
         })?;
         // Reduced grids store sum(PL) points, not Ni·Nj; num_data_points folds
         // both cases (and guards overflow via checked_mul for regular grids).

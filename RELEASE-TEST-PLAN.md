@@ -1909,6 +1909,12 @@ select's list, the check marks, the slider, and the icons.
   `crates/fieldglass/tests/damaged_is_decode.rs` patches one value of a
   committed GRIB1, GRIB2, Zarr or HDF5 fixture at a time and reads it
   through `Session`; the reader unit tests cover every value range.
+- **#1061, template numbers and newer tables editions are `unsupported`.**
+  A change to the code an error carries and to a HEALPix placement value.
+  No committed fixture has a grid template Fieldglass doesn't read, a
+  reserved value under a newer master tables version, or a local-use HEALPix
+  ordering, so none is a manual step. `damaged_is_decode.rs` patches them
+  into committed fixtures and reads them through `Session`.
 
 - **#1684, one `forecast_hours` contract.** The extension shows the
   `forecast` text, which does not change, and reads no `forecastHours`.

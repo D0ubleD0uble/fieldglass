@@ -243,3 +243,200 @@ fn a_complex_hdf5_dataset_is_left_out_not_a_failed_open() {
         "{left_out:?}"
     );
 }
+
+/// `bytes` with `value` written at `at`.
+fn patched(bytes: &[u8], at: usize, value: &[u8]) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    bytes[at..at + value.len()].copy_from_slice(value);
+    bytes
+}
+
+/// `bytes` claiming GRIB2 master tables `version` in §1 (octet 10).
+fn with_tables_version(bytes: &[u8], version: u8) -> Vec<u8> {
+    patched(bytes, grib2_section(bytes, 1) + 9, &[version])
+}
+
+/// A template number is `unsupported` whether Code Table 5.0 or 3.1 defines
+/// it, reserves it or codes it missing: a later edition can define a reserved
+/// one, so the file may be valid and only not read here. GRIB1's data
+/// representation type (ON388 Table 6) is the same field, and answers the
+/// same.
+#[test]
+fn a_template_number_this_build_does_not_read_is_unsupported() {
+    let fixture = std::fs::read(format!("{GRIB2}/regular_latlon_surface.grib2")).unwrap();
+    // §5 octets 10-11: 5.5, 5.39 and 5.49 are reserved, 65535 is missing.
+    let drs = grib2_section(&fixture, 5) + 9;
+    for n in [5u16, 39, 49, 65_535] {
+        let err = decode_error(patched(&fixture, drs, &n.to_be_bytes()));
+        assert_code(&err, "unsupported", &format!("template 5.{n}"));
+    }
+    // §3 octets 13-14: 3.7 is reserved, 3.204 defined and not read, 65535
+    // missing.
+    let gds = grib2_section(&fixture, 3) + 12;
+    for n in [7u16, 204, 65_535] {
+        let err = decode_error(patched(&fixture, gds, &n.to_be_bytes()));
+        assert_code(&err, "unsupported", &format!("template 3.{n}"));
+        assert!(
+            err.message()
+                .contains(&format!("template 3.{n} is not one")),
+            "{}",
+            err.message()
+        );
+    }
+
+    let fixture =
+        std::fs::read("../fieldglass-grib1/tests/fixtures/ieee64_cmc_wind.grib1").unwrap();
+    let pds_len = u32::from_be_bytes([0, fixture[8], fixture[9], fixture[10]]) as usize;
+    // GDS octet 6. 13 (oblique Lambert) is defined and not read, 99 is not
+    // defined.
+    let at = 8 + pds_len + 5;
+    for t in [13u8, 99] {
+        let err = decode_error(patched(&fixture, at, &[t]));
+        assert_code(&err, "unsupported", &format!("GRIB1 grid type {t}"));
+    }
+}
+
+/// A modeled template with a count coded missing is still damage: the
+/// template-number rule does not reach it.
+#[test]
+fn a_grid_with_its_size_coded_missing_is_still_decode() {
+    let fixture = std::fs::read(format!("{GRIB2}/regular_latlon_surface.grib2")).unwrap();
+    // Template 3.0 Nj, octets 35-38 of §3.
+    let at = grib2_section(&fixture, 3) + 34;
+    let err = decode_error(patched(&fixture, at, &u32::MAX.to_be_bytes()));
+    assert_code(&err, "decode", "Nj missing");
+}
+
+/// §1 octet 10 names the edition of the WMO tables a message follows. A value
+/// version 35 reserves is damage in a message that follows version 35 or
+/// earlier, or states none (255), and a valid value Fieldglass doesn't read
+/// in one that follows a newer version, which may define it. Missing and
+/// local use do not depend on the edition.
+#[test]
+fn a_reserved_value_in_a_newer_tables_edition_is_unsupported() {
+    let spd = std::fs::read(format!("{GRIB2}/complex_spd2_regular_latlon.grib2")).unwrap();
+    let order = grib2_section(&spd, 5) + 47;
+    let ieee = std::fs::read(format!("{GRIB2}/ieee32_regular_latlon.grib2")).unwrap();
+    let precision = grib2_section(&ieee, 5) + 11;
+    for (version, reserved) in [
+        (34, "decode"),
+        (35, "decode"),
+        (255, "decode"),
+        (36, "unsupported"),
+        (254, "unsupported"),
+    ] {
+        let spd = with_tables_version(&spd, version);
+        let ieee = with_tables_version(&ieee, version);
+        let what = |s: &str| format!("{s} under version {version}");
+        assert_code(
+            &decode_error(patched(&spd, order, &[3])),
+            reserved,
+            &what("order 3"),
+        );
+        assert_code(
+            &decode_error(patched(&ieee, precision, &[0])),
+            reserved,
+            &what("precision 0"),
+        );
+        assert_code(
+            &decode_error(patched(&spd, order, &[255])),
+            "decode",
+            &what("order 255"),
+        );
+        assert_code(
+            &decode_error(patched(&spd, order, &[192])),
+            "unsupported",
+            &what("order 192"),
+        );
+    }
+    let err = decode_error(patched(&with_tables_version(&spd, 40), order, &[3]));
+    assert!(
+        err.message().contains("version 35") && err.message().contains("version 40"),
+        "{}",
+        err.message()
+    );
+}
+
+/// `healpix_n4_ring.grib2` with §3 octet `octet` set to `value` and §1
+/// claiming tables `version`.
+fn healpix(octet: usize, value: u8, version: u8) -> Vec<u8> {
+    let bytes = std::fs::read(format!("{GRIB2}/healpix_n4_ring.grib2")).unwrap();
+    let bytes = with_tables_version(&bytes, version);
+    patched(&bytes, grib2_section(&bytes, 3) + octet - 1, &[value])
+}
+
+/// The HEALPix placement refusals follow the same rule: a grid point position
+/// (Code Table 3.8) or scanning bits (Flag Table 3.13) reserved in version 35
+/// are `refused` there and `unsupported` under a newer edition. An ordering
+/// (Code Table 3.12) refuses the message when it is read: reserved is damage
+/// up to version 35, and local use is valid and not read.
+#[test]
+fn a_reserved_healpix_value_follows_the_tables_edition() {
+    use fieldglass::Placement::{Refused, Unsupported};
+    for (what, octet, value, version, want) in [
+        ("position 6", 40, 6, 35, Refused),
+        ("position 6", 40, 6, 36, Unsupported),
+        ("position 255", 40, 255, 36, Refused),
+        ("scan bit 8", 42, 0x01, 35, Refused),
+        ("scan bit 8", 42, 0x01, 36, Unsupported),
+    ] {
+        let session = Session::open(healpix(octet, value, version)).expect("opens");
+        let info = session.message(0).expect("listed");
+        assert_eq!(info.placement, want, "{what} under version {version}");
+        let err = session
+            .decode(0, &DecodeOptions::default())
+            .expect_err(what);
+        let code = if want == Refused {
+            "decode"
+        } else {
+            "unsupported"
+        };
+        assert_eq!(err.code(), code, "{what} under version {version}: {err}");
+    }
+    for (ordering, version, code) in [
+        (7, 35, "decode"),
+        (255, 36, "decode"),
+        (7, 36, "unsupported"),
+        (200, 35, "unsupported"),
+    ] {
+        let err = Session::open(healpix(41, ordering, version))
+            .expect_err("the ordering is refused when the message is read");
+        assert_eq!(
+            err.code(),
+            code,
+            "ordering {ordering} under version {version}: {err}"
+        );
+    }
+}
+
+/// A spectral truncation that is not triangular is valid (WMO also defines
+/// rhomboidal and trapezoidal ones) and not decoded here, in both editions.
+#[test]
+fn a_truncation_that_is_not_triangular_is_unsupported() {
+    // §3.50 M, octets 23-26.
+    let simple = std::fs::read(format!("{GRIB2}/spectral_simple_t63.grib2")).unwrap();
+    let complex = std::fs::read(format!("{GRIB2}/spectral_complex_t63.grib2")).unwrap();
+    for (what, fixture) in [("5.50", simple), ("5.51", complex)] {
+        let at = grib2_section(&fixture, 3) + 22;
+        let err = decode_error(patched(&fixture, at, &62u32.to_be_bytes()));
+        assert_code(&err, "unsupported", what);
+        assert!(
+            err.message().contains("only a triangular truncation"),
+            "{what}: {}",
+            err.message()
+        );
+    }
+    // GRIB1 GDS octets 11-12 hold M.
+    let fixture =
+        std::fs::read("../fieldglass-grib1/tests/fixtures/spectral_simple_t63.grib1").unwrap();
+    let pds_len = u32::from_be_bytes([0, fixture[8], fixture[9], fixture[10]]) as usize;
+    let at = 8 + pds_len + 10;
+    assert_eq!(fixture[at..at + 2], 63u16.to_be_bytes(), "M = 63");
+    let err = decode_error(patched(&fixture, at, &62u16.to_be_bytes()));
+    assert_code(&err, "unsupported", "GRIB1");
+    assert!(
+        err.message().contains("only a triangular truncation"),
+        "{}",
+        err.message()
+    );
+}

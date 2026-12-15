@@ -2,6 +2,7 @@ use crate::bms::{
     BMS_INDICATOR_NONE, BMS_INDICATOR_OFFSET, BMS_INDICATOR_PREVIOUS, BMS_SECTION_NUMBER,
     parse_bit_map_with_header,
 };
+use crate::code_table::Tables;
 use crate::drs::{
     DRS_SECTION_NUMBER, DataRepresentationSection, parse_data_representation_with_header,
 };
@@ -187,6 +188,20 @@ impl Grib2Message {
         &self.gds
     }
 
+    /// Why this field's grid cannot be placed, or `None` when it can or the
+    /// grid is not one that refuses placement. Today that is a HEALPix grid
+    /// ([`HealpixTemplate::placement_refusal`](crate::HealpixTemplate::placement_refusal)),
+    /// answered for the tables edition this message's §1 states: a value that
+    /// edition may define, reserved in the one this build knows, is
+    /// [`FieldglassError::UnsupportedSection`] rather than damage (#1061).
+    #[must_use]
+    pub fn placement_refusal(&self) -> Option<FieldglassError> {
+        match &self.gds.template {
+            GridTemplate::Healpix(t) => t.placement_refusal_in(self.tables()),
+            _ => None,
+        }
+    }
+
     /// The Product Definition Section (Section 4).
     #[must_use]
     pub fn pds(&self) -> &ProductDefinitionSection {
@@ -248,6 +263,12 @@ impl Grib2Message {
             _ => return None,
         };
         Some(UnstructuredCoordinate { axis, grid })
+    }
+
+    /// The WMO tables edition §1 says this message follows, which decides
+    /// whether a reserved code-table value is damage (#1061).
+    fn tables(&self) -> Tables {
+        Tables::of(self.ids.master_tables_version)
     }
 
     /// Which entry this is, and for a field of a message that carries several,
@@ -580,14 +601,13 @@ impl<S: ByteSource> Grib2Reader<S> {
                 (format!("reduced grid of {} rows", pl.len()), stored, None)
             }
             _ => {
-                let (ni, nj) =
-                    msg.gds.dimensions().ok_or_else(|| {
-                        // A count coded missing is named as what it is, never as
-                        // the `4294967295` its octets hold (#1760).
-                        FieldglassError::Parse(msg.gds.unshaped_reason().unwrap_or_else(|| {
-                            "grid template has no declared dimensions".to_string()
-                        }))
-                    })?;
+                // A count coded missing is named as what it is, never as the
+                // `4294967295` its octets hold (#1760); a template this build
+                // does not model is `UnsupportedSection` (#1061).
+                let (ni, nj) = msg
+                    .gds
+                    .dimensions()
+                    .ok_or_else(|| msg.gds.no_shape_refusal())?;
                 // checked_mul guards 32-bit usize overflow; MAX_GRID_POINTS
                 // guards OOM.
                 let count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
@@ -658,9 +678,14 @@ impl<S: ByteSource> Grib2Reader<S> {
         // The DRS template is small for every packing except run-length, whose
         // level table is heap-allocated; `decode_message_values` runs once per
         // message render (not per point), so the clone is not on any hot path.
-        let mut values =
-            decode_values(ds_payload, msg.drs.template.clone(), bitmap, expected_count)
-                .map_err(|e| e.at(msg.data_location()))?;
+        let mut values = decode_values(
+            ds_payload,
+            msg.drs.template.clone(),
+            bitmap,
+            expected_count,
+            msg.tables(),
+        )
+        .map_err(|e| e.at(msg.data_location()))?;
         // The runs the message stored, which is what both boustrophedonic
         // undos below step by — decided once here rather than re-derived by
         // each. `None` is the shape with no rows at all: HEALPix is one list of
@@ -1107,9 +1132,10 @@ impl<S: ByteSource> Grib2Reader<S> {
             ));
         }
 
-        let (ni, nj) = msg.gds.dimensions().ok_or_else(|| {
-            FieldglassError::Parse("matrix message has no declared grid dimensions".to_string())
-        })?;
+        let (ni, nj) = msg
+            .gds
+            .dimensions()
+            .ok_or_else(|| msg.gds.no_shape_refusal())?;
         let expected_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
         })?;
@@ -1192,7 +1218,7 @@ impl<S: ByteSource> Grib2Reader<S> {
         let mut coefficients = if let Some(t) = msg.drs.spectral_simple() {
             decode_spectral_simple(ds_payload, t, sh.j, sh.k, sh.m)
         } else if let Some(t) = msg.drs.spectral_complex() {
-            decode_spectral_complex(ds_payload, t, sh.j, sh.k, sh.m)
+            decode_spectral_complex(ds_payload, t, sh.j, sh.k, sh.m, msg.tables())
         } else {
             Err(FieldglassError::UnsupportedSection(format!(
                 "spherical-harmonic message {message_index} uses §5 packing {} — only \
@@ -1409,7 +1435,9 @@ impl<S: ByteSource> Grib2Reader<S> {
             }
             // A grid that cannot be placed lands nowhere, so no grid is
             // answered for it, and `synthesize_message_global` refuses it.
-            Synthesis::Healpix(t) if t.placement_refusal().is_some() => return None,
+            Synthesis::Healpix(_) if self.messages[message_index].placement_refusal().is_some() => {
+                return None;
+            }
             Synthesis::Healpix(t) => fieldglass_core::healpix::healpix_render_grid(t.nside),
         })
     }
@@ -1548,7 +1576,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 (grid, values.into_iter().map(Some).collect())
             }
             Synthesis::Healpix(t) => {
-                if let Some(refusal) = t.placement_refusal() {
+                if let Some(refusal) = self.messages[message_index].placement_refusal() {
                     return Err(refusal);
                 }
                 let pixels = self.decode_message_values(message_index)?;
@@ -1623,8 +1651,14 @@ impl<S: ByteSource> Grib2Reader<S> {
         let ds_payload =
             parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
 
-        decode_bifourier(ds_payload, drs, bf, msg.drs.num_data_points as usize)
-            .map_err(|e| e.at(msg.data_location()))
+        decode_bifourier(
+            ds_payload,
+            drs,
+            bf,
+            msg.drs.num_data_points as usize,
+            msg.tables(),
+        )
+        .map_err(|e| e.at(msg.data_location()))
     }
 }
 
@@ -1982,6 +2016,7 @@ fn read_sections<S: ByteSource + ?Sized>(
             end_section,
             whole,
             &mut inherited,
+            Tables::of(ids.master_tables_version),
         );
         // A field after the first names its entry and its place in the
         // message, so the error points at the field that failed (#1840). The
@@ -2068,6 +2103,7 @@ fn read_field<S: ByteSource + ?Sized>(
     end_section: u64,
     whole: bool,
     inherited: &mut Inherited,
+    tables: Tables,
 ) -> Result<
     (
         ProductDefinitionSection,
@@ -2115,7 +2151,7 @@ fn read_field<S: ByteSource + ?Sized>(
             )));
         }
         let at = cursor.position();
-        let gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next)
+        let gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next, tables)
             .map_err(|e| e.at(FieldglassErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
         inherited.gds = Some(Arc::new(gds));
         cursor.skip(next.length as usize)?;
