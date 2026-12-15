@@ -452,7 +452,22 @@ async function tryExport(panel: RealPanel): Promise<{ view: ViewSpec | null; sta
   }
 }
 
-const LAST_RENDER_FAILED = "Export failed: the last render failed; see the status line.";
+const LAST_RENDER_FAILED = "Export failed: the last render failed or was canceled; see the status line.";
+const FAILED_REASON = "the last render failed or was canceled; see the status line.";
+const RANGE_REASON = "the color range in the fields was refused; see the range fields.";
+
+/** Copy View and Save View refuse for `reason`, as Export PNG does, and
+ *  nothing is copied or saved (#2142): the picture on screen is not the
+ *  view the controls describe. */
+async function viewRefused(panel: RealPanel, what: string, reason = FAILED_REASON): Promise<void> {
+  const from = panel.received.length;
+  const copied = await panel.drive([{ id: "copy-view", click: true }]);
+  assert.strictEqual(copied.exportStatus, "View not copied: " + reason, `${what}: Copy View is refused`);
+  const saved = await panel.drive([{ id: "save-view", click: true }]);
+  assert.strictEqual(saved.exportStatus, "View not saved: " + reason, `${what}: Save View is refused`);
+  const asked = panel.received.slice(from).filter((m: Msg) => m.type === "copyView" || m.type === "saveView");
+  assert.deepStrictEqual(asked, [], `${what}: no view is sent to be copied or saved`);
+}
 
 suite("A canceled change to the controls leaves a picture older than they are (#2143)", function () {
   this.timeout(180_000);
@@ -462,7 +477,9 @@ suite("A canceled change to the controls leaves a picture older than they are (#
   });
 
   /** On a fresh editor with message 0 drawn, `act` held and canceled:
-   *  Export PNG is refused, and the picture is marked as an older one. */
+   *  Export PNG, Copy View and Save View are refused, and the picture is
+   *  marked as an older one. A render that lands then makes all three
+   *  describe it again. */
   async function canceledChange(act: (panel: RealPanel) => Promise<void>, what: string): Promise<void> {
     const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
     try {
@@ -473,6 +490,15 @@ suite("A canceled change to the controls leaves a picture older than they are (#
       const out = await tryExport(panel);
       assert.strictEqual(out.view, null, `${what}: Export PNG writes no view the picture does not match`);
       assert.strictEqual(out.status, LAST_RENDER_FAILED);
+      await viewRefused(panel, what);
+
+      const drawn = await recolor(panel, "plasma");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      const colormap = "plasma";
+      assert.strictEqual((await panel.controls())["picker-colormap"], colormap);
+      assert.strictEqual((await panel.drive([])).keptNote, null, `${what}, then drawn: the picture is current`);
+      assert.strictEqual((await copiedView(panel)).colormap?.name, colormap, `${what}, then drawn: Copy View describes it`);
+      assert.strictEqual((await tryExport(panel)).view?.colormap?.name, colormap, `${what}, then drawn: so does Export PNG`);
     } finally {
       panel.dispose();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -512,9 +538,136 @@ suite("A canceled change to the controls leaves a picture older than they are (#
       const out = await tryExport(panel);
       assert.strictEqual(out.view, null, "Export PNG writes no view of time 1 over time 0");
       assert.strictEqual(out.status, LAST_RENDER_FAILED);
+      await viewRefused(panel, "the step to time 1");
     } finally {
       panel.dispose();
       editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a render that fails: Copy View and Save View refuse, as Export PNG does, until one is drawn (#2142)", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    const offThread = (await provider()).offThread;
+    try {
+      await pick(panel, 0);
+      // The recolor's render fails once.
+      const run = offThread.run;
+      let failed = false;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (offThread as any).run = async (...call: Parameters<typeof run>) => {
+        if (!failed && call[1] === "renderGrid") {
+          failed = true;
+          throw new Error("a decode that fails");
+        }
+        return run.apply(offThread, call);
+      };
+      try {
+        const failure = await recolor(panel, "turbo");
+        assert.strictEqual(failure.type, "gridError");
+        assert.notStrictEqual(failure.canceled, true, "a failure, not a cancel");
+      } finally {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        delete (offThread as any).run;
+      }
+      const out = await tryExport(panel);
+      assert.strictEqual(out.status, LAST_RENDER_FAILED);
+      await viewRefused(panel, "after a failed render");
+      const drawn = await recolor(panel, "plasma");
+      assert.strictEqual(drawn.type, "gridReady", `${drawn.error ?? ""}`);
+      assert.strictEqual((await copiedView(panel)).colormap?.name, "plasma", "once drawn, Copy View describes the picture");
+    } finally {
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a range refused after a canceled recolor: Copy View still refuses (#2142)", async () => {
+    const ny = 11;
+    const nx = 20;
+    const vals = Array.from({ length: ny * nx }, (_, i) => 270 + (i % 30));
+    const bytes = classicNetcdf([["lat", ny], ["lon", nx]], [
+      { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: Array.from({ length: ny }, (_, j) => -5 + j) },
+      { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: Array.from({ length: nx }, (_, k) => k * 2) },
+      { name: "t2m", dims: ["lat", "lon"], attrs: { units: "K" }, values: vals },
+    ]);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-2142-"));
+    const file = path.join(dir, "t.nc");
+    fs.writeFileSync(file, bytes);
+    const p = await provider();
+    const editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "renderVariable", variableIndex: 2 }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "t2m drawn");
+      let from = panel.sent.length;
+      await panel.drive([
+        { selector: 'input[name="range-mode"][value="manual"]', checked: true },
+        { id: "range-min", value: 270 },
+        { id: "range-max", value: 300 },
+      ]);
+      await waitUntil(() => {
+        const last = panel.sent.slice(from).filter(drawnOrRefused).pop();
+        return last && last.type === "gridReady" && last.usedMin === 270 && last.usedMax === 300 ? last : undefined;
+      }, "t2m drawn over 270 to 300");
+      await cancelDuring(panel, ["renderGrid"], async () => {
+        await panel.drive([{ id: "picker-colormap", value: "turbo" }]);
+      }, canceledRender, "the recolor to turbo");
+      from = panel.sent.length;
+      await panel.drive([{ id: "range-min", value: 400 }]);
+      await panel.waitSent((m: Msg) => m.type === "gridError" && !!m.rangeRefusal, from, "the range refused");
+      const out = await tryExport(panel);
+      assert.strictEqual(out.view, null, "Export PNG is refused");
+      assert.strictEqual(out.status, "Export failed: " + RANGE_REASON);
+      await viewRefused(panel, "a range refused after a canceled recolor", RANGE_REASON);
+    } finally {
+      panel.dispose();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a range refused with nothing failed before: Export PNG, Copy View and Save View refuse, and go through once it is fixed (#2142)", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    try {
+      await pick(panel, 0);
+      let from = panel.sent.length;
+      await panel.drive([
+        { selector: 'input[name="range-mode"][value="manual"]', checked: true },
+        { id: "range-min", value: 300 },
+        { id: "range-max", value: 200 },
+      ]);
+      await panel.waitSent((m: Msg) => m.type === "gridError" && !!m.rangeRefusal, from, "the inverted range refused");
+      assert.ok((await panel.drive([])).rangeNote, "the refusal is said at the range fields");
+      const out = await tryExport(panel);
+      assert.strictEqual(out.view, null, "Export PNG is refused");
+      assert.strictEqual(out.status, "Export failed: " + RANGE_REASON);
+      await viewRefused(panel, "a refused range", RANGE_REASON);
+
+      // The range fixed: drawn, and all three go through.
+      from = panel.sent.length;
+      await panel.drive([{ id: "range-max", value: 400 }]);
+      await waitUntil(() => {
+        const last = panel.sent.slice(from).filter(drawnOrRefused).pop();
+        return last && last.type === "gridReady" ? last : undefined;
+      }, "the fixed range drawn");
+      const exported = await tryExport(panel);
+      assert.strictEqual(exported.view?.range?.max, 400, `Export PNG goes through: ${exported.status}`);
+      const copied = await copiedView(panel);
+      assert.strictEqual(copied.range?.max, 400, "Copy View goes through");
+      const saveFrom = panel.received.length;
+      const saved = vscode.window.showSaveDialog;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (vscode.window as any).showSaveDialog = () => Promise.resolve(undefined);
+      try {
+        const sentFrom = panel.sent.length;
+        await panel.drive([{ id: "save-view", click: true }]);
+        await panel.waitSent(isType("viewDone"), sentFrom, "Save View's outcome");
+      } finally {
+        vscode.window.showSaveDialog = saved;
+      }
+      assert.ok(panel.received.slice(saveFrom).some(isType("saveView")), "Save View goes through");
+    } finally {
+      panel.dispose();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
