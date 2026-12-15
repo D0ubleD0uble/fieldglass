@@ -453,16 +453,20 @@ pub use shader::{GLSL, shader_index, shader_mask, shader_values};
 /// front page cannot drift from the API it describes (#1077), as the format
 /// crates' READMEs cannot (#539).
 ///
-/// Gated on the features a quickstart reaches for, so a build that declines
-/// one is not asked to compile a README that uses it. `#[cfg(doctest)]` keeps
-/// the type out of every other build.
+/// Gated on every default feature, so a build that declines one is not asked
+/// to compile a README that may use it. `#[cfg(doctest)]` keeps the type out of
+/// every other build.
 #[cfg(all(
     doctest,
+    feature = "grib1",
     feature = "grib2",
     feature = "netcdf",
     feature = "zarr",
+    feature = "geotiff",
     feature = "render",
-    feature = "analysis"
+    feature = "analysis",
+    feature = "fetchplan",
+    feature = "view"
 ))]
 #[doc = include_str!("../README.md")]
 struct ReadmeSnippet;
