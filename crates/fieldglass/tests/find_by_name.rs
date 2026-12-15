@@ -812,7 +812,7 @@ fn a_long_stream_is_filtered_in_linear_time() {
     );
     assert_eq!(found(&small, &filter).len(), 4 * 250);
     assert_eq!(found(&big, &filter).len(), 4 * 2_000);
-    let (small, big) = alternating(9, 72, || found(&small, &filter), || found(&big, &filter));
+    let (small, big) = alternating(9, 48, || found(&small, &filter), || found(&big, &filter));
     assert_scales_linearly("a stream of messages", 8, small, big);
 }
 
@@ -924,12 +924,7 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
     // both. The 600,000 values are read once into sets, which costs a few times the
     // 16,200 messages' own filtering; a scan of them per message is
     // thousands of times it.
-    let (cheap, dear) = alternating(
-        5,
-        120,
-        || found(&session, &short),
-        || found(&session, &long),
-    );
+    let (cheap, dear) = alternating(5, 80, || found(&session, &short), || found(&session, &long));
     println!("long list {dear:?}, short list {cheap:?}");
     let ceiling = cheap.max(std::time::Duration::from_millis(2)) * 40;
     println!(

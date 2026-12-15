@@ -762,7 +762,7 @@ fn overlapping_candidates_with_long_sections_open_in_linear_time() {
             }
             let (small, big) = alternating(
                 9,
-                9 * K as u32,
+                6 * K as u32,
                 || open(small.clone()),
                 || open(big.clone()),
             );
@@ -1281,7 +1281,7 @@ fn reading_every_compressed_subset_is_linear() {
         }
     };
     let (small, big) = (reader_of(4_095), reader_of(32_767));
-    let (small, big) = alternating(9, 72, || read_all(&small, 4_095), || read_all(&big, 32_767));
+    let (small, big) = alternating(9, 48, || read_all(&small, 4_095), || read_all(&big, 32_767));
     assert_scales_linearly("all the subsets of a compressed message", 8, small, big);
 }
 

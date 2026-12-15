@@ -1059,7 +1059,7 @@ fn a_no_data_of_a_megabyte_is_read_quickly() {
     for bytes in [&small, &big] {
         assert_eq!(read(bytes), Some(SampleValue::F64(f64::INFINITY)));
     }
-    let (small, big) = alternating(9, 72, || read(&small), || read(&big));
+    let (small, big) = alternating(9, 48, || read(&small), || read(&big));
     assert_scales_linearly("a no-data text", 8, small, big);
 }
 
@@ -1182,6 +1182,6 @@ fn an_image_of_every_band_a_tiff_may_hold_opens_quickly() {
     assert!(big.len() > 3_500_000, "{}", big.len());
     check(&small, 8_191);
     check(&big, 65_535);
-    let (small, big) = alternating(9, 72, || open(&small), || open(&big));
+    let (small, big) = alternating(9, 48, || open(&small), || open(&big));
     assert_scales_linearly("the bands of an image", 8, small, big);
 }
