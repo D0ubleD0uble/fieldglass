@@ -88,7 +88,9 @@ name their source, and a migration for the version 1 records.
    `scaledValue`) and of a step (`process`, `lengthUnit`, `length`) must be
    stated, `null` where the message has none, or the identity does not say
    which message it is: a surface of `{}`, or of its type alone, would
-   match any level. A key a surface or step gains later joins the lenient
+   match any level. A surface is an object or `null` and a step an object:
+   one written as a list of its values, which serde would read, is
+   refused, so no later reader has to go on reading that shape. A key a surface or step gains later joins the lenient
    list, and a test holds the two lists to the fingerprint's. A nested
    value is read through the fingerprint's own types, with nothing filled
    in, and written back cut to the keys the view stated, so a key that

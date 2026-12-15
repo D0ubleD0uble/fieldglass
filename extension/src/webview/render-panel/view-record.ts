@@ -318,13 +318,15 @@ const SURFACE_KEYS = ["surfaceType", "scaleFactor", "scaledValue"] as const;
  *  0.6.2 added, so a step saved before then leaves them out. */
 const STEP_KEYS = ["process", "lengthUnit", "length"] as const;
 
-/** Whether each surface and statistical step `identity` states as an object
- *  states its keys ({@link SURFACE_KEYS}, {@link STEP_KEYS}), as Rust's
- *  `ViewSpec::check` requires (#2153): a surface of `{}` or of its type
- *  alone would match any level. */
+/** Whether each surface `identity` states is `null` or an object, and each
+ *  statistical step an object, stating its keys ({@link SURFACE_KEYS},
+ *  {@link STEP_KEYS}), as Rust's `ViewSpec::check` requires (#2153): a
+ *  surface of `{}` or of its type alone would match any level, and one
+ *  written as a list of its values is not how a view writes it. */
 function statesNested(identity: SavedFingerprint): boolean {
-  const states = (v: unknown, keys: readonly string[]) => !isObj(v) || keys.every((k) => has(v, k));
-  if (!["firstSurface", "secondSurface"].every((f) => !has(identity, f) || states(identity[f], SURFACE_KEYS))) return false;
+  const states = (v: unknown, keys: readonly string[]) => isObj(v) && keys.every((k) => has(v, k));
+  const surfaceOk = (f: string) => !has(identity, f) || identity[f] === null || states(identity[f], SURFACE_KEYS);
+  if (!["firstSurface", "secondSurface"].every(surfaceOk)) return false;
   const steps = identity.statistics;
   return !Array.isArray(steps) || steps.every((s) => states(s, STEP_KEYS));
 }

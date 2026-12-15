@@ -815,6 +815,49 @@ fn an_identity_value_of_the_wrong_type_is_refused() {
         partial[field] = value;
         refused_with(&naming(&partial), &format!("leaves out {left_out}:"));
     }
+    // Written by its keys, not as a list of its values in order, which
+    // serde would read and a later reader would have to go on reading.
+    for (field, value, said) in [
+        (
+            "firstSurface",
+            serde_json::json!([100, 0, 200]),
+            "selection.identity.firstSurface holds a list of 3, where a grib2 message has an \
+             object or null",
+        ),
+        (
+            "secondSurface",
+            serde_json::json!(true),
+            "selection.identity.secondSurface holds true, where a grib2 message has an object or \
+             null",
+        ),
+        (
+            "statistics",
+            serde_json::json!([[1, 1, 6]]),
+            "selection.identity.statistics[0] holds a list of 3, where a grib2 message has an \
+             object",
+        ),
+        (
+            "statistics",
+            serde_json::json!([{"process": 1, "lengthUnit": 1, "length": 6}, null]),
+            "selection.identity.statistics[1] holds null, where a grib2 message has an object",
+        ),
+    ] {
+        let mut listed = stated("grib2");
+        listed[field] = value;
+        let (_, message) = refusal(&naming(&listed));
+        assert_eq!(
+            message.strip_prefix("not a view this build reads: "),
+            Some(said)
+        );
+        let identity: MessageIdentity = serde_json::from_value(listed.clone()).unwrap();
+        let fingerprint: fieldglass::MessageFingerprint =
+            serde_json::from_value(stated("grib2")).unwrap();
+        assert!(
+            !identity.matches(&fingerprint),
+            "{field} = {}",
+            listed[field]
+        );
+    }
     // `null` is stated, for a surface without a scaled value.
     let mut unscaled = stated("grib2");
     unscaled["secondSurface"] =

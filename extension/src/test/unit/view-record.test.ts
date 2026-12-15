@@ -187,6 +187,9 @@ suite("Saved view record (#1065)", () => {
       ["a surface without its scale factor", { ...g2, secondSurface: { surfaceType: 255, scaledValue: 0 } }],
       ["an empty step", { ...g2, statistics: [{}] }],
       ["a step without its length", { ...g2, statistics: [{ process: 1, lengthUnit: 1 }] }],
+      // Written by its keys, not as a list of its values, which Rust refuses.
+      ["a surface as a list", { ...g2, firstSurface: [100, 0, 200] }],
+      ["a step as a list", { ...g2, statistics: [[1, 1, 6]] }],
     ] as const) {
       assert.ok(!sameFingerprint(saved, g2), what);
     }

@@ -482,10 +482,28 @@ where
 /// `value` as a fingerprint of `template`'s edition holds its field `key`:
 /// read as that field, written back, and cut to the keys `value` states, so
 /// a key an object within it does not have is dropped and none is added.
-/// `None` when `value` is not of the field's type.
+/// `None` when `value` is not of the field's type, or is written in another
+/// shape than the fingerprint writes it, such as a surface as a list of its
+/// values, which serde reads but a view does not hold: it is kept as stated,
+/// for [`ViewSpec::check`] to refuse.
 fn canonical(template: &Map<String, Value>, key: &str, value: &Value) -> Option<Value> {
     let read = read_as_field(template, key, value).ok()?;
-    Some(cut_to(read, value))
+    same_shape(&read, value).then(|| cut_to(read, value))
+}
+
+/// Whether `stated` is written as `read` is: an object where it has an
+/// object, a list as long where it has a list, at every depth.
+fn same_shape(read: &Value, stated: &Value) -> bool {
+    match (read, stated) {
+        (Value::Object(r), Value::Object(s)) => s
+            .iter()
+            .all(|(k, v)| r.get(k).is_none_or(|rv| same_shape(rv, v))),
+        (Value::Array(r), Value::Array(s)) => {
+            r.len() == s.len() && r.iter().zip(s).all(|(rv, v)| same_shape(rv, v))
+        }
+        (Value::Object(_) | Value::Array(_), _) | (_, Value::Object(_) | Value::Array(_)) => false,
+        _ => true,
+    }
 }
 
 /// `value` read as `template`'s field `key` of a `MessageFingerprint` and
@@ -1239,7 +1257,18 @@ fn says_which_message<'a>(key: &str, identity: &'a Map<String, Value>) -> Result
             ),
         ));
     }
-    let partial = nested_left_out(identity);
+    let partial = match nested_left_out(identity) {
+        Ok(partial) => partial,
+        Err((path, held, wants)) => {
+            return Err(refused(
+                &format!("{key}.identity.{path}"),
+                format_args!(
+                    "holds {}, where a {edition} message has {wants}",
+                    described(held)
+                ),
+            ));
+        }
+    };
     if !partial.is_empty() {
         return Err(refused(
             key,
@@ -1263,31 +1292,40 @@ const SURFACE_KEYS: &[&str] = &["surfaceType", "scaleFactor", "scaledValue"];
 const STEP_KEYS: &[&str] = &["process", "lengthUnit", "length"];
 
 /// The keys an object within `identity` leaves out and must state, by
-/// their paths: [`SURFACE_KEYS`] of each surface stated as an object, and
-/// [`STEP_KEYS`] of each statistical step. A value that is not an object is
-/// left to the type check.
-fn nested_left_out(identity: &Map<String, Value>) -> Vec<String> {
+/// their paths: [`SURFACE_KEYS`] of each surface, and [`STEP_KEYS`] of each
+/// statistical step. A surface is an object or `null` and a step an object,
+/// written by its keys: serde would read either from a list of its values
+/// in order, which a view does not write, so the first that is not is the
+/// error, with its path, the value and what the field holds.
+fn nested_left_out(
+    identity: &Map<String, Value>,
+) -> Result<Vec<String>, (String, &Value, &'static str)> {
     let mut out = Vec::new();
-    let mut need = |path: &str, object: &Value, keys: &[&str]| {
-        if let Value::Object(o) = object {
+    let mut need = |path: String, value: &Value, keys: &[&str]| match value {
+        Value::Object(o) => {
             out.extend(
                 keys.iter()
                     .filter(|k| !o.contains_key(**k))
                     .map(|k| format!("{path}.{k}")),
             );
+            Ok(())
         }
+        _ => Err(path),
     };
     for field in ["firstSurface", "secondSurface"] {
-        if let Some(surface) = identity.get(field) {
-            need(field, surface, SURFACE_KEYS);
+        match identity.get(field) {
+            None | Some(Value::Null) => {}
+            Some(surface) => need(field.to_string(), surface, SURFACE_KEYS)
+                .map_err(|path| (path, surface, "an object or null"))?,
         }
     }
     if let Some(Value::Array(steps)) = identity.get("statistics") {
         for (i, step) in steps.iter().enumerate() {
-            need(&format!("statistics[{i}]"), step, STEP_KEYS);
+            need(format!("statistics[{i}]"), step, STEP_KEYS)
+                .map_err(|path| (path, step, "an object"))?;
         }
     }
-    out
+    Ok(out)
 }
 
 /// Whether `null`, the required keys an identity states as `null`, are those

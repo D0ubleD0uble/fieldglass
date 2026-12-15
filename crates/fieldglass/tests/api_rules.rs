@@ -1910,16 +1910,13 @@ fn check(decl: &Decl, class: Class) -> Violations {
             ));
         }
         // A serde-transparent type is its one field on the wire, and has no
-        // keys of its own to case. Anchored as `attr` is: the attribute is
-        // `serde(...)` and names `transparent` as a whole word, so a
-        // `#[repr(transparent)]`, a `cfg_attr` or a doc that says the word
-        // is not one.
+        // keys of its own to case. Anchored as `attr` is, and read as an
+        // argument list: the attribute is `serde(...)` and one of its
+        // arguments is exactly `transparent`. A `#[repr(transparent)]`, a
+        // `cfg_attr`, a comment, `rename = "transparent"` and a second
+        // attribute on the same line are not.
         let serde_transparent = decl.attrs.iter().any(|a| {
-            a.trim_start_matches("#[")
-                .trim_start()
-                .starts_with("serde(")
-                && a.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                    .any(|word| word == "transparent")
+            serde_arguments(a).is_some_and(|args| args.iter().any(|arg| arg == "transparent"))
         });
         if !(decl.attrs.iter().any(|a| a.contains("rename_all")) || serde_transparent) {
             out.push(format!(
@@ -2208,6 +2205,45 @@ fn the_planner_scan_rejects_a_type_without_its_derives() {
     );
 }
 
+/// The arguments of `attr` when it is a `#[serde(...)]` attribute, each
+/// trimmed: the text from `serde(` to its matching `)`, split at the commas
+/// outside any nested parentheses or string. `None` for any other
+/// attribute, or one whose parentheses do not close.
+fn serde_arguments(attr: &str) -> Option<Vec<String>> {
+    let body = attr
+        .trim_start_matches("#[")
+        .trim_start()
+        .strip_prefix("serde(")?;
+    let (mut args, mut current) = (Vec::new(), String::new());
+    let (mut depth, mut in_string, mut escaped) = (1_u32, false, false);
+    for c in body.chars() {
+        if in_string {
+            in_string = !(c == '"' && !escaped);
+            escaped = c == '\\' && !escaped;
+            current.push(c);
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    args.push(current.trim().to_string());
+                    return Some(args);
+                }
+            }
+            ',' if depth == 1 => {
+                args.push(std::mem::take(&mut current).trim().to_string());
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    None
+}
+
 /// Only `#[serde(transparent)]` stands in for `rename_all`: a type that is
 /// `#[repr(transparent)]`, or says the word in a doc or a `cfg_attr`, still
 /// has to state its casing (#2153).
@@ -2227,12 +2263,23 @@ fn only_serde_transparent_stands_in_for_rename_all() {
             .any(|v| v.contains("rename_all"))
     };
     assert!(!wire("#[serde(transparent)]"), "serde(transparent)");
+    assert!(
+        !wire("#[serde(deny_unknown_fields, transparent)]"),
+        "one argument of several"
+    );
     assert!(!wire("#[serde(rename_all = \"camelCase\")]"), "rename_all");
     for not_serde in [
         "#[repr(transparent)]",
         "/// This type is transparent.",
         "#[cfg_attr(feature = \"x\", serde(transparent))]",
         "#[serde(deny_unknown_fields)] // not transparent_ish",
+        "#[serde(rename = \"transparent\")]",
+        "#[serde(bound = \"T: transparent\")]",
+        "#[serde(deny_unknown_fields)] // transparent",
+        "#[serde(deny_unknown_fields)] #[repr(transparent)]",
+        "#[serde(rename = \"a, transparent\")]",
+        "#[serde(rename = \"a, transparent, b\")]",
+        "#[serde(bound(serialize = \"T: Copy\", deserialize = \"T: transparent\"))]",
     ] {
         assert!(
             wire(not_serde),
