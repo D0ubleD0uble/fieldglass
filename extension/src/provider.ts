@@ -4067,6 +4067,9 @@ export interface GridReadyMessage {
   /** The whole range result (#1155): which ends were given and how many
    *  cells fell outside the range. */
   range: ColorRange;
+  /** {@link RenderedGrid.maskedCells}: how many cells of the field drawn
+   *  have no value, which the color bar's no-data swatch keys on (#1064). */
+  maskedCells: number;
   /** Equirectangular extent actually rendered, echoed so the panel can
    *  pre-fill the manual-bounds inputs. `null` for source projection. */
   usedLatMin: number | null;
@@ -4778,6 +4781,7 @@ export function buildGridReadyMessage(
     usedMin: rendered.usedMin,
     usedMax: rendered.usedMax,
     range: rendered.range,
+    maskedCells: rendered.maskedCells,
     usedLatMin: rendered.usedLatMin,
     usedLatMax: rendered.usedLatMax,
     usedLonMin: rendered.usedLonMin,

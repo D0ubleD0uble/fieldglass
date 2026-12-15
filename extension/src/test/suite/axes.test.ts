@@ -493,7 +493,8 @@ suite("Line-plot and cross-section axes (#1043)", function () {
         assert.ok(rails?.shown, `${px} px: the rails are shown`);
         // Whatever the rail kept is drawn on the page, never past its edge.
         for (const l of rails.y) {
-          assert.ok(l.box.left >= 0, `${px} px: "${l.text}" starts at ${l.box.left}, off the page`);
+          // Half a pixel, as fitRail allows: the side bearing, not a cut.
+          assert.ok(l.box.left >= -0.5, `${px} px: "${l.text}" starts at ${l.box.left}, off the page`);
         }
         return rails;
       };
@@ -629,10 +630,11 @@ suite("Line-plot and cross-section axes (#1043)", function () {
       assert.ok(Math.abs(center - row36) < 1.5, `"0" (y ${center}) is beside row 36 (y ${row36})`);
 
       // Narrow: the image is about 37 px tall, room for both end labels but
-      // not much else (CI once drew the bottom one past it).
-      rails = check(await panel.drive([{ id: "body", width: "360px" }]), "360 px");
-      await barFits(panel, "360 px");
-      barLabelsFit(rails, "360 px", true);
+      // not much else (CI once drew the bottom one past it). 370 px: the
+      // color bar's column took 9 px more of the row with its caption (#1064).
+      rails = check(await panel.drive([{ id: "body", width: "370px" }]), "370 px");
+      await barFits(panel, "370 px");
+      barLabelsFit(rails, "370 px", true);
       const tall = rails.image.bottom - rails.image.top;
       assert.ok(tall > 30 && tall < 45, `the image is ${tall} px tall`);
       assert.deepStrictEqual([rails.y[0].text, rails.y[rails.y.length - 1].text], ["90", "−90"], "both ends fit");

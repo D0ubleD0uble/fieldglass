@@ -1143,6 +1143,12 @@ pub struct RenderedGrid {
     pub used_min: Option<f64>,
     /// High end of the range actually used to paint — see `used_min`.
     pub used_max: Option<f64>,
+    /// How many cells of the field painted from have no value: masked, or
+    /// not a finite number (#1064). Counted over the decoded field (a display
+    /// grid's own cells for `renderDisplayGrid`), before any warp, so a
+    /// window, a projection or the edge of a projection's disc adds none. A
+    /// color bar shows its no-data swatch only when this is above zero.
+    pub masked_cells: f64,
     /// The whole range result (#1155): the two ends above, which ends were
     /// given, the center, and how many present cells of this raster were
     /// below and above the range and took an end's color, counted as they
@@ -1372,6 +1378,7 @@ impl std::fmt::Debug for RenderedGrid {
             .field("height", &self.height)
             .field("used_min", &self.used_min)
             .field("used_max", &self.used_max)
+            .field("masked_cells", &self.masked_cells)
             .field("range", &self.range)
             .field("used_lat_min", &self.used_lat_min)
             .field("used_lat_max", &self.used_lat_max)
@@ -3967,12 +3974,18 @@ fn render_over(
     };
 
     let range = range.counted(&counts, u64::from(width) * u64::from(height));
+    // Exact up to 2^53 cells, far past any grid this addon can hold.
+    let masked_cells = raw
+        .iter()
+        .filter(|v| !v.is_some_and(f64::is_finite))
+        .count() as f64;
     Ok(RenderedGrid {
         rgba: rgba.into(),
         width: width as i32,
         height: height as i32,
         used_min: range.used_min,
         used_max: range.used_max,
+        masked_cells,
         range: serde_json::to_value(&range).expect("a color range serializes"),
         used_lat_min,
         used_lat_max,
@@ -5772,6 +5785,44 @@ mod netcdf_slice_tests {
         handle
             .slice(v, y, x, &[0, 0, 9999, 9999])
             .expect("a drawn axis's entry is ignored");
+    }
+
+    /// A render says how many cells of the field have no value (#1064), the
+    /// count a color bar's no-data swatch keys on: ERSST's land cells, counted
+    /// off the decoded slice. A warp counts the same, not the pixels off the
+    /// grid or off a projection's disc, and a field with every cell present
+    /// counts none.
+    #[test]
+    fn a_render_counts_the_fields_cells_with_no_value() {
+        let ersst = handle(ERSST);
+        let sst = listed(&ersst, "sst");
+        let v = sst.variable_index as u32;
+        let indices = vec![0; sst.dims.len()];
+        let (y, x) = (2, 3);
+        let slice = ersst.slice(v, y, x, &indices).expect("the slice decodes");
+        let land = slice.values.iter().filter(|c| c.is_none()).count();
+        assert!(land > 0, "ERSST masks its land");
+        for projection in ["source", "equirectangular", "mollweide"] {
+            let r = ersst
+                .render_slice(v, y, x, indices.clone(), opts(projection))
+                .expect("renders");
+            assert_eq!(r.masked_cells, land as f64, "{projection}");
+        }
+        let full = handle(DIMSCALE);
+        let t = listed(&full, "temperature");
+        let r = full
+            .render_slice(
+                t.variable_index as u32,
+                1,
+                2,
+                vec![0; t.dims.len()],
+                opts("mollweide"),
+            )
+            .expect("renders");
+        assert_eq!(
+            r.masked_cells, 0.0,
+            "every cell present: the disc's edge counts none"
+        );
     }
 
     /// A slice refusal names the variable in double quotes, as the shared

@@ -87,8 +87,10 @@ suite("The probe's position reads as finely as the grid (#1466)", function () {
 
   test("on a grid finer than 0.01 degrees, neighboring cells read different positions", async () => {
     await onFile(gridFile(20, 12, 0.001, 40.0, 10.0), async (panel) => {
-      const a = await click(panel, 0.5, 0.5);
-      const b = await click(panel, 0.5, 0.5 + 1 / 20);
+      // Cell centers: 0.5 of 20 columns is the edge between two (#1064
+      // moved the image a fraction of a pixel, and the click to the left).
+      const a = await click(panel, 0.5, 10.5 / 20);
+      const b = await click(panel, 0.5, 11.5 / 20);
       assert.strictEqual(b.gridI - a.gridI, 1, `neighboring columns (${a.gridI}, ${b.gridI})`);
       const pa = position(a.readout);
       const pb = position(b.readout);
@@ -124,8 +126,10 @@ suite("The probe's position reads as finely as the grid (#1466)", function () {
 
   test("on a 0.01 degree grid, such as MRMS, the position reads three decimals", async () => {
     await onFile(gridFile(20, 12, 0.01, 40.0, 10.0), async (panel) => {
-      const a = await click(panel, 0.5, 0.5);
-      const b = await click(panel, 0.5, 0.5 + 1 / 20);
+      // Cell centers: 0.5 of 20 columns is the edge between two (#1064
+      // moved the image a fraction of a pixel, and the click to the left).
+      const a = await click(panel, 0.5, 10.5 / 20);
+      const b = await click(panel, 0.5, 11.5 / 20);
       assert.strictEqual(b.gridI - a.gridI, 1, `neighboring columns (${a.gridI}, ${b.gridI})`);
       assert.notStrictEqual(position(a.readout).text, position(b.readout).text);
       assert.deepStrictEqual(position(a.readout).decimals, [3, 3], a.readout);

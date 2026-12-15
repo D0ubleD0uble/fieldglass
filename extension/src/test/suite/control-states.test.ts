@@ -248,14 +248,13 @@ suite("controlStates: one function decides which controls show (#1054)", () => {
       assert.ok(!/\bneeds-(field|picture)\b/.test(html), "no class hides a control from the body");
       // Inline visibility is left only for the picture: the raster under
       // Contours "only" keeps its box under the overlay, a color bar label
-      // too close to the other keeps its place, and a contour key a cancel
-      // emptied keeps its room beside the map (#2131).
+      // the bar has no room for keeps its place (#1064), and a contour key a
+      // cancel emptied keeps its room beside the map (#2131).
       const inline = html.match(/[A-Za-z]+\.style\.visibility = /g) ?? [];
       assert.deepStrictEqual([...new Set(inline)].sort(), [
         "canvas.style.visibility = ",
-        "cbMax.style.visibility = ",
-        "cbMin.style.visibility = ",
         "key.style.visibility = ",
+        "label.style.visibility = ",
       ]);
     }
   });

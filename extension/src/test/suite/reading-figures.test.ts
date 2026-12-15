@@ -28,7 +28,7 @@ import * as vscode from "vscode";
 import {
   composeLineRange,
   composeProbeValue,
-  colorbarLabels,
+  colorbarTicks,
   composeRangeText,
   axisDecimals,
   formatAxisValue,
@@ -53,6 +53,11 @@ import {
 } from "./real-panel";
 
 const MINUS = "−";
+
+/** The color bar's labels, top first, for a range from `min` to `max` (#1064). */
+const barLabels = (min: number, max: number, log10: boolean, whole?: boolean) =>
+  colorbarTicks({ min, max, log10, center: null, whole }).map((t) => t.text);
+
 const one = { fullDetailValue: null, fullDetailTruncation: null };
 
 /** Temperatures (K and °C), winds (m s-1), pressures (hPa), humidities and
@@ -141,28 +146,33 @@ suite("A field value reads to the figures it needs (#1432)", function () {
     assert.strictEqual(composeProbeValue({ value: 1963536, ...one }, "1"), "1963536");
   });
 
-  test("the Export PNG color bar's middle label reads the value painted there (#1458)", () => {
-    // Two whole ends a billion or more apart by an odd number: the mean
-    // keeps its half, as the probe reads it, and is not rounded onto an end.
-    assert.deepStrictEqual(colorbarLabels(1700000000, 1700000001, false), ["1700000001", "1700000000.5", "1700000000"]);
-    assert.deepStrictEqual(colorbarLabels(1700000000, 1700003601, false), ["1700003601", "1700001800.5", "1700000000"]);
-    assert.deepStrictEqual(colorbarLabels(1.7e12, 1.7e12 + 3_600_001, false), ["1700003600001", "1700001800000.5", "1700000000000"]);
-    // An even gap has a whole mean, read with no decimal.
-    assert.deepStrictEqual(colorbarLabels(1700000000, 1700003600, false), ["1700003600", "1700001800", "1700000000"]);
-    // Below a billion the mean keeps its fraction, as before.
-    assert.deepStrictEqual(colorbarLabels(0, 5, false), ["5.000", "2.500", "0.000"]);
-    assert.deepStrictEqual(colorbarLabels(250, 261, false), ["261.0", "255.5", "250.0"]);
-    assert.deepStrictEqual(colorbarLabels(-30, 30, false), ["30.00", "0.000", `${MINUS}30.00`]);
-    // Beside a fractional end the mean keeps one decimal too (#1450). log10
-    // takes the geometric mean.
-    assert.deepStrictEqual(colorbarLabels(1700000000.5, 1700003601, false), ["1700003601", "1700001800.8", "1700000000.5"]);
-    assert.deepStrictEqual(colorbarLabels(1, 100, true), ["100.0", "10.00", "1.000"]);
+  test("the color bar's labels read the values painted there (#1458, #1064)", () => {
+    // Two whole ends a billion or more apart: a tick between keeps its
+    // fraction, as the probe reads it, and is not rounded onto an end.
+    assert.deepStrictEqual(barLabels(1700000000, 1700000001, false), [
+      "1700000001", "1700000000.8", "1700000000.6", "1700000000.4", "1700000000.2", "1700000000",
+    ]);
+    assert.deepStrictEqual(barLabels(1700000000, 1700003601, false), ["1700003601", "1700003000", "1700002000", "1700001000", "1700000000"]);
+    assert.deepStrictEqual(barLabels(1.7e12, 1.7e12 + 3_600_001, false), [
+      "1700003600001", "1700003000000", "1700002000000", "1700001000000", "1700000000000",
+    ]);
+    // Below a billion a tick is written to four figures, as the ends are.
+    assert.deepStrictEqual(barLabels(0, 5, false), ["5.000", "4.000", "3.000", "2.000", "1.000", "0.000"]);
+    assert.deepStrictEqual(barLabels(250, 261, false), ["261.0", "260.0", "257.5", "255.0", "252.5", "250.0"]);
+    assert.deepStrictEqual(barLabels(-30, 30, false), ["30.00", "20.00", "0.000", `${MINUS}20.00`, `${MINUS}30.00`]);
+    // Beside a fractional end a whole tick reads whole (#1450). log10 ticks
+    // 1, 2 and 5 times a power of ten.
+    assert.deepStrictEqual(barLabels(1700000000.5, 1700003601, false), ["1700003601", "1700003000", "1700002000", "1700001000", "1700000000.5"]);
+    assert.deepStrictEqual(barLabels(1, 100, true), ["100.0", "50.00", "20.00", "10.00", "5.000", "2.000", "1.000"]);
     // Ends four figures would read alike take the decimals that keep them
-    // apart, the middle with them (#1474).
-    assert.deepStrictEqual(colorbarLabels(101325.12, 101325.18, false), ["101325.18", "101325.15", "101325.12"]);
-    assert.deepStrictEqual(colorbarLabels(101325.12, 101325.13, false), ["101325.13", "101325.125", "101325.12"]);
-    // Ends that read apart, but a middle that collides with one of them.
-    assert.deepStrictEqual(colorbarLabels(101325, 101326, false), ["101326", "101325.5", "101325"]);
+    // apart, and the ticks between with them (#1474).
+    assert.deepStrictEqual(barLabels(101325.12, 101325.18, false), ["101325.18", "101325.16", "101325.14", "101325.12"]);
+    assert.deepStrictEqual(barLabels(101325.12, 101325.13, false), [
+      "101325.13", "101325.1275", "101325.125", "101325.1225", "101325.12",
+    ]);
+    // Ends that read apart, but ticks that four figures would write as one
+    // of them.
+    assert.deepStrictEqual(barLabels(101325, 101326, false), ["101326", "101325.8", "101325.6", "101325.4", "101325.2", "101325"]);
     assert.strictEqual(composeRangeText(101325.12, 101325.18), "range 101325.12 … 101325.18");
     assert.strictEqual(composeRangeText(1700000000.61, 1700000000.64), "range 1700000000.61 … 1700000000.64");
     assert.strictEqual(composeRangeText(5, 5), "range 5.000 … 5.000", "a flat field has one value");
@@ -470,11 +480,12 @@ async function fieldPanel(
 suite("Values closer than a reading's figures read apart (#1458, #1459, #1460)", function () {
   this.timeout(120_000);
 
-  test("the Export PNG color bar's middle label reads what the probe reads there (#1458)", async () => {
-    // Three columns: the two ends and the value the bar's middle paints.
-    for (const [values, labels] of [
-      [[1700000000, 1700000000.5, 1700000001], ["1700000001", "1700000000.5", "1700000000"]],
-      [[1700000000, 1700001800.5, 1700003601], ["1700003601", "1700001800.5", "1700000000"]],
+  test("the Export PNG color bar's labels read as the probe reads (#1458, #1064)", async () => {
+    // Three columns: the two ends and a value between, which the probe
+    // reads with its fraction, as the bar writes one.
+    for (const [values, labels, middle] of [
+      [[1700000000, 1700000000.5, 1700000001], ["1700000001", "1700000000"], "1700000000.5"],
+      [[1700000000, 1700001800.5, 1700003601], ["1700003601", "1700000000"], "1700001800.5"],
     ] as const) {
       const bytes = classicNetcdf([["y", 2], ["x", 3]], [{ name: "t", dims: ["y", "x"], attrs: {}, values: [...values, ...values] }]);
       const { panel, close } = await fieldPanel(bytes, "t");
@@ -485,6 +496,8 @@ suite("Values closer than a reading's figures read apart (#1458, #1459, #1460)",
         const from = panel.received.length;
         await panel.drive([{ id: "export-png", click: true }]);
         await waitUntil(() => panel.received.slice(from).find(isType("exportPng")), "the exported PNG");
+        // A 2-row field's column holds its two ends; a tick between would
+        // come within a line of them (#1842).
         assert.deepStrictEqual((await panel.drive([])).exportedColorbarLabels, labels, `the PNG's labels for ${values.join(", ")}`);
 
         const asked = panel.sent.length;
@@ -492,7 +505,7 @@ suite("Values closer than a reading's figures read apart (#1458, #1459, #1460)",
         const reply = await panel.waitSent(isType("probeResult"), asked, "the probe");
         assert.strictEqual(reply.result.value, values[1]);
         const probe = (await panel.drive([])).probe;
-        assert.ok(probe.includes(labels[1] + " · grid "),`the probe "${probe}" reads the middle label ${labels[1]}`);
+        assert.ok(probe.includes(middle + " · grid "), `the probe "${probe}" reads ${middle}`);
       } finally {
         vscode.window.showSaveDialog = saved;
         close();
@@ -572,12 +585,11 @@ suite("Values closer than a reading's figures read apart (#1458, #1459, #1460)",
         await panel.drive([{ id: "export-png", click: true }]);
         await waitUntil(() => panel.received.slice(from).find(isType("exportPng")), "the exported PNG");
         const png = (await panel.drive([])).exportedColorbarLabels;
-        assert.ok(png && png.length === 3, `three labels: ${png}`);
-        const [top, mid, bottom] = png as string[];
-        assert.strictEqual(top, hiText);
-        assert.strictEqual(bottom, loText);
-        assert.ok(new Set(png).size === 3, `the middle differs from both ends: ${png.join(", ")}`);
-        assert.ok(lo < Number(mid) && Number(mid) < hi, `the middle lies between: ${mid}`);
+        assert.ok(png && png.length >= 2, `the two ends at least: ${png}`);
+        assert.strictEqual(png[0], hiText);
+        assert.strictEqual(png[png.length - 1], loText);
+        assert.ok(new Set(png).size === png.length, `no two labels read alike: ${png.join(", ")}`);
+        for (const mid of png.slice(1, -1)) assert.ok(lo < Number(mid) && Number(mid) < hi, `a tick between lies between: ${mid}`);
 
         // Under Contours "only" the key writes the range the same way.
         await panel.drive([{ id: "overlay-contours", checked: true }, { id: "contours-only", checked: true }]);
