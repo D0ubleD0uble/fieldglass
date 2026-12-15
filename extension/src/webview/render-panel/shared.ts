@@ -424,30 +424,17 @@ export function exportMapScale(
  *  labels, or under Contours "only" the contour key (#1842). The column sits
  *  beside the raster and is as tall as it, but three 11px labels need 13px
  *  each, so a raster under 39px tall (a 73 x 12 time cross-section) printed
- *  its labels over each other. A column is laid out at least that tall and the
- *  image grows to hold it; one with neither a bar nor a key, and a raster at
- *  least that tall, are unchanged, so every larger export stays byte-identical.
- *  Laying the column out larger was chosen over scaling the raster up: it
- *  leaves the field at one PNG pixel per cell, as an export without arrows
- *  draws it (one with arrows may scale it, #1944). The
- *  bar and the key share the rule, so the picture's height does not depend on
- *  which of them is drawn. */
-export function exportColumnHeight(rasterH: number, hasColumn: boolean): number {
-  return hasColumn ? Math.max(rasterH, 39) : rasterH;
-}
-
-/** The vertical extents `[top, bottom]`, from the column's top, of the color
- *  bar's labels as the export draws them at 11px: the first with its top at
- *  the bar's top, a middle one centered, the last with its bottom at the bar's
- *  bottom. One label (a flat range) is centered. */
-export function exportLabelBoxes(columnH: number, labelCount: number): Array<[number, number]> {
-  if (labelCount === 1) return [[columnH / 2 - 5.5, columnH / 2 + 5.5]];
-  if (labelCount < 3) return [];
-  return [
-    [0, 11],
-    [columnH / 2 - 5.5, columnH / 2 + 5.5],
-    [columnH - 11, columnH],
-  ];
+ *  its labels over each other. A column is laid out at least `least` tall
+ *  (39 px, or what the bar asks for, `colorbarLeastHeight`, when it has a
+ *  no-data swatch to hold as well, #1064) and the image grows to hold it; one
+ *  with neither a bar nor a key, and a raster at least that tall, are
+ *  unchanged. Laying the column out larger was chosen over scaling the raster
+ *  up: it leaves the field at one PNG pixel per cell, as an export without
+ *  arrows draws it (one with arrows may scale it, #1944). The bar and the key
+ *  share the rule, so the picture's height does not depend on which of them
+ *  is drawn. */
+export function exportColumnHeight(rasterH: number, hasColumn: boolean, least = 39): number {
+  return hasColumn ? Math.max(rasterH, least) : rasterH;
 }
 
 /** How much longer one side of a lat/lon map's raster may be than the other
@@ -1959,39 +1946,6 @@ export function composeProbeProvenance(p: ProbeProvenance): string {
     ? ["A " + source(p.sources[0]), "B " + source(p.sources[1])]
     : p.sources.map(source);
   return [method].concat(sides).join(" · ");
-}
-
-/** The Export PNG color bar's labels, top to bottom: the max, the value the
- *  mid-height paints, and the min (a flat range has one value, and the one
- *  label), each by {@link formatReading} to
- *  four figures. The mid-height maps to the geometric mean under log10
- *  (mid-ramp = 10^((log min + log max)/2) = √(min·max)) and the arithmetic
- *  mean when linear; both ends are > 0 under log10 (the toggle needs a
- *  positive floor), so √(min·max) is well-defined. Matches scale_position in
- *  fieldglass-core::colormap (#331). The mean is the value the bar paints
- *  there, fraction and all, as the probe reads it: `1700000000` and
- *  `1700000001` frame `1700000000.5`, a fraction of a billion or more read
- *  to one decimal (#1450, #1458), and `0` and `5` frame `2.500`.
- *
- *  Ends four figures would read alike take decimals, and the middle with
- *  them (#1474, {@link rangeEndDecimals}). */
-export function colorbarLabels(min: number, max: number, log10: boolean, whole?: boolean): string[] {
-  // A flat range has one value, and the bar says it once (#1677): three
-  // labels would be the same text drawn over each other.
-  if (min === max) return [formatRangeEnd(max, 0, whole)];
-  const mid = log10 ? Math.sqrt(min * max) : (min + max) / 2;
-  const labels = (decimals: number) => [formatRangeEnd(max, decimals, whole), formatRangeEnd(mid, decimals, whole), formatRangeEnd(min, decimals, whole)];
-  const plain = labels(0);
-  // Any two labels reading alike (the ends, or the middle and an end:
-  // 101325 and 101326 frame 101325.5, which four figures write 101326) take
-  // the decimals that keep all three apart.
-  if (new Set(plain).size === 3) return plain;
-  const decimals = axisDecimals([min, mid, max], null, null);
-  const shown = decimals > 0 ? labels(decimals) : plain;
-  // Ends that differ but read alike at every figure the bar can give (1e22
-  // and 1e22 plus a part in 1e15) are one value to a reader: say it once
-  // (#1677).
-  return new Set(shown).size === 1 ? [shown[0]] : shown;
 }
 
 /** The decimals a range's two ends are written with when the color bar's four

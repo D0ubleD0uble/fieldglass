@@ -17,7 +17,7 @@ import * as os from "os";
 import * as path from "path";
 
 import {
-  colorbarLabels,
+  colorbarTicks,
   composeContourKey,
   composeProbeValue,
   composeRangeText,
@@ -34,6 +34,11 @@ import {
 } from "./real-panel";
 
 const MINUS = "−";
+
+/** The color bar's labels, top first, for a range from `min` to `max` (#1064). */
+const barLabels = (min: number, max: number, log10: boolean, whole?: boolean) =>
+  colorbarTicks({ min, max, log10, center: null, whole }).map((t) => t.text);
+
 const one = { fullDetailValue: null, fullDetailTruncation: null };
 const fixtures = () => path.join(extensionPath(), "..", "crates", "fieldglass-netcdf", "tests", "fixtures");
 /** The value part of a probe readout, `coordinates · value · grid i,j`. */
@@ -52,11 +57,13 @@ suite("An integer variable reads as whole numbers (#1950)", function () {
     assert.strictEqual(composeRangeText(0, 799, true), "range 0 … 799");
     assert.strictEqual(composeRangeText(-30, 30, true), `range ${MINUS}30 … 30`);
     assert.strictEqual(composeRangeText(null, null, true), "no values");
-    assert.deepStrictEqual(colorbarLabels(0, 800, false, true), ["800", "400", "0"]);
+    assert.deepStrictEqual(barLabels(0, 800, false, true), ["800", "600", "400", "200", "0"]);
     // A flat range is one label.
-    assert.deepStrictEqual(colorbarLabels(5, 5, false, true), ["5"]);
-    // The middle is the value painted there, fraction and all, with no padding.
-    assert.deepStrictEqual(colorbarLabels(0, 5, false, true), ["5", "2.5", "0"]);
+    assert.deepStrictEqual(barLabels(5, 5, false, true), ["5"]);
+    // A tick between is written with no padding, and only whole values are
+    // ticked: a 0/1 mask has its two ends alone (#1064).
+    assert.deepStrictEqual(barLabels(0, 5, false, true), ["5", "4", "3", "2", "1", "0"]);
+    assert.deepStrictEqual(barLabels(0, 1, false, true), ["1", "0"]);
     assert.strictEqual(composeContourKey(10, 0, 799, "", true), "Contours every 10 · 0 … 799");
     assert.strictEqual(composeContourKey(null, 5, 5, "", true), "No contours · 5");
   });
@@ -69,7 +76,7 @@ suite("An integer variable reads as whole numbers (#1950)", function () {
       assert.strictEqual(formatReading(0, 5, whole), "0.0000");
       assert.strictEqual(composeProbeValue({ value: 799, ...one }, "", whole), "799.00");
       assert.strictEqual(composeRangeText(0, 799, whole), "range 0.000 … 799.0");
-      assert.deepStrictEqual(colorbarLabels(0, 5, false, whole), ["5.000", "2.500", "0.000"]);
+      assert.deepStrictEqual(barLabels(0, 5, false, whole), ["5.000", "4.000", "3.000", "2.000", "1.000", "0.000"]);
     }
     // A fraction, as a scaled integer unpacks to one.
     assert.strictEqual(formatReading(287.45, 5, false), "287.45");
