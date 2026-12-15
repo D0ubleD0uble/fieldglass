@@ -1038,29 +1038,29 @@ fn a_fractional_no_data_on_an_integer_band_masks_rounded_and_truncated() {
 /// shorter prefix (#1980). Parsed prefix by prefix it took 147 s in a
 /// test build; in one pass, under a second.
 ///
-/// Timed as a scaling: a text four times as long is read in under eight times
-/// the time. Prefix by prefix is quadratic, which is sixteen.
+/// Timed as a scaling: a text eight times as long is read in under 24 times
+/// the time. Prefix by prefix is quadratic, which is 64.
 #[test]
 fn a_no_data_of_a_megabyte_is_read_quickly() {
-    let read_nodata = |digits: usize| {
+    let file_of = |digits: usize| {
         // Digits, then a run GDAL's span takes in but no number continues into.
         let nodata = format!("{}{}", "1".repeat(digits), "-1".repeat(digits / 2));
         let mut entries = strip_image(CLASSIC_LE, 1, 1, 8);
         entries.push(e(258, SHORT, &[64]));
         entries.push(e(339, SHORT, &[3]));
         entries.push(text(42113, &nodata));
-        let bytes = build(CLASSIC_LE, &[entries]).bytes;
-        let mut fill = None;
-        let read = fastest(3, || {
-            let arrays = open(&bytes);
-            fill = arrays.ifd(BAND_DATA).unwrap().nodata();
-        });
-        assert_eq!(fill, Some(SampleValue::F64(f64::INFINITY)));
-        read
+        build(CLASSIC_LE, &[entries]).bytes
     };
-    let small = read_nodata(125_000);
-    let big = read_nodata(500_000);
-    assert_scales_linearly("a no-data text", 4, small, big);
+    let read = |bytes: &[u8]| {
+        let arrays = open(bytes);
+        arrays.ifd(BAND_DATA).unwrap().nodata()
+    };
+    let (small, big) = (file_of(62_500), file_of(500_000));
+    for bytes in [&small, &big] {
+        assert_eq!(read(bytes), Some(SampleValue::F64(f64::INFINITY)));
+    }
+    let (small, big) = alternating(5, || read(&small), || read(&big));
+    assert_scales_linearly("a no-data text", 8, small, big);
 }
 
 /// GDAL reads a no-data text with `CPLAtofM`: a comma before any point is
@@ -1136,11 +1136,11 @@ fn gdal_metadata_gdal_reads_past_is_read_and_listed_as_repaired() {
 /// metadata is kept by band, not searched band by band (#1980). Searched,
 /// it took 42 s in a test build (8 s optimized); kept by band, under 1 s.
 ///
-/// Timed as a scaling: four times the bands open in under eight times the
-/// time. Searched band by band is quadratic, which is sixteen.
+/// Timed as a scaling: eight times the bands open in under 24 times the
+/// time. Searched band by band is quadratic, which is 64.
 #[test]
 fn an_image_of_every_band_a_tiff_may_hold_opens_quickly() {
-    let open_bands = |bands: u64| {
+    let file_of = |bands: u64| {
         let mut metadata = String::from("<GDALMetadata>");
         for b in 0..bands {
             metadata.push_str(&format!(
@@ -1159,9 +1159,10 @@ fn an_image_of_every_band_a_tiff_may_hold_opens_quickly() {
             e(279, LONG, &[0]),
             text(42112, &metadata),
         ];
-        let bytes = build(CLASSIC_LE, &[entries]).bytes;
-        let opened = fastest(3, || open(&bytes));
-        let arrays = open(&bytes);
+        build(CLASSIC_LE, &[entries]).bytes
+    };
+    let check = |bytes: &[u8], bands: u64| {
+        let arrays = open(bytes);
         let ifd = arrays.ifd(BAND_DATA).unwrap();
         assert_eq!(u64::from(ifd.samples_per_pixel()), bands);
         assert_eq!(
@@ -1176,10 +1177,11 @@ fn an_image_of_every_band_a_tiff_may_hold_opens_quickly() {
                 .map(|r| r.scale()),
             Some(8.0)
         );
-        (opened, bytes.len())
     };
-    let (small, _) = open_bands(16_383);
-    let (big, len) = open_bands(65_535);
-    assert!(len > 3_500_000, "{len}");
-    assert_scales_linearly("the bands of an image", 4, small, big);
+    let (small, big) = (file_of(8_191), file_of(65_535));
+    assert!(big.len() > 3_500_000, "{}", big.len());
+    check(&small, 8_191);
+    check(&big, 65_535);
+    let (small, big) = alternating(5, || open(&small), || open(&big));
+    assert_scales_linearly("the bands of an image", 8, small, big);
 }

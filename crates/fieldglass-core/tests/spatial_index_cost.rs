@@ -70,25 +70,16 @@ fn build_cost_scales_sub_quadratically() {
     );
 }
 
-/// The least of three timings of 10k queries spread over the grid, and how
-/// many found a cell.
-fn query_millis(ni: u32, nj: u32) -> (f64, usize, usize) {
-    let (lats, lons) = bent(ni, nj);
-    let ix = SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds");
+/// 10k queries spread over the grid, and how many found a cell.
+fn queries(ix: &SpatialIndex) -> usize {
     let mut found = 0;
-    let mut least = f64::INFINITY;
-    for _ in 0..3 {
-        found = 0;
-        let t = Instant::now();
-        for k in 0..10_000 {
-            let f = k as f64 / 10_000.0;
-            if ix.nearest(-70.0 + 140.0 * f, -170.0 + 340.0 * f).is_some() {
-                found += 1;
-            }
+    for k in 0..10_000 {
+        let f = k as f64 / 10_000.0;
+        if ix.nearest(-70.0 + 140.0 * f, -170.0 + 340.0 * f).is_some() {
+            found += 1;
         }
-        least = least.min(t.elapsed().as_secs_f64() * 1e3);
     }
-    (least, found, ix.len())
+    found
 }
 
 #[test]
@@ -98,25 +89,44 @@ fn a_million_cell_index_answers_quickly() {
     // which grows by a couple of levels, so the ratio stays near 1, and well
     // under 4 even with the cache misses of a bigger tree. A search that
     // degenerated to a scan costs 16 times as much, so the ceiling of 8 is
-    // between them, and a slow or instrumented runner moves both timings.
-    let (small_ms, small_found, small_len) = query_millis(250, 250);
-    let (big_ms, found, len) = query_millis(1000, 1000);
-    assert_eq!(small_len, 62_500);
-    assert_eq!(len, 1_000_000);
-    println!(
-        "spatial index: 10000 queries in {small_ms:.1} ms against {small_len} cells, \
-         {big_ms:.1} ms against {len}"
-    );
+    // between them. The two are timed alternately, five runs each, the least
+    // of each, so a burst of load falls on both and a slow or instrumented
+    // runner moves both.
+    let build = |ni: u32, nj: u32| {
+        let (lats, lons) = bent(ni, nj);
+        SpatialIndex::new(ni, nj, &lats, &lons).expect("index builds")
+    };
+    let (small, big) = (build(250, 250), build(1000, 1000));
+    assert_eq!(small.len(), 62_500);
+    assert_eq!(big.len(), 1_000_000);
+    let (small_found, found) = (queries(&small), queries(&big));
     assert!(
         small_found > 9_000 && found > 9_000,
         "most query points are inside the grid: {small_found}, {found}"
+    );
+    let (mut small_ms, mut big_ms) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..5 {
+        let t = Instant::now();
+        std::hint::black_box(queries(&small));
+        small_ms = small_ms.min(t.elapsed().as_secs_f64() * 1e3);
+        let t = Instant::now();
+        std::hint::black_box(queries(&big));
+        big_ms = big_ms.min(t.elapsed().as_secs_f64() * 1e3);
+    }
+    println!(
+        "spatial index: 10000 queries in {small_ms:.1} ms against {} cells, \
+         {big_ms:.1} ms against {}",
+        small.len(),
+        big.len()
     );
     // `max` keeps a sub-millisecond small case from making the ratio noise.
     let ratio = big_ms / small_ms.max(1.0);
     assert!(
         ratio < 8.0,
-        "10k queries went from {small_ms:.1} ms at {small_len} cells to {big_ms:.1} ms at \
-         {len} (x{ratio:.1}): the search is not pruning"
+        "10k queries went from {small_ms:.1} ms at {} cells to {big_ms:.1} ms at {} \
+         (x{ratio:.1}, over the 8 that sits between pruning and a scan): the search is not pruning",
+        small.len(),
+        big.len()
     );
 }
 

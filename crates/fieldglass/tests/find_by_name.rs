@@ -799,40 +799,52 @@ fn every_variable_is_found_by_its_own_name() {
 /// The filter reads each message once and compares a handful of strings, so a
 /// stream of thousands of messages is filtered in time linear in its length.
 ///
-/// Timed as a scaling: a stream four times as long is filtered in under eight
-/// times the time. A quadratic scan is sixteen.
+/// Timed as a scaling: a stream eight times as long is filtered in under 24
+/// times the time. A quadratic scan is 64.
 #[test]
 fn a_long_stream_is_filtered_in_linear_time() {
     let filter = MessageFilter::new()
         .abbreviation(one_of(&["10v"]))
         .level(one_of(&["850", "10"]));
-    let mut times = [std::time::Duration::ZERO; 2];
-    for (time, copies) in times.iter_mut().zip([500, 2_000]) {
-        let session = Session::open(UV1.repeat(copies)).expect("opens");
-        *time = fastest(3, || found(&session, &filter));
-        assert_eq!(found(&session, &filter).len(), 4 * copies);
-    }
-    assert_scales_linearly("a stream of messages", 4, times[0], times[1]);
+    let (small, big) = (
+        Session::open(UV1.repeat(250)).expect("opens"),
+        Session::open(UV1.repeat(2_000)).expect("opens"),
+    );
+    assert_eq!(found(&small, &filter).len(), 4 * 250);
+    assert_eq!(found(&big, &filter).len(), 4 * 2_000);
+    let (small, big) = alternating(5, || found(&small, &filter), || found(&big, &filter));
+    assert_scales_linearly("a stream of messages", 8, small, big);
 }
 
-/// The least of `runs` timings of `work`: the one a busy runner, or a
+/// The least of `runs` timings each of `small` and `big`, taken alternately
+/// (small, big, small, big, ...), so a burst of load on the machine falls on
+/// both sides and not on one. The least is the run a busy runner, or a
 /// coverage build, disturbed least.
-fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> std::time::Duration {
-    (0..runs)
-        .map(|_| {
-            let start = std::time::Instant::now();
-            std::hint::black_box(work());
-            start.elapsed()
-        })
-        .min()
-        .expect("at least one run")
+fn alternating<S, B>(
+    runs: u32,
+    mut small: impl FnMut() -> S,
+    mut big: impl FnMut() -> B,
+) -> (std::time::Duration, std::time::Duration) {
+    use std::time::{Duration, Instant};
+    let (mut least_small, mut least_big) = (Duration::MAX, Duration::MAX);
+    for _ in 0..runs {
+        let start = Instant::now();
+        std::hint::black_box(small());
+        least_small = least_small.min(start.elapsed());
+        let start = Instant::now();
+        std::hint::black_box(big());
+        least_big = least_big.min(start.elapsed());
+    }
+    (least_small, least_big)
 }
 
 /// Work on `k` times the input must not cost much more than `k` times the
-/// time: a linear cost gives a ratio near `k`, a quadratic one near
-/// `k * k`, so the ceiling is twice `k`. The ratio is of two timings from
-/// this run on this machine, so a slow or instrumented runner moves both.
-/// The floor keeps a case too quick to measure from making the ratio noise.
+/// time: a linear cost gives a ratio near `k` and a quadratic one near
+/// `k * k`, so the ceiling is three times `k`. The ratio is of two timings
+/// from this run on this machine, so a slow or instrumented runner moves
+/// both. The 2 ms floor on the small timing keeps a case too quick to measure
+/// from making the ratio noise; the failure message prints the ceiling that
+/// was used.
 #[track_caller]
 fn assert_scales_linearly(
     what: &str,
@@ -840,11 +852,11 @@ fn assert_scales_linearly(
     small: std::time::Duration,
     big: std::time::Duration,
 ) {
-    let ceiling = small.max(std::time::Duration::from_millis(2)) * (2 * k);
+    let ceiling = small.max(std::time::Duration::from_millis(2)) * (3 * k);
     assert!(
         big <= ceiling,
         "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
-         {ceiling:?} that twice a linear cost allows"
+         {ceiling:?} that three times a linear cost allows"
     );
 }
 
@@ -892,18 +904,19 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
     );
     assert_eq!(found(&session, &short), kept);
     // Timed against the same session and the same two keys with one value
-    // each, in the same run, so a slow or instrumented runner moves both. The
+    // each, in the same run, alternately, five runs each, the least of each, so a
+    // burst of load falls on both and a slow or instrumented runner moves
+    // both. The
     // 600,000 values are read once into sets, which costs a few times the
     // 16,200 messages' own filtering; a scan of them per message is
     // thousands of times it.
-    let (cheap, dear) = (
-        fastest(3, || found(&session, &short)),
-        fastest(3, || found(&session, &long)),
-    );
-    eprintln!("long list {dear:?}, short list {cheap:?}");
+    let (cheap, dear) = alternating(5, || found(&session, &short), || found(&session, &long));
+    println!("long list {dear:?}, short list {cheap:?}");
+    let ceiling = cheap.max(std::time::Duration::from_millis(2)) * 40;
     assert!(
-        dear <= cheap.max(std::time::Duration::from_millis(2)) * 40,
-        "a list of 600,000 values took {dear:?} against {cheap:?} for one value each"
+        dear <= ceiling,
+        "a list of 600,000 values took {dear:?}, over the {ceiling:?} that 40 times the \
+         {cheap:?} for one value each (at least 2 ms) allows"
     );
 }
 

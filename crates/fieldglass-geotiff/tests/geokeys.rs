@@ -745,8 +745,9 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
     // distinct, then the same with the last id repeating the first. A scan
     // per key compares about two billion pairs on the distinct one (6 s in a
     // debug build); a sort takes milliseconds. Only the read is timed, and as
-    // a scaling: eight times the keys read in under sixteen times the time.
-    // A scan per key is quadratic, which is sixty-four.
+    // a scaling: eight times the keys read in under 24 times the time (a sort
+    // is n log n, which measures about 10 here). A scan per key is quadratic,
+    // which is 64.
     let directory = |n: u16, repeat: bool| {
         let mut dir: Vec<u16> = vec![1, 1, 0, n];
         for k in 0..n {
@@ -760,11 +761,12 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
         build_file(&[], LATLON, Some(&dir))
     };
     for repeat in [false, true] {
-        let mut times = [std::time::Duration::ZERO; 2];
-        for (time, n) in times.iter_mut().zip([8191u16, u16::MAX]) {
-            let bytes = directory(n, repeat);
-            let tiff = Tiff::read(&bytes[..]).unwrap();
-            *time = fastest(3, || tiff.ifds()[0].geo_keys());
+        let (small, big) = (directory(8191, repeat), directory(u16::MAX, repeat));
+        let (small, big) = (
+            Tiff::read(&small[..]).unwrap(),
+            Tiff::read(&big[..]).unwrap(),
+        );
+        for (tiff, n) in [(&small, 8191u16), (&big, u16::MAX)] {
             match (repeat, tiff.ifds()[0].geo_keys()) {
                 (false, Ok(Some(keys))) => assert_eq!(keys.keys().len(), usize::from(n)),
                 (true, Err(err)) => assert!(
@@ -774,7 +776,12 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
                 (repeat, other) => panic!("repeat {repeat}: {other:?}"),
             }
         }
-        assert_scales_linearly(&format!("repeat {repeat}"), 8, times[0], times[1]);
+        let (small, big) = alternating(
+            5,
+            || small.ifds()[0].geo_keys(),
+            || big.ifds()[0].geo_keys(),
+        );
+        assert_scales_linearly(&format!("repeat {repeat}"), 8, small, big);
     }
 }
 

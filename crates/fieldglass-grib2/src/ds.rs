@@ -4127,31 +4127,37 @@ mod reduced_jpeg2000_tests {
         sections_of_bytes(&bytes)
     }
 
-    /// What a refusal may cost, as a multiple of a real decode: ten times the
-    /// time `decode_jpeg2000_packing` takes on the small committed 16×31 field,
-    /// the least of three runs, timed in the same run as the refusal so a slow
-    /// or instrumented runner moves both. The refusals below stand in for
-    /// decoding an image of tens of millions of samples, which takes seconds
-    /// where they take microseconds. The floor keeps a decode too quick to
-    /// measure from making the ceiling noise.
-    fn refusal_ceiling() -> std::time::Duration {
+    /// Hold a refusal to ten times a real decode: `refuse` is timed against
+    /// `decode_jpeg2000_packing` on the small committed 16×31 field,
+    /// alternately (decode, refuse, decode, ...) for five runs each, the least
+    /// of each, so a burst of load falls on both and a slow or instrumented
+    /// runner moves both. The refusals stand in for decoding an image of tens
+    /// of millions of samples, which takes seconds where they take
+    /// microseconds. A decode too quick to measure would make the ceiling
+    /// noise, so it is at least 1 ms, and a decode under 0.1 ms leaves the
+    /// refusal that floor of 10 ms; the failure message prints the ceiling
+    /// that was used.
+    #[track_caller]
+    fn assert_refusal_costs_little(what: &str, mut refuse: impl FnMut()) {
         let (payload, template) = sections_of("jpeg2000_regular_latlon.grib2");
-        let decode = fastest(3, || {
-            decode_jpeg2000_packing(&payload, &template, None, 16 * 31).expect("decodes")
-        });
-        decode.max(std::time::Duration::from_millis(1)) * 10
-    }
-
-    /// The least of `runs` timings of `work`.
-    fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> std::time::Duration {
-        (0..runs)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                std::hint::black_box(work());
-                start.elapsed()
-            })
-            .min()
-            .expect("at least one run")
+        let mut decode = std::time::Duration::MAX;
+        let mut refusal = std::time::Duration::MAX;
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            std::hint::black_box(
+                decode_jpeg2000_packing(&payload, &template, None, 16 * 31).expect("decodes"),
+            );
+            decode = decode.min(start.elapsed());
+            let start = std::time::Instant::now();
+            refuse();
+            refusal = refusal.min(start.elapsed());
+        }
+        let ceiling = decode.max(std::time::Duration::from_millis(1)) * 10;
+        assert!(
+            refusal <= ceiling,
+            "{what} took {refusal:?}, over the {ceiling:?} that ten times a real decode \
+             ({decode:?}, at least 1 ms) allows"
+        );
     }
 
     /// [`sections_of`] over a message already in memory.
@@ -4283,12 +4289,7 @@ mod reduced_jpeg2000_tests {
                 );
             }
         };
-        let elapsed = fastest(3, refusals);
-        let ceiling = refusal_ceiling();
-        assert!(
-            elapsed <= ceiling,
-            "four refusals took {elapsed:?}, over ten times a real decode ({ceiling:?})"
-        );
+        assert_refusal_costs_little("four refusals", refusals);
 
         // The same bytes from SOC on are the codestream the JP2 wraps, and the
         // SIZ pre-check refuses that one as before.
@@ -4725,17 +4726,14 @@ mod reduced_jpeg2000_tests {
             "the premise: the probe would decode the whole image"
         );
         let probe = || jpeg2000_prefix_level(&cs, &template, 0);
-        let elapsed = fastest(3, probe);
         let err = probe().expect_err("over the limit");
         assert!(
             matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("sample limit")),
             "{err:?}"
         );
-        let ceiling = refusal_ceiling();
-        assert!(
-            elapsed <= ceiling,
-            "the refusal took {elapsed:?}, over ten times a real decode ({ceiling:?})"
-        );
+        assert_refusal_costs_little("the refusal", || {
+            let _ = probe();
+        });
     }
 
     /// A COC for component 0 outranks the COD (A.6.2); one for another

@@ -18,43 +18,55 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The least of `runs` timings of `work`: the one a busy runner, or a
-/// coverage build, disturbed least.
-fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> Duration {
-    (0..runs)
-        .map(|_| {
-            let start = Instant::now();
-            std::hint::black_box(work());
-            start.elapsed()
-        })
-        .min()
-        .expect("at least one run")
-}
-
 /// Decode `seed`'s first message, which must be refused, and say what it
 /// was refused for. The refusal must cost far less than a real decode: at
-/// most ten times the decode of the small committed 16×31 field, timed in
-/// the same run, so a slow or instrumented runner moves both. Decoding the
-/// seed's stated 8192 × 8192 image takes seconds where this takes
-/// microseconds, so the factor leaves room for noise and still fails the
-/// regression. The floor keeps a decode too quick to measure from making the
-/// ceiling noise.
+/// most ten times the decode of the small committed 16×31 field. The two are
+/// timed alternately (decode, refuse, decode, ...) for five runs each, the
+/// least of each, so a burst of load falls on both and a slow or
+/// instrumented runner moves both. Decoding the seed's stated 8192 × 8192
+/// image takes seconds where this takes microseconds, so the factor leaves
+/// room for noise and still fails the regression. A decode too quick to
+/// measure would make the ceiling noise, so it counts as at least 1 ms, and
+/// the refusal then has at least 10 ms; the failure message prints the
+/// ceiling that was used.
 #[track_caller]
 fn refusal_costs_less_than_a_small_decode(seed: &[u8]) -> String {
     const SMALL: &[u8] = include_bytes!("fixtures/jpeg2000_regular_latlon.grib2");
     let small = Grib2Reader::from_bytes(SMALL.to_vec()).expect("parse");
-    let decode = fastest(3, || small.decode_message_values(0).expect("decodes"));
     let reader = Grib2Reader::from_bytes(seed.to_vec()).expect("parse");
-    let refuse = fastest(3, || reader.decode_message_values(0).expect_err("refused"));
+    let (decode, refuse) = alternating(
+        5,
+        || small.decode_message_values(0).expect("decodes"),
+        || reader.decode_message_values(0).expect_err("refused"),
+    );
     let ceiling = decode.max(Duration::from_millis(1)) * 10;
     assert!(
         refuse <= ceiling,
-        "the refusal took {refuse:?}, over ten times a real decode ({decode:?})"
+        "the refusal took {refuse:?}, over the {ceiling:?} that ten times a real decode \
+         ({decode:?}, at least 1 ms) allows"
     );
     reader
         .decode_message_values(0)
         .expect_err("refused")
         .to_string()
+}
+
+/// The least of `runs` timings each of `a` and `b`, taken alternately.
+fn alternating<A, B>(
+    runs: u32,
+    mut a: impl FnMut() -> A,
+    mut b: impl FnMut() -> B,
+) -> (Duration, Duration) {
+    let (mut least_a, mut least_b) = (Duration::MAX, Duration::MAX);
+    for _ in 0..runs {
+        let start = Instant::now();
+        std::hint::black_box(a());
+        least_a = least_a.min(start.elapsed());
+        let start = Instant::now();
+        std::hint::black_box(b());
+        least_b = least_b.min(start.elapsed());
+    }
+    (least_a, least_b)
 }
 
 /// Load a fixture's bytes and its `*_expected.json` value oracle.
@@ -203,9 +215,9 @@ fn check_against_oracle(fixture: &str) {
 /// `jpeg2000_regular_latlon.grib2` on a 1 × 1 grid with a 102-byte codestream
 /// stating 8192 × 8192. Decoding it in full took about 14 s before the sample
 /// count refused it. The refusal now names SIZ, which only the pre-decode
-/// check does. The issue asks for under 10 ms; the test holds the refusal to a
-/// multiple of a real small decode, timed in the same run, which a loaded
-/// runner moves along with it.
+/// check does. The issue asks for under 10 ms; the test holds the refusal to ten
+/// times a real small decode (at least 1 ms), timed in the same run, which a
+/// loaded runner moves along with it.
 #[test]
 fn a_codestream_far_larger_than_its_field_is_refused_before_decoding() {
     let bytes = include_bytes!("fuzz_seeds/jpeg2000_codestream_8192x8192_on_1x1.grib2");

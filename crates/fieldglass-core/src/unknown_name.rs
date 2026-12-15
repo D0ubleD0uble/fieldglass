@@ -425,29 +425,28 @@ mod tests {
     /// A name a megabyte long is answered without the distance table, at the
     /// cost of folding it. The table of a name this long against one of a dozen
     /// letters is tens of millions of cells, which costs scores of times the
-    /// fold, so the answer is held to a few times the fold: timed in the same
-    /// run, so a slow or instrumented runner moves both.
+    /// fold, so the answer is held to four times the fold (and at least 1 ms,
+    /// so a fold too quick to measure does not make the ceiling noise). The two
+    /// are timed alternately, five runs each, the least of each, so a burst of
+    /// load falls on both and a slow or instrumented runner moves both.
     #[test]
     fn a_long_name_costs_no_table() {
         let long = "y".repeat(1 << 20);
-        let fold = fastest(5, || folded(&long));
-        let suggestion = fastest(5, || suggest(&long, PROJECTIONS));
         assert_eq!(suggest(&long, PROJECTIONS), None);
+        let (mut fold, mut suggestion) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            std::hint::black_box(folded(&long));
+            fold = fold.min(start.elapsed());
+            let start = std::time::Instant::now();
+            std::hint::black_box(suggest(&long, PROJECTIONS));
+            suggestion = suggestion.min(start.elapsed());
+        }
+        let ceiling = fold.max(std::time::Duration::from_millis(1)) * 4;
         assert!(
-            suggestion <= fold.max(std::time::Duration::from_millis(1)) * 4,
-            "suggesting for a long name took {suggestion:?} against {fold:?} to fold it"
+            suggestion <= ceiling,
+            "suggesting for a long name took {suggestion:?}, over the {ceiling:?} that four \
+             times the {fold:?} to fold it allows"
         );
-    }
-
-    /// The least of `runs` timings of `work`.
-    fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> std::time::Duration {
-        (0..runs)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                std::hint::black_box(work());
-                start.elapsed()
-            })
-            .min()
-            .expect("at least one run")
     }
 }

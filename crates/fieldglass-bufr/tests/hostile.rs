@@ -1,5 +1,4 @@
 //! The reader over made-up messages: broken framing, editions it doesn't
-//! The reader over made-up messages: broken framing, editions it doesn't
 //! read, sections that don't add up, and descriptor lists that can't be
 //! expanded or are too large (#1994). Nothing here panics, and every `BUFR`
 //! found is listed.
@@ -165,32 +164,43 @@ fn expand(descriptors: &[u32]) -> Result<Vec<Node>, FieldglassError> {
     .map(|e| e.nodes().to_vec())
 }
 
-/// The least of `runs` timings of `work`: the one a busy runner, or a
+/// The least of `runs` timings each of `small` and `big`, taken alternately
+/// (small, big, small, big, ...), so a burst of load on the machine falls on
+/// both sides and not on one. The least is the run a busy runner, or a
 /// coverage build, disturbed least.
-fn fastest<T>(runs: u32, mut work: impl FnMut() -> T) -> Duration {
-    (0..runs)
-        .map(|_| {
-            let start = Instant::now();
-            std::hint::black_box(work());
-            start.elapsed()
-        })
-        .min()
-        .expect("at least one run")
+fn alternating<S, B>(
+    runs: u32,
+    mut small: impl FnMut() -> S,
+    mut big: impl FnMut() -> B,
+) -> (Duration, Duration) {
+    let (mut least_small, mut least_big) = (Duration::MAX, Duration::MAX);
+    for _ in 0..runs {
+        let start = Instant::now();
+        std::hint::black_box(small());
+        least_small = least_small.min(start.elapsed());
+        let start = Instant::now();
+        std::hint::black_box(big());
+        least_big = least_big.min(start.elapsed());
+    }
+    (least_small, least_big)
 }
 
 /// Work that grows `k` times in size must not cost much more than `k` times
-/// the time: a linear cost gives a ratio near `k`, a quadratic one near
-/// `k * k`, so the ceiling is twice `k`. The ratio is of two timings from
-/// this run on this machine, so a slow or instrumented runner moves both.
-/// The floor keeps a case too quick to measure from making the ratio noise.
+/// the time: a linear cost gives a ratio near `k`, a sort or a map a little
+/// over it, and a quadratic one near `k * k`, so the ceiling is three times
+/// `k`. With `k` of 8 that is 24 against 64. The ratio is of two timings from
+/// this run on this machine, so a slow or instrumented runner moves both. The
+/// 2 ms floor on the small timing keeps a case too quick to measure from
+/// making the ratio noise; it raises the ceiling when it applies, and the
+/// failure message prints the ceiling that was used.
 #[track_caller]
 fn assert_scales_linearly(what: &str, k: u32, small: Duration, big: Duration) {
     let floor = Duration::from_millis(2);
-    let ceiling = small.max(floor) * (2 * k);
+    let ceiling = small.max(floor) * (3 * k);
     assert!(
         big <= ceiling,
         "{what}: {k}x the input took {big:?} against {small:?} for the first, over the \
-         {ceiling:?} that twice a linear cost allows"
+         {ceiling:?} that three times a linear cost allows"
     );
 }
 
@@ -625,25 +635,33 @@ fn the_expanded_size_is_bounded() {
 /// budget: the cost of an open is linear in the file, at most the limit per
 /// message.
 ///
-/// The cost is counted, not timed. The scan spends one unit of
-/// MAX_SCAN_DESCRIPTORS per descriptor it visits, across the whole file, so a
-/// message that costs more than the limit, or a scan that revisits messages,
-/// spends the budget before the last message, and that message is refused
-/// for the budget instead of for the limit.
+/// The cost is counted. The scan spends one unit of MAX_SCAN_DESCRIPTORS
+/// (16.8 million) per descriptor it visits, across the whole file, and each
+/// of these 48 messages spends about 210,000, so the file spends about 10
+/// million. A scan that visits every message a second time spends 20 million,
+/// which is over the budget: the later messages are then refused for the
+/// budget and not for the limit, and the test fails. A cost per message
+/// beyond the limit does the same. A fixed cost on each visit is invisible
+/// to a count, so the open is also held to 60 seconds, which is a hang
+/// detector and nothing finer.
 #[test]
 fn a_huge_descriptor_list_opens_within_the_scan_budget() {
-    let bytes: Vec<u8> = (0..20u32)
+    const MESSAGES: u32 = 48;
+    let bytes: Vec<u8> = (0..MESSAGES)
         .flat_map(|i| {
-            let mut descriptors = vec![12001 + i];
-            descriptors.extend([340019; 30_000]);
+            // Each list is a different length, so none is another's.
+            let mut descriptors = vec![12001];
+            descriptors.extend(std::iter::repeat_n(340019, 30_000 + i as usize));
             message(&Spec {
                 descriptors,
                 ..Spec::default()
             })
         })
         .collect();
+    let start = Instant::now();
     let reader = open(bytes);
-    assert_eq!(reader.message_count(), 20);
+    let opened = start.elapsed();
+    assert_eq!(reader.message_count(), MESSAGES as usize);
     for m in reader.messages() {
         assert_eq!(refusal(m).kind(), RefusalKind::Unsupported);
         // The limit is reached inside 3 40 019, and is still the message's.
@@ -655,6 +673,7 @@ fn a_huge_descriptor_list_opens_within_the_scan_budget() {
             refusal(m).reason()
         );
     }
+    assert!(opened < Duration::from_secs(60), "{opened:?}");
 }
 
 /// About `size` bytes with a `BUFR` every 40 bytes. Each one has a section 1
@@ -705,20 +724,19 @@ fn every_40_bytes_a_section_to_the_end(
 /// states, so a file of overlapping candidates opens in time linear in its
 /// size, whether their lengths run past the end or end on its `7777`.
 ///
-/// Timed as a scaling: a file four times the size opens in under eight times
-/// the time. Reading each stated section was quadratic, which is sixteen.
+/// Timed as a scaling: a file eight times the size opens in under 24 times
+/// the time. Reading each stated section was quadratic, which is 64.
 #[test]
 fn overlapping_candidates_with_long_sections_open_in_linear_time() {
-    const SMALL: usize = 1 << 20;
-    const K: usize = 4;
+    const SMALL: usize = 1 << 19;
+    const K: usize = 8;
     for long_section in [1, 3] {
         for ends_in_7777 in [false, true] {
             let case = format!("section {long_section}, ends in 7777: {ends_in_7777}");
-            let mut times = [Duration::ZERO; 2];
-            for (time, size) in times.iter_mut().zip([SMALL, K * SMALL]) {
-                let bytes = every_40_bytes_a_section_to_the_end(size, long_section, ends_in_7777);
-                *time = fastest(3, || open(bytes.clone()));
-                let reader = open(bytes);
+            let small = every_40_bytes_a_section_to_the_end(SMALL, long_section, ends_in_7777);
+            let big = every_40_bytes_a_section_to_the_end(K * SMALL, long_section, ends_in_7777);
+            for (bytes, size) in [(&small, SMALL), (&big, K * SMALL)] {
+                let reader = open(bytes.clone());
                 assert_eq!(reader.message_count(), size / 40, "{case}");
                 for m in reader.messages() {
                     assert_eq!(refusal(m).kind(), RefusalKind::Malformed, "{case}");
@@ -727,7 +745,8 @@ fn overlapping_candidates_with_long_sections_open_in_linear_time() {
                     }
                 }
             }
-            assert_scales_linearly(&case, K as u32, times[0], times[1]);
+            let (small, big) = alternating(5, || open(small.clone()), || open(big.clone()));
+            assert_scales_linearly(&case, K as u32, small, big);
         }
     }
 }
@@ -980,8 +999,16 @@ fn section_4_ending_inside_a_subset_is_malformed() {
 /// kept going would not return.
 #[test]
 fn nested_replications_are_bounded_per_subset() {
+    // The data holds 17 factors. Sixteen replications visit 16 x 65,537 =
+    // 1,048,592 descriptors (65,535 repetitions, the replication and its
+    // factor each), which is just past MAX_SUBSET_DESCRIPTORS (2^20), so the
+    // walk stops while it reads the seventeenth factor's turn. A limit
+    // raised by an eighth or more lets the walk go on to a factor the data
+    // does not hold, and the error is then a parse error, not the limit.
+    // With 64 factors, as this once supplied, a limit raised up to 32 times
+    // went unnoticed.
     let mut bits = Bits::default();
-    for _ in 0..64 {
+    for _ in 0..17 {
         bits = bits.put(65535, 16);
     }
     let reader = with_data(&[103000, 31002, 101000, 31002, 201000], 1, bits.octets());
@@ -1207,12 +1234,12 @@ fn the_subsets_of_a_compressed_message_are_bounded_together() {
 /// subsets of a message whose factors have increments is linear in its
 /// size.
 ///
-/// Timed as a scaling: four times the subsets, each with its own increments
-/// to step over, read in under eight times the time. Reading the others'
-/// increments for every subset was quadratic, which is sixteen.
+/// Timed as a scaling: eight times the subsets, each with its own increments
+/// to step over, read in under 24 times the time. Reading the others'
+/// increments for every subset was quadratic, which is 64.
 #[test]
 fn reading_every_compressed_subset_is_linear() {
-    let read_all = |subsets: u16| {
+    let reader_of = |subsets: u16| {
         // 64 replications of 0 31 001, each R0 1, NBINC 1 and `subsets`
         // increments of 0, then 0 12 101 the same in every subset.
         let mut bits = Bits::default();
@@ -1225,17 +1252,17 @@ fn reading_every_compressed_subset_is_linear() {
             bits = bits.put(28712, 16).put(0, 6);
             descriptors.extend([101000, 31001, 12101]);
         }
-        let reader = compressed(&descriptors, subsets, bits.octets());
-        fastest(3, || {
-            for subset in 0..usize::from(subsets) {
-                let read = reader.subset(0, subset).unwrap();
-                assert_eq!(read.entries().len(), 64);
-            }
-        })
+        compressed(&descriptors, subsets, bits.octets())
     };
-    let small = read_all(16_383);
-    let big = read_all(65_535);
-    assert_scales_linearly("all the subsets of a compressed message", 4, small, big);
+    let read_all = |reader: &BufrReader, subsets: u16| {
+        for subset in 0..usize::from(subsets) {
+            let read = reader.subset(0, subset).unwrap();
+            assert_eq!(read.entries().len(), 64);
+        }
+    };
+    let (small, big) = (reader_of(4_095), reader_of(32_767));
+    let (small, big) = alternating(5, || read_all(&small, 4_095), || read_all(&big, 32_767));
+    assert_scales_linearly("all the subsets of a compressed message", 8, small, big);
 }
 
 /// 2 06 before a character element whose width isn't whole octets: its bits
