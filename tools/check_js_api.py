@@ -108,6 +108,10 @@ NAPI_ONLY: dict[str, str] = {
     "sliceGrid": "the slice picker's placement answers, without the geometry",
     "axisValues": "a cross-section's axis labels",
     "setP1": "the GRIB1 P1 edit",
+    "runOffThread": (
+        "the extension's long calls as napi AsyncTasks off the host's thread (#1527); "
+        "internal, not the reserved *Async layer (#1085)"
+    ),
 }
 NAPI_ONLY_FUNCTIONS: dict[str, str] = {
     "detectBytes": "the editor picks its view before opening",

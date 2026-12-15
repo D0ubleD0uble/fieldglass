@@ -75,6 +75,9 @@ pub(crate) fn decode_values(
     bitmap: Option<&[bool]>,
     expected_count: usize,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
+    // Each template's own loops check again as they go (#1527); this stops a
+    // canceled read before it unpacks anything.
+    fieldglass_core::cancel::check()?;
     match template {
         DataRepresentationTemplate::Simple(t) => {
             decode_simple_packing(ds_payload, &t, bitmap, expected_count)
@@ -656,14 +659,19 @@ fn decode_ieee_packing(
     }
 
     let mut decoded = Vec::with_capacity(present_count);
-    for chunk in ds_payload.chunks_exact(width).take(present_count) {
-        let value = match width {
-            4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
-            _ => f64::from_be_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]),
-        };
-        decoded.push(value);
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in ds_payload[..present_count * width].chunks(width * fieldglass_core::cancel::STRIDE)
+    {
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(width) {
+            let value = match width {
+                4 => f32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64,
+                _ => f64::from_be_bytes([
+                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+                ]),
+            };
+            decoded.push(value);
+        }
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -759,13 +767,19 @@ fn decode_png_packing(
         )));
     }
 
+    // The inflate above ran to its end; a cancel during it stops here.
+    fieldglass_core::cancel::check()?;
     let mut decoded = Vec::with_capacity(present_count);
-    for chunk in data.chunks_exact(bytes_per_value) {
-        let mut x: u64 = 0;
-        for &b in chunk {
-            x = (x << 8) | b as u64;
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in data.chunks(bytes_per_value * fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for chunk in block.chunks_exact(bytes_per_value) {
+            let mut x: u64 = 0;
+            for &b in chunk {
+                x = (x << 8) | b as u64;
+            }
+            decoded.push(scaling.apply(x as f64));
         }
-        decoded.push(scaling.apply(x as f64));
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -859,8 +873,10 @@ fn decode_ccsds_packing(
     // holds: a truncated or invalid code, or a block size, interval or width
     // CCSDS 121.0-B-3 does not define. So it is damage, not a feature this
     // build lacks (#1061).
-    let aec_error = |e: fieldglass_aec::AecError| {
-        FieldglassError::Parse(format!("CCSDS packing: AEC decode failed: {e}"))
+    let aec_error = |e: fieldglass_aec::AecError| match e {
+        // The sink asked to stop: a cancel, not damage (#1527).
+        fieldglass_aec::AecError::Stopped { .. } => FieldglassError::Canceled,
+        e => FieldglassError::Parse(format!("CCSDS packing: AEC decode failed: {e}")),
     };
     let flags = fieldglass_aec::Flags::from_bits_truncate(t.ccsds_flags)
         .difference(fieldglass_aec::Flags::PAD_RSI);
@@ -930,6 +946,11 @@ struct ScaleSink {
 }
 
 impl fieldglass_aec::Sink for ScaleSink {
+    /// A canceled read stops at the next reference sample interval (#1527).
+    fn stopped(&self) -> bool {
+        fieldglass_core::cancel::is_canceled()
+    }
+
     fn samples(&mut self, block: &[u32]) {
         let take = block.len().min(self.room);
         let (mask, scaling) = (self.mask, self.scaling);
@@ -1424,9 +1445,14 @@ fn decode_jpeg2000_packing(
     // Samples are non-negative unsigned offsets `X` (the encoder stores an
     // unsigned component, and `rust_j2k` level-shifts unsigned components back
     // into `[0, 2^bits-1]`). Read them as such, mirroring eccodes.
+    // The codestream decode above ran to its end; a cancel during it stops
+    // here.
+    fieldglass_core::cancel::check()?;
     let mut decoded = Vec::with_capacity(present_count);
-    for &x in &component.samples {
-        decoded.push(scaling.apply(x as f64));
+    // Checked once a block of `STRIDE` values, outside the per-value loop.
+    for block in component.samples.chunks(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        decoded.extend(block.iter().map(|&x| scaling.apply(x as f64)));
     }
 
     interleave_with_bitmap(decoded, bitmap, expected_count)
@@ -1795,8 +1821,15 @@ fn decode_run_length_packing(
 
     let mut reader = BitReader::new(ds_payload);
     let mut codes = Vec::with_capacity(num_codes);
-    for _ in 0..num_codes {
-        codes.push(reader.read_bits(bits)? as u64);
+    for start in (0..num_codes).step_by(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for _ in start
+            ..start
+                .saturating_add(fieldglass_core::cancel::STRIDE)
+                .min(num_codes)
+        {
+            codes.push(reader.read_bits(bits)? as u64);
+        }
     }
 
     // Count the runs' points before the output is reserved (#1001). The
@@ -1827,7 +1860,10 @@ fn decode_run_length_packing(
 
     let mut decoded: Vec<Option<f64>> = Vec::with_capacity(present_count);
     let mut i = 0;
+    let mut runs = 0usize;
     while i < codes.len() {
+        fieldglass_core::cancel::check_every(runs)?;
+        runs += 1;
         let (v, run, next) = next_run(&codes, i, max, range)?;
         // `v <= max <= number_of_level_values == levels.len() - 1`, so this
         // index is always in range — and bounded by an in-memory length, so it
@@ -1962,8 +1998,15 @@ fn decode_second_order(
 
     // Block 2: group lengths.
     let mut group_lengths: Vec<u32> = Vec::with_capacity(num_groups);
-    for _ in 0..num_groups {
-        group_lengths.push(reader.read_bits(t.width_of_lengths)?);
+    for start in (0..num_groups).step_by(fieldglass_core::cancel::STRIDE) {
+        fieldglass_core::cancel::check()?;
+        for _ in start
+            ..start
+                .saturating_add(fieldglass_core::cancel::STRIDE)
+                .min(num_groups)
+        {
+            group_lengths.push(reader.read_bits(t.width_of_lengths)?);
+        }
     }
     reader.align_to_byte();
 

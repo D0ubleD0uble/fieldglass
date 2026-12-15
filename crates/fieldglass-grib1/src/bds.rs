@@ -379,6 +379,9 @@ pub(crate) fn decode_values(
     expected_count: usize,
     runs: StoredRuns<'_>,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
+    // Each packing's own loops check again as they go (#1527); this stops a
+    // canceled read before it unpacks anything.
+    fieldglass_core::cancel::check()?;
     crate::packing::decoder_for(header).decode(
         bds,
         header,

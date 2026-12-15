@@ -63,6 +63,16 @@ pub enum AecError {
         reason: &'static str,
     },
 
+    /// The sink asked to stop, through [`Sink::stopped`](crate::Sink::stopped),
+    /// after `decoded` samples (#1527). Checked once a reference sample
+    /// interval, so at most one interval more reached the sink after the
+    /// request.
+    #[error("stopped by the caller after {decoded} samples")]
+    Stopped {
+        /// Samples handed to the sink before the decode stopped.
+        decoded: usize,
+    },
+
     /// An output buffer whose length is not a whole number of samples.
     ///
     /// From [`sz::decompress`](crate::sz::decompress), `bytes_per_sample` is

@@ -37,6 +37,8 @@
 //!   compressing, and its reverse.
 //! - [`output_limits`], safety check functions that cap how much memory a
 //!   potentially damaged file can produce.
+//! - [`cancel`], a flag another thread sets to stop a long read at its next
+//!   row or chunk, and the check the readers make.
 //!
 //! ## Shared GRIB modules
 //!
@@ -161,6 +163,7 @@ pub mod array;
 pub mod bitmap;
 pub mod bits;
 pub mod bytes;
+pub mod cancel;
 // Buffer growth that stops at a decompressor's limit instead of reserving up
 // to twice it (#981). Dependency free; the codecs stay in the format crates.
 pub mod byte_shuffle;

@@ -585,6 +585,8 @@ pub(crate) fn decode_variable_raw_from<S: ByteSource>(
     let fills = var.missing_sentinels();
     let mut out: Vec<Option<f64>> = Vec::with_capacity(layout.total);
     for range in &layout.ranges {
+        // Once a record, or once for a variable stored in one run (#1527).
+        fieldglass_core::cancel::check()?;
         // `read_exact` rather than `read`: the one silent-truncation path the
         // seam introduces, closed where the shortfall is still measured in
         // bytes at a known offset. `decode_slab` does not bounds-check — the
@@ -597,6 +599,8 @@ pub(crate) fn decode_variable_raw_from<S: ByteSource>(
         let bytes = read_exact(source, *range)?;
         decode_slab(&bytes, var.nc_type, &fills, &mut out);
     }
+    // The last slab stops short when canceled, rather than refuse a count.
+    fieldglass_core::cancel::check()?;
 
     // Every range came back whole, so a short total is no longer a short read:
     // it means a range this module planned was not a whole number of elements,
@@ -798,10 +802,14 @@ pub(crate) fn decode_region_raw_from<S: ByteSource>(
     let fills = var.missing_sentinels();
     let mut out: Vec<Option<f64>> = Vec::with_capacity(layout.total);
     for range in &layout.ranges {
+        // Once a record, or once for a variable stored in one run (#1527).
+        fieldglass_core::cancel::check()?;
         // `read_exact` for the reason the whole-variable decode gives (#707).
         let bytes = read_exact(source, *range)?;
         decode_slab(&bytes, var.nc_type, &fills, &mut out);
     }
+    // The last slab stops short when canceled, rather than refuse a count.
+    fieldglass_core::cancel::check()?;
     if out.len() != layout.total {
         return Err(FieldglassError::Parse(format!(
             "variable {} decoded {} of the region's {} elements",
@@ -1080,15 +1088,22 @@ fn slab<const N: usize>(
     read: impl Fn([u8; N]) -> f64,
 ) {
     let (elements, _partial) = bytes.as_chunks::<N>();
-    for &element in elements {
-        let v = read(element);
-        // Mask on value equality, matching how `libnetcdf` / numpy compare a
-        // masked array against `_FillValue` / `missing_value` (so a `NaN`
-        // sentinel, like `NaN == NaN`, masks nothing). The compare is in the
-        // `f64` domain, so for `int64` / `uint64` sentinels two values past
-        // 2^53 apart can collide — the same precision limit the rest of this
-        // pipeline carries.
-        out.push(if fills.contains(&v) { None } else { Some(v) });
+    // A slab may be a whole variable, so it is checked every so many
+    // elements. A canceled slab is short, and the caller refuses it (#1527).
+    for block in elements.chunks(fieldglass_core::cancel::STRIDE) {
+        if fieldglass_core::cancel::is_canceled() {
+            return;
+        }
+        for &element in block {
+            let v = read(element);
+            // Mask on value equality, matching how `libnetcdf` / numpy compare a
+            // masked array against `_FillValue` / `missing_value` (so a `NaN`
+            // sentinel, like `NaN == NaN`, masks nothing). The compare is in the
+            // `f64` domain, so for `int64` / `uint64` sentinels two values past
+            // 2^53 apart can collide — the same precision limit the rest of this
+            // pipeline carries.
+            out.push(if fills.contains(&v) { None } else { Some(v) });
+        }
     }
 }
 

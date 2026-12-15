@@ -146,6 +146,10 @@ pub enum FieldglassError {
         /// the next stops at the first it lacks.
         keys: Vec<String>,
     },
+    /// The caller canceled the work through a
+    /// [`CancelFlag`](crate::cancel::CancelFlag) (#1527).
+    #[error("canceled")]
+    Canceled,
     /// Another error, with where in the file it happened (#1072).
     ///
     /// Its text is the error's, then the place: `parse error: … (at message

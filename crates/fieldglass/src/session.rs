@@ -759,7 +759,7 @@ impl std::fmt::Debug for Arrays {
             // How much the memo is holding, which is the one part of a session
             // that grows with use. A poisoned lock prints nothing rather than
             // panicking inside a formatter.
-            .field("placements", &self.placements.lock().map(|p| p.len()).ok())
+            .field("placements", &self.placements().len())
             .finish()
     }
 }
@@ -833,9 +833,10 @@ impl Arrays {
     /// they already shared the derivation, and now share the memo of it too.
     /// A coordinate the source cannot decode is placed as if absent (#1855).
     ///
-    /// A poisoned lock is treated as a miss and the placement rebuilt. A memo
-    /// can always recompute, so there is nothing here worth panicking over:
-    /// the failure is slower answers, not wrong ones.
+    /// A poisoned lock is read through. Nothing panics while it is held but a
+    /// lookup or an insert, and neither leaves the map holding a wrong
+    /// placement, so one panic does not turn the memo off for the rest of the
+    /// session.
     fn placement(
         &self,
         var: &RenderableArray,
@@ -843,12 +844,7 @@ impl Arrays {
         x: usize,
     ) -> Result<Arc<SlicePlacement>, fieldglass_core::FieldglassError> {
         let key = self.placement_key(var, y, x);
-        if let Some(hit) = self
-            .placements
-            .lock()
-            .ok()
-            .and_then(|p| p.get(&key).cloned())
-        {
+        if let Some(hit) = self.placements().get(&key).cloned() {
             return Ok(hit);
         }
         // Asked on a miss only, and empty, so allocating nothing, for a
@@ -862,10 +858,16 @@ impl Arrays {
             x,
             |name| undecodable.iter().any(|u| u.name == name),
         )?));
-        if let Ok(mut p) = self.placements.lock() {
-            p.insert(key, Arc::clone(&built));
-        }
+        self.placements().insert(key, Arc::clone(&built));
         Ok(built)
+    }
+
+    /// The placement memo, locked, read through a poisoned lock (see
+    /// [`placement`](Self::placement)).
+    fn placements(&self) -> std::sync::MutexGuard<'_, HashMap<PlacementKey, Arc<SlicePlacement>>> {
+        self.placements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// What this slice's placement is determined by — see [`PlacementKey`].
@@ -5687,6 +5689,8 @@ fn trace_contours(
     } else {
         contour_segments(&cells, ni, nj, &chosen)
     };
+    // A canceled march stops partway (#1527).
+    fieldglass_core::cancel::check()?;
     Ok(Some((raw, periodic_i)))
 }
 
@@ -5931,6 +5935,8 @@ fn warp_cells(field: &Cells<'_>, options: &WarpOptions) -> Result<Warped, Error>
         lon_periodic: field.georef.periodic_x,
     };
     let out = warp(&source, &target, method);
+    // A canceled warp stops partway (#1527).
+    fieldglass_core::cancel::check()?;
     Ok(Warped {
         // f32 by design: a warped raster is a display product, and the host
         // uploads it as a texture. The unwarped `Field` keeps the source width.
