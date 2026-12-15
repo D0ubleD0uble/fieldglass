@@ -15,11 +15,11 @@
 // fields as the browser's `contours`.
 //
 // Committed fixtures only, so it needs no sample corpus. It needs the built
-// addon, which the CI job that builds the browser bundle does not build, so it
-// is a local check like `parity.mjs`; the CI gate for the same agreement is the
-// conformance suite, whose `render`, `renderDisplay`, `palette` and
-// `paletteDisplay` cases record the range and which both hosts' runners
-// replay. It fails loudly when the addon or the bundle is missing.
+// addon and the wasm build, and it fails loudly when either is missing. CI runs
+// it in the `range-hosts` job, which takes the release addon from
+// `build-extension` and `pkg/nodejs` from `wasm` as artifacts (#1193). The
+// conformance suite's `render`, `renderDisplay`, `palette` and `paletteDisplay`
+// cases, which both hosts' runners replay, record the range as well.
 
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
