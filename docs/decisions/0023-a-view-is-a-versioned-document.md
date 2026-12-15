@@ -44,7 +44,10 @@ name their source, and a migration for the version 1 records.
    but never shrink. Removing a key or changing what one means takes a new
    version. A writer does not keep the keys it does not know: a view read
    and written again holds only the reader's keys, since one it kept but
-   could not check would be written as if it had been. A reader refuses a
+   could not check would be written as if it had been. That holds inside a
+   message identity too: a key `MessageFingerprint` does not have for the
+   identity's edition is dropped when the view is read (#2149). A reader
+   refuses a
    newer version with `invalid_view` and `newerVersion` set, so a host says
    "update Fieldglass" rather than "damaged". A name the reader does not
    know is refused, naming the value, since reading it as a default would
@@ -65,7 +68,17 @@ name their source, and a migration for the version 1 records.
 
 4. **Fields are named, never placed.** A GRIB message is named by its index
    and its `MessageFingerprint` (`identity`); the index only settles a tie
-   between two messages of one identity. A variable is named by its name,
+   between two messages of one identity. In Rust the identity is a
+   `MessageIdentity`, an opaque type built from a `MessageFingerprint`
+   (#2149). It is not a `MessageFingerprint` itself: read into one, a key a
+   view left out would come back `null` and be compared, so a view saved
+   before the fingerprint gained a key would no longer find its message,
+   and the fingerprint's fields that are not optional would refuse a view
+   that leaves them out, though `IDENTITY_KEYS` does not require them. A
+   `MessageIdentity` keeps a left-out key left out, and its `matches`
+   compares on the keys both sides have, as the extension's
+   `sameFingerprint` does. No view type puts a `serde_json` type in the
+   `fieldglass` API. A variable is named by its name,
    its map axes by dimension name, and its held steps by dimension name. A
    slice panel's Field B is a variable selection of the same kind, not a
    list of positions. The arrows' u and v components are named the same way
@@ -73,11 +86,17 @@ name their source, and a migration for the version 1 records.
    map holds: a variable component's `y`, `x` and `indices` must equal the
    selection's, or the reader refuses the view naming the key, since arrows
    are drawn at the map's slice whatever a view says.
-   `overlays.vectors.u` and `picked` were added within version 2,
+   `overlays.arrows.u` and `picked` were added within version 2,
    as decision 2 allows. A view without `u` draws the field shown as u, as
    every view written before them did. `picked` says whether the user chose
    the pair, which a host keeps when the view steps to another field, or
    whether the host started on it, so it steps with the field.
+   The map layers and the arrows are named as the extension's theme colors
+   that draw them are (`fieldglass.mapCoastlines`, `fieldglass.mapArrows`):
+   `overlays.layers.coastlines` and `overlays.arrows` (#2149). The
+   extension's page keeps its own ids, `coastline` and `vectors`, in the
+   record of decision 3, and `viewSpecOf` and `recordOfView` map them, so a
+   panel any earlier version saved restores its layers as it saved them.
 
 5. **An identity has to say which parameter, level and time.** The reader
    refuses a message selection whose identity lacks any of
@@ -120,9 +139,16 @@ name their source, and a migration for the version 1 records.
 
 9. **The reader checks values.** Beyond names, `ViewSpec::check` refuses
    non-finite numbers, latitudes outside ±90, widths, spacings, intervals and
-   speeds that are not above zero, colors that are not `#rrggbb`, an empty
-   source URI, and a compare op that is not a `CombineOp`. `write_view` runs
-   the same check, so a file Fieldglass writes always opens.
+   speeds that are not above zero, colors that are not `#rrggbb`, a source
+   URI that is empty or only white space, a variable's `y` or `x` that is
+   empty, a manual window whose `latMin` is above its `latMax`, a manual
+   range whose `min` is above its `max`, and a compare op that is not a
+   `CombineOp` (#2149 added the blank URI, the empty axis and the two
+   inverted ends). Each key a message identity states must hold the type
+   `MessageFingerprint` gives that field for the edition, checked by
+   reading it into one, or the view is refused as `invalid_view` naming the
+   key (`selection.identity.parameterCategory`). `write_view` runs the same
+   check, so a file Fieldglass writes always opens.
 
 10. **A source URI is untrusted.** A view names its source by URI, or by a
     path relative to the view file. Save View writes a relative path when the
@@ -185,11 +211,16 @@ name their source, and a migration for the version 1 records.
     newer, a newer writer, version 1, an unknown name, a short identity, a
     cut document, a cut PNG, a file that is not a PNG, a view chunk that is
     damaged, doubled, compressed or not UTF-8, and a view refused on its way
-    into a PNG. The committed documents and PNGs are the append-only
+    into a PNG, and since #2149 an identity value of the wrong type, an
+    empty map axis, a blank source URI, and an inverted manual window and
+    range. The committed documents and PNGs are the append-only
     collection of saved views the design notes asked for: a new version adds
     files and never edits one. A test pins each by SHA-256 and requires every
     file in the folder to be pinned, and the builder writes only files that
-    are missing and refuses to change one that is there.
+    are missing and refuses to change one that is there. The collection
+    starts at 0.7.0, the first release that writes a view: #2149 renamed two
+    keys of version 2 before it shipped, and rebuilt the files and their
+    pins once, which no released build could notice.
 
 15. **What the ViewSpec does not hold yet.** A content hash of the field as
     its identity was considered and left out: it would need the values
