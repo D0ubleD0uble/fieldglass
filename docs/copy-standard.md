@@ -28,7 +28,9 @@ it (#1057). The docs voice for READMEs and the CHANGELOG is in
 - A template the readers don't model is named by its number: "grid template
   3.4" (GRIB2), "grid type 90" (GRIB1).
 - A family Rust adds fails `extension/src/test/unit/grid-names.test.ts` until
-  it has a name in the table.
+  it has a name in the table. The test reads families written as a string
+  literal or a `&str` const. A family Rust computes some other way fails the
+  test too, until the test lists that expression with the source of its values.
 
 ## Where a field comes from
 

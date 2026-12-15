@@ -6,9 +6,12 @@
 // is named.
 //
 // What the scrape reads, in every `crates/*/src` file outside `#[cfg(test)]`:
-//   - the bodies of `GridGeometry::kind` and `label`, `MODELED_FAMILIES`, the
-//     GRIB2 `template_name` and the GRIB1 `grid_type_name`;
+//   - each arm of `GridGeometry::kind` and `label` (an arm that is no literal
+//     or const must be in `ARM_DERIVED`);
+//   - `MODELED_FAMILIES`, the GRIB2 `template_name` and the GRIB1
+//     `grid_type_name`;
 //   - the `label:` of every `Unsupported { .. }` a reader builds;
+//   - every `.label = ..;` assignment;
 //   - the family argument of every `Georef::from_declared` call.
 // A family given as a string literal is read as it is. One given as a `&str`
 // const (`SOURCE_ONLY`) is resolved through the const's definition, wherever
@@ -240,6 +243,16 @@ const DERIVED: Record<string, string> = {
   "&declared": "GridGeometry::label (session.rs `synthesized_georef`)",
 };
 
+/** Arms of `GridGeometry::kind` and `label` that are no literal or const,
+ *  and what covers them. */
+const ARM_DERIVED: Record<string, string> = {
+  // `Self::Unsupported { label, .. } => label`: every Unsupported label built,
+  // read below.
+  label: "the Unsupported labels",
+  // `label`'s fallback to the kind.
+  "other.kind()": "GridGeometry::kind",
+};
+
 /** A family expression read as tokens, or as `null` when it is none of the
  *  shapes this can read. */
 function readFamily(expr: string, text: string, consts: Map<string, string[]>): string[] | null {
@@ -281,22 +294,54 @@ function scrape(): Scrape {
     assert.ok(list.length > 0, `no tokens read from ${where}: the scrape no longer matches the source`);
     add(where, list);
   };
-  const projection = "crates/fieldglass-core/src/projection.rs";
-  addBody("GridGeometry::kind", projection, "pub fn kind(&self) -> &str");
-  addBody("GridGeometry::label", projection, "pub fn label(&self) -> &str");
-  addBody("MODELED_FAMILIES", projection, "const MODELED_FAMILIES: &[&str] =");
-  addBody("GRIB2 template_name", "crates/fieldglass-grib2/src/gds.rs", "pub fn template_name(&self) -> String");
-  addBody("GRIB1 grid_type_name", "crates/fieldglass-grib1/src/gds.rs", "pub fn grid_type_name(&self)");
-
-  const readOrNote = (f: RustFile, from: number, to: number) => {
+  const readOrNote = (f: RustFile, from: number, to: number, derived = DERIVED, name?: string) => {
     const expr = f.code.slice(from, to).trim();
     const line = f.code.slice(0, from).split("\n").length;
     const where = `${f.rel}:${line}`;
-    if (expr in DERIVED) return;
+    if (expr in derived) return;
     const tokens = readFamily(expr.replace(/\s+/g, ""), f.text.slice(from, to), consts);
-    if (tokens) add(where, tokens);
+    if (tokens) add(name ?? where, tokens);
     else unread.push(`${where}: ${f.text.slice(from, to).trim()}`);
   };
+
+  // `kind` and `label` arm by arm: each arm is a literal, a `&str` const or
+  // one of `ARM_DERIVED`. An arm that calls a function, or a block, can't be
+  // read here and is reported like any other expression.
+  const projection = "crates/fieldglass-core/src/projection.rs";
+  for (const [name, signature] of [
+    ["GridGeometry::kind", "pub fn kind(&self) -> &str"],
+    ["GridGeometry::label", "pub fn label(&self) -> &str"],
+  ]) {
+    const f = file(projection);
+    const [open, close] = bodyOf(f, signature);
+    const at = f.code.slice(open, close).search(/\bmatch\s+self\s*\{/);
+    assert.ok(at >= 0, `${name} is no longer one match on self: the scrape no longer matches the source`);
+    const matchOpen = f.code.indexOf("{", open + at);
+    const matchClose = closeOf(f.code, matchOpen);
+    let arms = 0;
+    for (let i = matchOpen + 1, depth = 0; i < matchClose; i++) {
+      const ch = f.code[i];
+      if ("([{".includes(ch)) depth++;
+      else if (")]}".includes(ch)) depth--;
+      else if (depth === 0 && f.code.startsWith("=>", i)) {
+        const from = i + 2;
+        let to = from;
+        for (let d = 0; to < matchClose; to++) {
+          const c = f.code[to];
+          if ("([{".includes(c)) d++;
+          else if (")]}".includes(c)) d--;
+          else if (c === "," && d === 0) break;
+        }
+        readOrNote(f, from, to, ARM_DERIVED, name);
+        arms++;
+        i = to;
+      }
+    }
+    assert.ok(arms > 0, `no arms read from ${name}: the scrape no longer matches the source`);
+  }
+  addBody("MODELED_FAMILIES", projection, "const MODELED_FAMILIES: &[&str] =");
+  addBody("GRIB2 template_name", "crates/fieldglass-grib2/src/gds.rs", "pub fn template_name(&self) -> String");
+  addBody("GRIB1 grid_type_name", "crates/fieldglass-grib1/src/gds.rs", "pub fn grid_type_name(&self)");
   for (const f of files) {
     // The family of every `Unsupported { label: .. }` a reader builds.
     // (`::` keeps out the variant's own definition.)
@@ -314,6 +359,13 @@ function scrape(): Scrape {
         else if (ch === "," && depth === 0) break;
       }
       readOrNote(f, from, to);
+    }
+    // A family set after the fact: `georef.label = ..;`. Today only a test
+    // does this. Any `.label` assigned outside a test must read as a family,
+    // or be listed in DERIVED.
+    for (const m of f.code.matchAll(/\.label\s*=(?!=)/g)) {
+      const from = m.index + m[0].length;
+      readOrNote(f, from, f.code.indexOf(";", from));
     }
     // The family argument of every `Georef::from_declared` call.
     for (const m of f.code.matchAll(/\bfrom_declared\s*\(/g)) {
