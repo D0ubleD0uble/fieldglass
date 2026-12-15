@@ -2136,7 +2136,8 @@ is how the header looks and reads in a theme, and when the panel is narrow.
   spacing change, a canceled arrow spacing change, and "only" ticked again
   after a cancel took the isolines. `canceled-pick.test.ts` checks that Copy
   View and Save View refuse after a canceled recolor, projection change or
-  slice step.
+  slice step, after a failed render, and after a range refused over a
+  canceled recolor.
 
 ## Recording the outcome
 
