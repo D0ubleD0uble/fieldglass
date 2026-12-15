@@ -254,8 +254,15 @@ fn lay_out(spec: Spec, ifds: &[Vec<E>], sort: bool) -> Built {
 /// (small, big, small, big, ...), so a burst of load on the machine falls on
 /// both sides and not on one. The least is the run a busy runner, or a
 /// coverage build, disturbed least.
+/// If the least big run so far, after any round, is already over `give_up`
+/// times the least small run (taken as at least 2 ms), the rounds stop there:
+/// the caller's assertion fails on those timings at once, instead of the
+/// remaining rounds running a regression that takes minutes each, which under
+/// a slow coverage job would end in the job's timeout and not in the
+/// assertion.
 pub(crate) fn alternating<S, B>(
     runs: u32,
+    give_up: u32,
     mut small: impl FnMut() -> S,
     mut big: impl FnMut() -> B,
 ) -> (std::time::Duration, std::time::Duration) {
@@ -268,6 +275,9 @@ pub(crate) fn alternating<S, B>(
         let start = Instant::now();
         std::hint::black_box(big());
         least_big = least_big.min(start.elapsed());
+        if least_big > least_small.max(Duration::from_millis(2)) * give_up {
+            break;
+        }
     }
     (least_small, least_big)
 }

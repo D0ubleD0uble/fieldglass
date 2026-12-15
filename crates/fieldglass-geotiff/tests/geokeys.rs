@@ -778,6 +778,7 @@ fn keys_in_any_order_are_read_and_a_repeat_anywhere_is_damage() {
         }
         let (small, big) = alternating(
             9,
+            72,
             || small.ifds()[0].geo_keys(),
             || big.ifds()[0].geo_keys(),
         );

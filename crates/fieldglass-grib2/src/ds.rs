@@ -4134,7 +4134,7 @@ mod reduced_jpeg2000_tests {
     /// runner moves both. The refusals stand in for decoding an image of tens
     /// of millions of samples, which takes seconds where they take
     /// microseconds. A decode too quick to measure would make the ceiling
-    /// noise, so it is at least 1 ms, and a decode under 0.1 ms leaves the
+    /// noise, so it is at least 1 ms, and a decode under 1 ms leaves the
     /// refusal that floor of 10 ms; the failure message prints the ceiling
     /// that was used.
     #[track_caller]

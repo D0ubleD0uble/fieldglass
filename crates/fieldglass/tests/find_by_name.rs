@@ -812,7 +812,7 @@ fn a_long_stream_is_filtered_in_linear_time() {
     );
     assert_eq!(found(&small, &filter).len(), 4 * 250);
     assert_eq!(found(&big, &filter).len(), 4 * 2_000);
-    let (small, big) = alternating(9, || found(&small, &filter), || found(&big, &filter));
+    let (small, big) = alternating(9, 72, || found(&small, &filter), || found(&big, &filter));
     assert_scales_linearly("a stream of messages", 8, small, big);
 }
 
@@ -820,8 +820,15 @@ fn a_long_stream_is_filtered_in_linear_time() {
 /// (small, big, small, big, ...), so a burst of load on the machine falls on
 /// both sides and not on one. The least is the run a busy runner, or a
 /// coverage build, disturbed least.
+/// If the least big run so far, after any round, is already over `give_up`
+/// times the least small run (taken as at least 2 ms), the rounds stop there:
+/// the caller's assertion fails on those timings at once, instead of the
+/// remaining rounds running a regression that takes minutes each, which under
+/// a slow coverage job would end in the job's timeout and not in the
+/// assertion.
 fn alternating<S, B>(
     runs: u32,
+    give_up: u32,
     mut small: impl FnMut() -> S,
     mut big: impl FnMut() -> B,
 ) -> (std::time::Duration, std::time::Duration) {
@@ -834,6 +841,9 @@ fn alternating<S, B>(
         let start = Instant::now();
         std::hint::black_box(big());
         least_big = least_big.min(start.elapsed());
+        if least_big > least_small.max(Duration::from_millis(2)) * give_up {
+            break;
+        }
     }
     (least_small, least_big)
 }
@@ -911,11 +921,15 @@ fn a_long_list_of_values_is_looked_up_not_scanned() {
     // Timed against the same session and the same two keys with one value
     // each, in the same run, alternately, five runs each, the least of each, so a
     // burst of load falls on both and a slow or instrumented runner moves
-    // both. The
-    // 600,000 values are read once into sets, which costs a few times the
+    // both. The 600,000 values are read once into sets, which costs a few times the
     // 16,200 messages' own filtering; a scan of them per message is
     // thousands of times it.
-    let (cheap, dear) = alternating(5, || found(&session, &short), || found(&session, &long));
+    let (cheap, dear) = alternating(
+        5,
+        120,
+        || found(&session, &short),
+        || found(&session, &long),
+    );
     println!("long list {dear:?}, short list {cheap:?}");
     let ceiling = cheap.max(std::time::Duration::from_millis(2)) * 40;
     println!(
