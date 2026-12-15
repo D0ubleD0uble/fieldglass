@@ -293,6 +293,7 @@ Each file is opened once; this is where its checks are.
 | `F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`, `palette_wind_from_direction.nc` | 26 |
 | `F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`, `spectral_simple_t383.grib2`, `spectral_simple_t63.grib2`, `healpix_n4_ring.grib2`, `eta_lambert_msg0.grib2`; `S: samples/mirs_swath.nc` | 27 |
 | `F: crates/fieldglass/tests/fixtures/gfs_0p25_rh_2mb.grib2` | 28 |
+| `B: samples/0.6.0/gfs_t_wind.grib2`, `mixed_1048.grib2`, `wind_1048.nc`, `wind_1048.zarr` | 29 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`; `B: samples/0.6.0/ncep_air_daily_2024.nc` | 30 |
 
 ---
@@ -1581,6 +1582,80 @@ place, the messages' wording, and whether the footer reads well.
       the file's (`../exports/`) and open that PNG too: it still finds the
       file. Failure looks like a cut-off footer, "carries no Fieldglass
       view", or "could not be read".
+
+---
+
+## 29. Wind arrows over a temperature map (#1048)
+
+That the arrows are the picked pair's and not the map's, that a pair on
+another grid is refused, that the pair survives the panel being written
+again, and that NetCDF and Zarr panels take two variables at the slice drawn,
+are held by `extension/src/test/suite/vector-any-pair.test.ts` on files it
+builds. What no test sees is whether the map reads well with both on it.
+
+**`B: samples/0.6.0/gfs_t_wind.grib2`**: the GFS 2 m temperature put in
+front of `gfs_wind.grib2`, on the same 0.25° grid:
+
+```sh
+cd samples/0.6.0
+D=$(date -u -d yesterday +%Y%m%d)
+curl -fsSL -o gfs_t2m.grib2 "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?dir=/gfs.${D}/00/atmos&file=gfs.t00z.pgrb2.0p25.f000&var_TMP=on&lev_2_m_above_ground=on"
+cat gfs_t2m.grib2 gfs_wind.grib2 > gfs_t_wind.grib2
+```
+
+- [ ] **priority. Temperature colors with wind arrows.** Draw message 0,
+      the TMP. The Vectors row reads U component UGRD and V component VGRD
+      before anything is touched. Tick Arrows. The map stays the
+      temperature, its color bar in K, and the arrows follow the 10 m wind:
+      round the lows, along the trade winds. The arrow key reads m s⁻¹, not
+      K. Failure looks like arrows that follow the temperature's pattern,
+      or a key in K.
+- [ ] **Picking the temperature as U is allowed.** Pick TMP as U. Arrows
+      still draw, with the note that TMP and VGRD aren't a u/v pair. Put U
+      back on UGRD and the note goes.
+- [ ] **The pair stays on a reload.** With U on UGRD and Arrows ticked, run
+      Developer: Reload Window. The panel comes back with the same U, V and
+      arrows.
+- [ ] **A pair on another grid is refused.** Make a file with the
+      temperature and a pair from another grid:
+      `cat gfs_t2m.grib2 ../../crates/fieldglass-grib2/tests/fixtures/rap_multi_field_uv_925mb.grib2 > mixed_1048.grib2`.
+      Open it, draw the TMP and tick Arrows: the row starts on the RAP pair,
+      messages 1 and 2. The Vectors row says `Vectors: the two fields are on different
+      grids and cannot be combined: their raster shape differs (A: …,
+      B: …)`, and no arrows draw.
+
+**`B: samples/0.6.0/wind_1048.nc`, `wind_1048.zarr`**: the samples have
+no wind on a NetCDF or Zarr grid, so this step builds a small file and its
+Zarr copy:
+
+```sh
+python3 -c "
+import numpy as np, xarray as xr
+t = np.arange(2); lat = np.linspace(-80, 80, 33); lon = np.arange(0, 360, 5.0)
+y, x = np.meshgrid(lat, lon, indexing='ij')
+u = np.stack([10 * np.cos(np.radians(y)), -10 * np.cos(np.radians(y))])
+v = np.stack([5 * np.sin(np.radians(x))] * 2)
+ds = xr.Dataset({
+  't2m': (('time', 'lat', 'lon'), np.stack([300 - 0.5 * abs(y)] * 2), {'standard_name': 'air_temperature', 'units': 'K'}),
+  'u10': (('time', 'lat', 'lon'), u, {'standard_name': 'eastward_wind', 'units': 'm s-1'}),
+  'v10': (('time', 'lat', 'lon'), v, {'standard_name': 'northward_wind', 'units': 'm s-1'}),
+}, coords={'time': t, 'lat': ('lat', lat, {'units': 'degrees_north'}), 'lon': ('lon', lon, {'units': 'degrees_east'})})
+ds.to_netcdf('wind_1048.nc'); ds.to_zarr('wind_1048.zarr', zarr_format=2, mode='w')
+"
+```
+
+- [ ] **NetCDF: arrows from two variables.** Open `wind_1048.nc` and draw
+      `t2m`. The Vectors row reads U component u10 and V component v10.
+      Tick Arrows: the arrows blow east at time 0 over the temperature
+      colors. Step time to 1: they turn to blow west.
+- [ ] **Zarr: the same.** Open `wind_1048.zarr` with Open Zarr Store, draw
+      `t2m`, and repeat the step above.
+- [ ] **A saved view keeps the pair.** On `gfs_t_wind.grib2` with the
+      temperature drawn, pick UGRD as V and VGRD as U, tick Arrows, then
+      Save View… beside the file and close the panel. Fieldglass: Open
+      View… on the saved file draws the temperature with the same arrows,
+      and the row reads VGRD as U and UGRD as V. Do the same on
+      `wind_1048.nc` with v10 as U and u10 as V.
 
 ---
 

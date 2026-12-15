@@ -44,6 +44,8 @@ const UNPLACED_SLICE: UnavailableGroup[] = [
       { key: "projection", label: "Projection" },
       { key: "resampling", label: "Resampling" },
       { key: "overlay", label: "Overlay" },
+      // A slice panel of two variables or more has a Vectors row (#1048).
+      { key: "arrows", label: "Vectors" },
       { key: "zonal", label: "Zonal average" },
       { key: "longCsv", label: "Export CSV (long layout)" },
     ],

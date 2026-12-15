@@ -1252,6 +1252,12 @@ pub struct ProjectedVectors {
     /// can't be read.
     #[napi(ts_type = "VectorPairing")]
     pub pairing: String,
+    /// The frame the components were drawn in (#1048): the one the pair
+    /// states, a GRIB message by its flag and a variable by its
+    /// `standard_name`, or the one asked for. What a host says beside arrows
+    /// it rotated to true north.
+    #[napi(ts_type = "ComponentFrame")]
+    pub component_frame: String,
 }
 
 impl ProjectedVectors {
@@ -1265,6 +1271,7 @@ impl ProjectedVectors {
             reference_speed: a.reference_speed,
             reference_length: a.reference_length,
             pairing: pairing.as_str().to_string(),
+            component_frame: a.component_frame.as_str().to_string(),
         }
     }
 }
@@ -2117,10 +2124,17 @@ impl<B> GribFile<B> {
     ///
     /// Two messages that are not a u/v pair at all (wind speed with wind
     /// direction) are drawn, and `pairing` says so (#1049).
+    ///
+    /// `over` is the message the map colors, when the arrows are drawn over
+    /// another field than their own u (#1048). The arrows land on its
+    /// raster only if `u` lines up with it cell for cell, so a pair on
+    /// another grid is refused in the same words, with the map's message as
+    /// `A` and `u` as `B`.
     pub fn project_vectors(
         &self,
         message_index_u: u32,
         message_index_v: u32,
+        over: Option<u32>,
         options: RenderOptions,
         spacing: Option<u32>,
         component_frame: Option<fieldglass::ComponentFrame>,
@@ -2131,6 +2145,12 @@ impl<B> GribFile<B> {
         let (v, placed_v) = self.stream.resolved_kept(message_index_v)?;
         // Two grids are the more basic mismatch, so they are named first.
         fieldglass::aligned(&placed_u.source(), &placed_v.source()).into_refusal()?;
+        // The map's own grid is asked of its placement alone: the arrows read
+        // none of its values.
+        if let Some(over) = over {
+            let placed_over = self.stream.placed(over)?;
+            fieldglass::aligned(&placed_over.source(), &placed_u.source()).into_refusal()?;
+        }
         let component_frame =
             self.stream
                 .component_frame(message_index_u, message_index_v, component_frame)?;
@@ -3048,6 +3068,73 @@ impl ZarrStore {
             )
             .map_err(RenderError::from)
             .map(ProjectedOverlay::from_polylines)
+    }
+
+    /// Arrows from two slices, `u` and `v`, as `Grib1File::project_vectors`
+    /// draws them from two messages (#1048): a pair whose two slices do not
+    /// line up cell for cell is refused in the words a refused combine uses
+    /// (#793), and so is one whose `u` does not line up with `over`, the
+    /// slice the map colors, when it is given.
+    ///
+    /// A variable states no component frame, so the pair is east and north
+    /// unless `component_frame` says otherwise. Whether the two are a u/v
+    /// pair is read from their `standard_name`s and reported in `pairing`, as
+    /// `Session::vector_pairing` reads it; a pair that is not one is still
+    /// drawn.
+    ///
+    /// The two slices are read through the memo without moving its pin:
+    /// arrows are drawn over the map on screen, which may be a combined one.
+    pub(crate) fn project_vectors(
+        &self,
+        u: &fieldglass::SliceRequest,
+        v: &fieldglass::SliceRequest,
+        over: Option<&fieldglass::SliceRequest>,
+        options: RenderOptions,
+        spacing: Option<u32>,
+        component_frame: Option<fieldglass::ComponentFrame>,
+    ) -> Result<ProjectedVectors, RenderError> {
+        let read = |s: &fieldglass::SliceRequest| {
+            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &s.slice_indices);
+            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &s.slice_indices)
+        };
+        let (su, sv) = (read(u)?, read(v)?);
+        // Two grids are the more basic mismatch, so they are named first, as
+        // the GRIB handles name them.
+        fieldglass::aligned(&su.placed.source(), &sv.placed.source()).into_refusal()?;
+        // The map's own grid is asked of its placement alone: the arrows read
+        // none of its values.
+        if let Some(over) = over {
+            let placed = self.place(over.variable, over.y_dim, over.x_dim)?;
+            fieldglass::aligned(&placed.source(), &su.placed.source()).into_refusal()?;
+        }
+        // Each variable's frame is the one its `standard_name` states: along
+        // the grid's axes for `x_wind` and its kind, east and north for
+        // `eastward_wind` (#1048). A pair that states two is refused, as a
+        // GRIB pair whose flags differ is (#805).
+        let variables = self.session.variables();
+        let stated = |index: u32| {
+            variables
+                .iter()
+                .find(|var| var.index == index)
+                .and_then(|var| var.standard_name.as_deref())
+                .and_then(fieldglass::ComponentFrame::of_standard_name)
+        };
+        let component_frame =
+            fieldglass::component_frame(stated(u.variable), stated(v.variable), component_frame)
+                .into_refusal()?;
+        let pairing = self
+            .session
+            .vector_pairing(u.variable, v.variable)
+            .into_refusal()?;
+        project_vectors_impl(
+            &self.warps,
+            (&su.placed, su.values.as_slice()),
+            (&sv.placed, sv.values.as_slice()),
+            &options,
+            spacing,
+            component_frame,
+        )
+        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing))
     }
 
     /// Sample the field under one output pixel.
@@ -10444,22 +10531,22 @@ mod paired_field_tests {
     #[test]
     fn project_vectors_refuses_a_v_that_does_not_line_up() {
         let g2 = grib2();
-        g2.project_vectors(0, 1, opts("source"), None, None)
+        g2.project_vectors(0, 1, None, opts("source"), None, None)
             .expect("the same grid in two orders");
         assert_scan_refusal(
-            g2.project_vectors(0, 3, opts("source"), None, None),
+            g2.project_vectors(0, 3, None, opts("source"), None, None),
             "jPositive",
         );
         assert_scan_refusal(
-            g2.project_vectors(0, 2, opts("source"), None, None),
+            g2.project_vectors(0, 2, None, opts("source"), None, None),
             "iNegative",
         );
 
         let g1 = grib1();
-        g1.project_vectors(0, 1, opts("source"), None, None)
+        g1.project_vectors(0, 1, None, opts("source"), None, None)
             .expect("the same grid in two orders");
         assert_scan_refusal(
-            g1.project_vectors(0, 3, opts("source"), None, None),
+            g1.project_vectors(0, 3, None, opts("source"), None, None),
             "jPositive",
         );
     }
@@ -10549,21 +10636,21 @@ mod component_frame_tests {
             Some(fieldglass::ComponentFrame::GridRelative),
             Some(fieldglass::ComponentFrame::EarthRelative),
         ] {
-            assert_frame_refusal(h.project_vectors(0, 1, opts("source"), Some(8), explicit));
-            assert_frame_refusal(h.project_vectors(1, 0, opts("source"), Some(8), explicit));
+            assert_frame_refusal(h.project_vectors(0, 1, None, opts("source"), Some(8), explicit));
+            assert_frame_refusal(h.project_vectors(1, 0, None, opts("source"), Some(8), explicit));
         }
         // Agreeing pairs, either frame, still draw.
-        h.project_vectors(0, 2, opts("source"), Some(8), None)
+        h.project_vectors(0, 2, None, opts("source"), Some(8), None)
             .expect("both grid-relative");
-        h.project_vectors(1, 1, opts("source"), Some(8), None)
+        h.project_vectors(1, 1, None, opts("source"), Some(8), None)
             .expect("both earth-relative");
 
         // The GRIB1 fixture is 8 × 5, so every cell is sampled; an agreeing
         // pair is drawn, not just accepted.
         let g1 = Grib1File::from_vec(frames(GRIB1, grib1_flags_octet(GRIB1))).expect("opens");
-        assert_frame_refusal(g1.project_vectors(0, 1, opts("source"), Some(1), None));
+        assert_frame_refusal(g1.project_vectors(0, 1, None, opts("source"), Some(1), None));
         let drawn = g1
-            .project_vectors(0, 2, opts("source"), Some(1), None)
+            .project_vectors(0, 2, None, opts("source"), Some(1), None)
             .expect("both grid-relative");
         assert!(!drawn.xy.is_empty(), "the agreeing GRIB1 pair draws arrows");
     }
@@ -10581,7 +10668,7 @@ mod component_frame_tests {
         let h = Grib2File::from_vec([lambert, LATLON.to_vec()].concat()).expect("opens");
         let frame = |i| h.stream.session.message(i).unwrap().uv_relative_to_grid;
         assert_eq!((frame(0), frame(1)), (Some(true), Some(false)));
-        let Err(e) = h.project_vectors(0, 1, opts("source"), Some(8), None) else {
+        let Err(e) = h.project_vectors(0, 1, None, opts("source"), Some(8), None) else {
             panic!("a Lambert u and a lat/lon v were paired");
         };
         assert!(
@@ -10601,7 +10688,7 @@ mod component_frame_tests {
         let g1 = Grib1File::from_vec([small, large].concat()).expect("opens");
         let frame = |i| g1.stream.session.message(i).unwrap().uv_relative_to_grid;
         assert_eq!((frame(0), frame(1)), (Some(true), Some(false)));
-        let Err(e) = g1.project_vectors(0, 1, opts("source"), Some(8), None) else {
+        let Err(e) = g1.project_vectors(0, 1, None, opts("source"), Some(8), None) else {
             panic!("two GRIB1 grids were paired");
         };
         assert!(
@@ -10618,12 +10705,13 @@ mod component_frame_tests {
     fn an_omitted_frame_is_the_pairs_own() {
         let h = Grib2File::from_vec(frames(HRRR, lambert_flags_octet(HRRR))).expect("opens");
         let derived = h
-            .project_vectors(0, 2, opts("source"), Some(8), None)
+            .project_vectors(0, 2, None, opts("source"), Some(8), None)
             .unwrap();
         let grid = h
             .project_vectors(
                 0,
                 2,
+                None,
                 opts("source"),
                 Some(8),
                 Some(fieldglass::ComponentFrame::GridRelative),
@@ -10633,6 +10721,7 @@ mod component_frame_tests {
             .project_vectors(
                 0,
                 2,
+                None,
                 opts("source"),
                 Some(8),
                 Some(fieldglass::ComponentFrame::EarthRelative),
@@ -10683,7 +10772,7 @@ mod vector_pairing_tests {
             (0, 0, "not_a_pair"),
         ] {
             let arrows = h
-                .project_vectors(u, v, opts("source"), Some(8), None)
+                .project_vectors(u, v, None, opts("source"), Some(8), None)
                 .expect("draws");
             assert_eq!(arrows.pairing, pairing, "#{u} with #{v}");
             assert!(!arrows.xy.is_empty(), "#{u} with #{v} still draws");
@@ -10693,14 +10782,14 @@ mod vector_pairing_tests {
         let unnamed =
             Grib2File::from_vec([gfs_as(2, 250), gfs_as(2, 251)].concat()).expect("opens");
         let arrows = unnamed
-            .project_vectors(0, 1, opts("source"), Some(8), None)
+            .project_vectors(0, 1, None, opts("source"), Some(8), None)
             .expect("draws");
         assert_eq!(arrows.pairing, "unknown");
 
         // CMC's wind speed against itself, as `samples/0.6.0/cmc_pair.grib`.
         let g1 = Grib1File::from_vec([CMC, CMC].concat()).expect("opens");
         let arrows = g1
-            .project_vectors(0, 1, opts("source"), Some(8), None)
+            .project_vectors(0, 1, None, opts("source"), Some(8), None)
             .expect("draws");
         assert_eq!(arrows.pairing, "not_a_pair");
         assert!(!arrows.xy.is_empty(), "a pair that is not one still draws");
@@ -10842,7 +10931,7 @@ mod nothing_computed_tests {
     fn vectors_that_draw_no_arrow_report_no_reference_speed() {
         let h = hrrr();
         let none = h
-            .project_vectors(0, 0, off_the_grid(), Some(8), None)
+            .project_vectors(0, 0, None, off_the_grid(), Some(8), None)
             .expect("projects");
         assert_eq!(none.seg_lengths.len(), 0, "no arrow is on the window");
         assert_eq!(none.reference_speed, None);
@@ -10852,7 +10941,7 @@ mod nothing_computed_tests {
         );
 
         let some = h
-            .project_vectors(0, 0, opts("source"), Some(8), None)
+            .project_vectors(0, 0, None, opts("source"), Some(8), None)
             .expect("projects");
         assert!(!some.seg_lengths.is_empty());
         assert!(some.reference_speed.is_some_and(|s| s > 0.0));

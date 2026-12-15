@@ -319,7 +319,8 @@ pub struct ViewOverlays {
     pub graticule_spacing: Option<f64>,
     /// The field's isolines.
     pub contours: Option<ViewContours>,
-    /// Arrows of a vector field, the field drawn being its u component.
+    /// Arrows of a vector field over the field drawn, from the u and v
+    /// components it names.
     pub vectors: Option<ViewVectors>,
 }
 
@@ -364,8 +365,24 @@ pub struct ViewContours {
 pub struct ViewVectors {
     /// Whether they are drawn.
     pub on: bool,
-    /// The v component, named as [`ViewSpec::selection`] names a field.
+    /// The u component, named as [`ViewSpec::selection`] names a field: a
+    /// message, or a variable (#1048). `null` is the field drawn, which is
+    /// what a view written before u could be picked drew.
+    ///
+    /// Arrows are drawn at the slice the map draws, so a variable is held
+    /// where the map is: its `y`, `x` and `indices` must equal those of
+    /// [`selection`](ViewSpec::selection), which must be a variable too, even
+    /// on a dimension the component does not have. A view that says anything
+    /// else is refused, naming the key, rather than drawn at the map's slice.
+    pub u: Option<ViewSelection>,
+    /// The v component, named as [`ViewSpec::selection`] names a field, and
+    /// held where the map is as [`u`](Self::u) is.
     pub v: Option<ViewSelection>,
+    /// Whether the user picked the pair (#1048). A host keeps a picked pair
+    /// when the view steps to another field on the same grid. A pair the
+    /// host started on by itself, the u/v pair it found on the grid, steps
+    /// with the field drawn instead, so the arrows stay at its level.
+    pub picked: bool,
     /// The spacing between arrows, in CSS pixels.
     pub spacing: Option<f64>,
     /// Their color as `#rrggbb`, when the user picked one.
@@ -483,8 +500,11 @@ impl ViewSpec {
                 positive("overlays.contours.interval", c.interval)?;
             }
             if let Some(v) = &o.vectors {
-                if let Some(field) = &v.v {
-                    check_selection("overlays.vectors.v", field)?;
+                for (key, field) in [("overlays.vectors.u", &v.u), ("overlays.vectors.v", &v.v)] {
+                    if let Some(field) = field {
+                        check_selection(key, field)?;
+                        held_where_the_map_is(key, field, self.selection.as_ref())?;
+                    }
                 }
                 positive("overlays.vectors.spacing", v.spacing)?;
                 color("overlays.vectors.color", &v.color)?;
@@ -517,6 +537,13 @@ impl ViewSpec {
         }
         let selections = [
             ("selection", self.selection.as_ref()),
+            (
+                "overlays.vectors.u",
+                self.overlays
+                    .as_ref()
+                    .and_then(|o| o.vectors.as_ref())
+                    .and_then(|v| v.u.as_ref()),
+            ),
             (
                 "overlays.vectors.v",
                 self.overlays
@@ -594,6 +621,49 @@ fn color(key: &str, v: &Option<String>) -> Result<(), Error> {
 }
 
 /// Whether `selection` names a field a reader can find.
+/// Refuses an arrow component `field`, under `key`, that is a variable held
+/// anywhere but where the map's `selection` is (#1048): arrows are drawn at
+/// the map's slice, so any other would be drawn there all the same.
+fn held_where_the_map_is(
+    key: &str,
+    field: &ViewSelection,
+    selection: Option<&ViewSelection>,
+) -> Result<(), Error> {
+    let ViewSelection::Variable { y, x, indices, .. } = field else {
+        return Ok(());
+    };
+    let Some(ViewSelection::Variable {
+        y: map_y,
+        x: map_x,
+        indices: map_indices,
+        ..
+    }) = selection
+    else {
+        return Err(refused(
+            key,
+            "is a variable, and only a variable's slice can hold one: selection is not a variable",
+        ));
+    };
+    let differs = |what: &str| {
+        refused(
+            &format!("{key}.{what}"),
+            format_args!(
+                "differs from selection.{what}: arrows are drawn at the slice the map draws"
+            ),
+        )
+    };
+    if y != map_y {
+        return Err(differs("y"));
+    }
+    if x != map_x {
+        return Err(differs("x"));
+    }
+    if indices != map_indices {
+        return Err(differs("indices"));
+    }
+    Ok(())
+}
+
 fn check_selection(key: &str, selection: &ViewSelection) -> Result<(), Error> {
     match selection {
         ViewSelection::Message { identity, .. } => {

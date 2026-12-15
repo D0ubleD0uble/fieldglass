@@ -411,9 +411,9 @@ suite("One editor per file: the list beside the map (#1055)", function () {
     }
   });
 
-  test("a V chosen for the message drawn stays through its other renders, and starts afresh on a pick", async () => {
+  test("a V chosen for the message drawn stays through its other renders, and through a pick on its grid (#1048)", async () => {
     const p = await provider();
-    const opened = await openFile(p, "vee.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900)]));
+    const opened = await openFile(p, "vee.grib2", Buffer.concat([field(0, 270), field(2, 5), field(3, 900), lambert()]));
     const { panel } = opened;
     try {
       await panel.waitSent(drawnOrRefused, 0, "the first answer");
@@ -426,8 +426,19 @@ suite("One editor per file: the list beside the map (#1055)", function () {
       await panel.drive([{ id: "picker-colormap", value: "viridis" }]);
       await panel.waitSent((m) => isType("gridReady")(m) && m.options.colormap === "viridis", from, "drawn in viridis");
       assert.strictEqual((await panel.controls())["vector-field-v"], "2", "the V chosen stays");
+      assert.strictEqual((await panel.controls())["vector-field-u"], "0", "U starts on the message drawn");
+      // The arrows' pair is the user's, whatever the map colors (#1048): a
+      // message on the same grid keeps it.
       await pickMessage(panel, 2);
-      assert.strictEqual((await panel.controls())["vector-field-v"], "0", "a new message starts V afresh");
+      const kept = await panel.controls();
+      assert.strictEqual(kept["vector-field-u"], "0", "another message on the grid keeps U");
+      assert.strictEqual(kept["vector-field-v"], "2", "and V");
+      // A message on another grid starts them afresh: U on itself, V on the
+      // first message that is not it.
+      await pickMessage(panel, 3);
+      const afresh = await panel.controls();
+      assert.strictEqual(afresh["vector-field-u"], "3", "another grid starts U afresh");
+      assert.strictEqual(afresh["vector-field-v"], "0", "and V");
     } finally {
       await opened.close();
     }

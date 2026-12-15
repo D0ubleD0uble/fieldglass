@@ -84,6 +84,96 @@ fn every_group_is_read_into_its_type() {
     assert_eq!(value["animation"]["loop"], true);
 }
 
+/// Arrows name their u and v as the field drawn is named, and whether the
+/// user picked them (#1048): messages by index and identity, variables held
+/// at the map's slice by dimension name.
+#[test]
+fn arrows_name_their_u_and_v_and_whether_they_were_picked() {
+    let view = read_view(&text("arrows.fgview.json")).expect("the arrows view reads");
+    let vectors = serde_json::to_value(&view).unwrap()["overlays"]["vectors"].clone();
+    assert_eq!(vectors["on"], true);
+    assert_eq!(vectors["u"]["index"], 1);
+    assert_eq!(vectors["u"]["identity"]["parameterNumber"], 2);
+    assert_eq!(vectors["v"]["index"], 2);
+    assert_eq!(vectors["v"]["identity"]["parameterNumber"], 3);
+    assert_eq!(vectors["picked"], true);
+
+    let slice = read_view(&text("slice_arrows.fgview.json")).expect("the slice arrows view reads");
+    let value = serde_json::to_value(&slice).unwrap();
+    let vectors = &value["overlays"]["vectors"];
+    assert_eq!(vectors["u"]["kind"], "variable");
+    assert_eq!(vectors["u"]["variable"], "u10");
+    assert_eq!(vectors["v"]["variable"], "v10");
+    assert_eq!(vectors["u"]["indices"], value["selection"]["indices"]);
+    assert_eq!(vectors["picked"], false);
+
+    // Written again, the arrows say the same, key for key.
+    for (name, view) in [("arrows", &view), ("slice_arrows", &slice)] {
+        let doc: serde_json::Value =
+            serde_json::from_str(&text(&format!("{name}.fgview.json"))).unwrap();
+        let written: serde_json::Value = serde_json::from_str(&write_view(view).unwrap()).unwrap();
+        assert_eq!(written["overlays"], doc["overlays"], "{name}");
+        assert_eq!(
+            read_view(&write_view(view).unwrap()).unwrap(),
+            *view,
+            "{name}"
+        );
+    }
+
+    // A view from before u could be picked names only v, and its u is the
+    // field drawn: `null`, and not picked.
+    let older = read_view(
+        r#"{"version":2,"overlays":{"vectors":{"on":true,"v":null,"spacing":null,"color":null,"width":null}}}"#,
+    )
+    .expect("a view without u reads");
+    let vectors = serde_json::to_value(&older).unwrap()["overlays"]["vectors"].clone();
+    assert_eq!(vectors["u"], serde_json::Value::Null);
+    assert_eq!(vectors["picked"], false);
+
+    // A variable u or v is held where the map is, or the view is refused,
+    // naming the key that differs (#1048).
+    refused_with(
+        &text("arrows_elsewhere.fgview.json"),
+        "overlays.vectors.u.indices",
+    );
+    let held = |key: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&text("slice_arrows.fgview.json")).unwrap();
+        edit(&mut doc);
+        refused_with(&doc.to_string(), key);
+    };
+    held("overlays.vectors.v.indices", &|d| {
+        d["overlays"]["vectors"]["v"]["indices"]["lat"] = 1.into();
+    });
+    held("overlays.vectors.v.indices", &|d| {
+        d["overlays"]["vectors"]["v"]["indices"]
+            .as_object_mut()
+            .unwrap()
+            .remove("time");
+    });
+    held("overlays.vectors.u.y", &|d| {
+        d["overlays"]["vectors"]["u"]["y"] = "time".into();
+    });
+    held("overlays.vectors.v.x", &|d| {
+        d["overlays"]["vectors"]["v"]["x"] = "time".into();
+    });
+    held("overlays.vectors.u is a variable", &|d| {
+        d["selection"] = serde_json::from_str(&text("arrows.fgview.json"))
+            .map(|a: serde_json::Value| a["selection"].clone())
+            .unwrap();
+    });
+    held("overlays.vectors.u is a variable", &|d| {
+        d.as_object_mut().unwrap().remove("selection");
+    });
+
+    // A u is checked as v is: an identity that does not say which message is
+    // refused, named by its key.
+    refused_with(
+        r#"{"version":2,"overlays":{"vectors":{"on":true,"u":{"kind":"message","index":0,"identity":{"edition":"grib2"}}}}}"#,
+        "overlays.vectors.u",
+    );
+}
+
 #[test]
 fn a_view_names_only_what_it_sets() {
     let view = read_view(&text("minimal.fgview.json")).expect("a minimal view reads");
@@ -828,6 +918,8 @@ fn the_schema_names_every_key_a_view_is_written_with() {
         keys(&written["overlays"]["layers"]["coastline"]),
         props("ViewLayer")
     );
+    let arrows = serde_json::to_value(read_view(&text("arrows.fgview.json")).unwrap()).unwrap();
+    assert_eq!(keys(&arrows["overlays"]["vectors"]), props("ViewVectors"));
     assert_eq!(keys(&written["compare"]), props("ViewCompare"));
     assert_eq!(keys(&written["plots"]), props("ViewPlots"));
     let variable = serde_json::to_value(read_view(&text("variable.fgview.json")).unwrap()).unwrap();
@@ -851,6 +943,14 @@ fn the_schema_names_every_key_a_view_is_written_with() {
 fn the_committed_views_never_change() {
     use sha2::{Digest, Sha256};
     const PINNED: &[(&str, &str)] = &[
+        (
+            "arrows.fgview.json",
+            "8376ee3efe856e1636d219b592be94fda7e42f3ae6e8c0e519edb642cdf05f3f",
+        ),
+        (
+            "arrows_elsewhere.fgview.json",
+            "a53d53c1f7a13438dbb9f07a7fa90eb9b0661e4c1d072194f5b0e83e1b75d6b5",
+        ),
         (
             "compressed_view.png",
             "069370fc97d3a64a057ae7208a33d9676ca79f6284cda37dc1d44d8f8155ffdd",
@@ -886,6 +986,10 @@ fn the_committed_views_never_change() {
         (
             "short_identity.fgview.json",
             "de33b7964f1a3647e26dbb7484fcf06165f77babf4df369e6196aae4ccbc12ba",
+        ),
+        (
+            "slice_arrows.fgview.json",
+            "d9f4baa9cee19f8896a3df649767723ceda0361493d8df30a091f48b8960f332",
         ),
         (
             "two_views.png",

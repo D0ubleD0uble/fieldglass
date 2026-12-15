@@ -4743,7 +4743,8 @@ export interface ViewOverlays {
    */
   layers?: { [key: string]: ViewLayer };
   /**
-   * Arrows of a vector field, the field drawn being its u component.
+   * Arrows of a vector field over the field drawn, from the u and v
+   * components it names.
    */
   vectors?: ViewVectors | null;
 }
@@ -4983,11 +4984,31 @@ export interface ViewVectors {
    */
   on?: boolean;
   /**
+   * Whether the user picked the pair (#1048). A host keeps a picked pair
+   * when the view steps to another field on the same grid. A pair the
+   * host started on by itself, the u/v pair it found on the grid, steps
+   * with the field drawn instead, so the arrows stay at its level.
+   */
+  picked?: boolean;
+  /**
    * The spacing between arrows, in CSS pixels.
    */
   spacing?: number | null;
   /**
-   * The v component, named as `ViewSpec::selection` names a field.
+   * The u component, named as `ViewSpec::selection` names a field: a
+   * message, or a variable (#1048). `null` is the field drawn, which is
+   * what a view written before u could be picked drew.
+   *
+   * Arrows are drawn at the slice the map draws, so a variable is held
+   * where the map is: its `y`, `x` and `indices` must equal those of
+   * `selection`, which must be a variable too, even
+   * on a dimension the component does not have. A view that says anything
+   * else is refused, naming the key, rather than drawn at the map's slice.
+   */
+  u?: ViewSelection | null;
+  /**
+   * The v component, named as `ViewSpec::selection` names a field, and
+   * held where the map is as `u` is.
    */
   v?: ViewSelection | null;
   /**
