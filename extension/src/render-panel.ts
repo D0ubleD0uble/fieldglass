@@ -1753,7 +1753,7 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
 <div class="panel-grid">
 <main class="map-pane" id="map-pane">
   <header class="panel-header" id="panel-header">
-    <nav class="breadcrumb" id="breadcrumb" aria-label="Where the field comes from"><span class="format-badge" id="format-badge"${badge ? "" : " hidden"}>${escapeHtml(badge)}</span> <span class="crumbs" id="crumbs">${keepSeparatorsHtml(crumbs)}</span></nav>
+    <div class="breadcrumb" id="breadcrumb" role="group" aria-label="Where the field comes from"><span class="format-badge" id="format-badge"${badge ? "" : " hidden"}>${escapeHtml(badge)}</span> <span class="crumbs" id="crumbs">${keepSeparatorsHtml(crumbs)}</span></div>
     <h1 id="title-line">${escapeHtml(titleLine)}</h1>
     <div class="grid-note" id="grid-turned-note" role="note"${turnedNote ? "" : " hidden"}>${escapeHtml(turnedNote)}</div>
     <div class="projection" id="projection-summary">${pickMessages ? "" : escapeHtml(projectionSummary)}</div>

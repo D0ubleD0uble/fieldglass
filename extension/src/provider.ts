@@ -12,7 +12,7 @@ import {
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
-import { displayProjectionSummary, gridFamilyName } from "./grid-names";
+import { displayProjectionSummary, gridFamilyName, isUnmodeled } from "./grid-names";
 import {
   ATTR_FULL_LIMIT,
   cutAtCharacter,
@@ -5359,7 +5359,7 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
       const grid = m.grid;
       if (grid == null) return "the message states no grid.";
       // A template this build does not model that states zero points.
-      if (grid.label.startsWith("unsupported(")) return unsupportedGridReason(grid.label);
+      if (isUnmodeled(grid.label)) return unsupportedGridReason(grid.label);
       if (grid.label === "bifourier") {
         return "Bi-Fourier synthesis isn't supported, so these coefficients can't be drawn.";
       }
@@ -5372,13 +5372,10 @@ export function unrenderableReason(m: Pick<MessageListing, "placement" | "grid" 
 }
 
 /** `unsupported(3.4)` is a GRIB2 template, `unsupported(90)` a GRIB1 data
- *  representation type. */
+ *  representation type, each named by `gridFamilyName`. */
 function unsupportedGridReason(label: string | undefined): string {
-  const named = /^unsupported\((.+)\)$/.exec(label ?? "")?.[1];
-  if (named == null) return "this grid type isn't supported yet.";
-  return named.includes(".")
-    ? `grid template ${named} isn't supported yet.`
-    : `grid type ${named} isn't supported yet.`;
+  if (!isUnmodeled(label)) return "this grid type isn't supported yet.";
+  return `${gridFamilyName(label)} isn't supported yet.`;
 }
 
 /** The line shown in place of a Render button. */

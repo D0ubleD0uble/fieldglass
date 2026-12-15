@@ -5,7 +5,7 @@
 // the file or store, the field and where it sits (`ERA5.nc › air › level 850
 // millibar › time 2024-01-01`). A grid family is named in display words, never
 // by the reader's token (`space_view`, `latlon`, `source`), in the caption and
-// the "Not available" line. A NetCDF or Zarr panel never says "message".
+// the "Not available" line. A NetCDF, Zarr or GeoTIFF panel never says "message".
 //
 // Opened the way a user opens each one, through the real panel and its own
 // script (`real-panel.ts`), over committed fixtures and a store written here.
@@ -19,6 +19,7 @@ import * as vscode from "vscode";
 
 import { GRID_FAMILY_NAMES } from "../../grid-names";
 import { loadNative } from "../../native";
+import { FieldglassEditorProvider } from "../../provider";
 import { noLongCsvNote, SATELLITE_NOT_YET_REASON, unavailableControls } from "../../render-panel";
 import {
   extensionPath,
@@ -191,6 +192,34 @@ suite("A panel names its source and uses format-neutral words (#1057)", function
       assertNoMessage(state, "the root-array panel");
     } finally {
       panel.dispose();
+    }
+  });
+
+  test("a GeoTIFF panel: badge, file, image and band, a caption in display words, and no message", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1057-"));
+    const file = path.join(dir, "chirps.tif");
+    fs.copyFileSync(crateFixture("fieldglass-geotiff", "strips_le_f32.tif"), file);
+    const p = await provider();
+    // As VS Code opens a TIFF the user picked Fieldglass for: the map is the
+    // editor's own page.
+    const panel = await openReal(
+      p,
+      () => vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(file), FieldglassEditorProvider.viewTypeTiff),
+      "editor",
+    );
+    try {
+      await settled(panel);
+      const state = await panel.drive([]);
+      await shot("geotiff-header");
+      assert.strictEqual(state.badge, "GeoTIFF", "the format badge");
+      // The band axis has no coordinate values, so it is held by index.
+      assert.strictEqual(state.breadcrumb, `chirps.tif${SEP}band_data${SEP}band index 0`);
+      assert.match(state.caption, /^lat\/lon 64×48 → /, `the caption names the family in display words: ${state.caption}`);
+      assertNoMessage(state, "the GeoTIFF panel");
+      assertNoToken(state, "the GeoTIFF panel");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

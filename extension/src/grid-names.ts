@@ -44,6 +44,12 @@ export const GRID_FAMILY_NAMES: Readonly<Record<string, string>> = {
  *  is the grid type. */
 const UNMODELED = /^unsupported\((.+)\)$/;
 
+/** Whether `label` names a template the readers do not model, which
+ *  {@link gridFamilyName} names by its number. */
+export function isUnmodeled(label: string | null | undefined): label is string {
+  return label != null && UNMODELED.test(label);
+}
+
 /** The name the panel's copy gives a grid family token: `lat/lon` for
  *  `latlon`, `satellite view` for `space_view`, `grid template 3.4` for
  *  `unsupported(3.4)` and `grid type 90` for `unsupported(90)`. A token not
@@ -62,7 +68,7 @@ export function gridFamilyName(label: string): string {
  *  is. `this grid` when there is no family to name. */
 export function gridsOfFamily(label: string | null | undefined): string {
   if (label == null || label === "") return "this grid";
-  return UNMODELED.test(label) ? gridFamilyName(label) : `${gridFamilyName(label)} grids`;
+  return isUnmodeled(label) ? gridFamilyName(label) : `${gridFamilyName(label)} grids`;
 }
 
 /** Why a control the grid's family does not take yet is hidden, as the
