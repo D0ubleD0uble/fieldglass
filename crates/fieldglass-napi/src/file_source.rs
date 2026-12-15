@@ -205,9 +205,8 @@ mod tests {
     /// when something does; under a limit it fits in, it attaches.
     #[test]
     fn a_read_limit_stops_a_long_search() {
-        let dir = std::env::temp_dir().join(format!("fieldglass-limit-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        let path = dir.join("clat_and_tail.grib2");
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("clat_and_tail.grib2");
         let mut bytes = std::fs::read(fixture("icon_d2_clat.grib2")).expect("fixture");
         let clat = bytes.len() as u64;
         bytes.resize(bytes.len() + (8 << 20), 0);
@@ -216,7 +215,7 @@ mod tests {
         let limited = icon_field().attach_grid_source(open().with_read_limit(2 * clat));
         let roomy = icon_field().attach_grid_source(open().with_read_limit(64 << 20));
         let unlimited = icon_field().attach_grid_source(open());
-        std::fs::remove_dir_all(&dir).expect("cleaned up");
+        dir.close().expect("cleaned up");
         assert!(limited.is_err(), "stopped in the tail");
         roomy.expect("a limit it fits in");
         unlimited.expect("no limit");
@@ -253,9 +252,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_named_pipe_is_refused_and_never_waited_on() {
-        let dir = std::env::temp_dir().join(format!("fieldglass-fifo-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        let fifo = dir.join("pipe");
+        let dir = tempfile::tempdir().expect("dir");
+        let fifo = dir.path().join("pipe");
         let made = std::process::Command::new("mkfifo")
             .arg(&fifo)
             .status()
@@ -265,7 +263,7 @@ mod tests {
         // A pipe swapped in after that check is opened without waiting, and
         // the check of what was opened sees it is no file.
         let opened = open_without_waiting(&fifo).and_then(|f| f.metadata());
-        std::fs::remove_dir_all(&dir).expect("cleaned up");
+        dir.close().expect("cleaned up");
         assert!(refused.is_err(), "a named pipe is no file");
         assert!(!opened.expect("opened at once").is_file());
     }

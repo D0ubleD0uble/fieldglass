@@ -5726,7 +5726,7 @@ function attachGridFile(handle: Handle, file: string): boolean {
     handle.attachGridFile(file);
     return true;
   } catch (err) {
-    console.error(`[Fieldglass] ${file} no longer fits this file's grid:`, err);
+    console.error("[Fieldglass] a grid file no longer fits this file's grid:", file, err);
     return false;
   }
 }
@@ -5788,11 +5788,13 @@ function canReadNow(file: string): boolean {
  *  its coordinates read, once while they agree. Folders below are not
  *  looked in. */
 function gridFilesBeside(native: FieldglassNative, document: FieldglassDocument): { found: string[]; agree: boolean } {
-  const self = path.resolve(document.uri.fsPath);
-  const folder = path.dirname(self);
+  // As URIs, so a name the folder lists is joined to the folder and can't
+  // name a file outside it.
+  const self = document.uri.fsPath;
+  const folder = vscode.Uri.joinPath(document.uri, "..");
   let names: string[];
   try {
-    names = fs.readdirSync(folder).sort();
+    names = fs.readdirSync(folder.fsPath).sort();
   } catch {
     return { found: [], agree: true };
   }
@@ -5805,7 +5807,8 @@ function gridFilesBeside(native: FieldglassNative, document: FieldglassDocument)
   let alone: Handle | undefined;
   try {
     for (const name of names) {
-      const file = path.join(folder, name);
+      if (name.includes("/") || name.includes("\\")) continue;
+      const file = vscode.Uri.joinPath(folder, name).fsPath;
       if (file === self) continue;
       try {
         if (!fs.statSync(file).isFile()) continue;

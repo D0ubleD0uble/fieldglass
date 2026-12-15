@@ -144,8 +144,14 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
         page,
         /A field in this file is on grid 47 \(ICON-D2\), whose cell positions are in two other files, its CLAT and CLON\./,
       );
-      assert.ok(page.includes("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLAT/"), page);
-      assert.ok(page.includes("https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLON/"), page);
+      // DWD's two folders, each the whole of a <code>, and no link.
+      const quoted = [...html.matchAll(/<code>([^<]*)<\/code>/g)].map((m) => m[1]);
+      assert.deepStrictEqual(quoted, [
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLAT/",
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLON/",
+      ]);
+      const note = html.slice(html.indexOf('class="grid-needed"'), html.indexOf('class="choose-grid"'));
+      assert.ok(note.length > 0 && !/<a\b/.test(note), "no link");
       assert.match(html, /<button type="button" class="choose-grid">Choose Grid File…<\/button>/);
       assert.ok(!page.includes("disagree"), "no files disagree");
       assert.ok(

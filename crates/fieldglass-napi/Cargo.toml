@@ -57,6 +57,9 @@ libc = "0.2"
 # It forwards `netcdf`, which is why the library entry above must name that
 # feature itself — see the note there.
 fieldglass = { path = "../fieldglass", version = "=0.6.2", default-features = false, features = ["conformance"] }
+# A folder of its own for `file_source.rs`'s tests (a named pipe, a long
+# file): a random name in the shared temp folder, removed on drop.
+tempfile = { workspace = true }
 
 [build-dependencies]
 napi-build = "2"
