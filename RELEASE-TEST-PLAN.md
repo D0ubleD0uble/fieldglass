@@ -848,7 +848,8 @@ that a `scale_factor` and `add_offset` unpack to kelvin.
 - [ ] **The integer reads without decimals.** Open the `.h5` file with
       *Open With…*, *Fieldglass Viewer*, and render `dset_szip`. Click
       near the four corners. The readout's values are `0`, `19`, `780` and
-      `799`. The color bar's two labels read `0` and `799`, the status
+      `799`. The color bar's end labels read `0` and `799`, the ticks
+      between them are whole numbers, the status
       line reads `range 0 … 799`, and the Color section's range fields hold
       `0` and `799`. Failure looks like `0.0000` and `799.00`, as 0.6 showed.
 - [ ] **A scaled integer keeps its decimals.** Open the `.nc` file and render
@@ -1747,6 +1748,64 @@ is below 0 °C, and `time` and `lev` hold one slice each.
 - [ ] **Cancel.** Pick Mollweide and press Cancel while the busy line is up:
       the line reads `Canceling…` and the grayed-out Cancel's tooltip reads
       `Canceling: waiting for the drawing to stop` until the line goes.
+
+## 32. The color bar is an axis (#1064)
+
+`extension/src/test/suite/colorbar.test.ts` checks, through the real panel,
+that the ticks are round values that keep apart at 420 and 1200 px, that the
+triangles and the No data swatch appear only when they should, the log₁₀ and
+diverging ticks, the words a screen reader reads, and that the exported PNG's
+bar has the same ticks, units, name and colors as the screen's. What no test
+judges is whether the bar looks right: crisp, in the theme's colors, the
+caption readable.
+
+**`F: extension/src/test/fixtures/regular_latlon_surface.grib2`**, a
+temperature from 270.5 to 311.1 K with every cell present.
+
+- [ ] **priority. Ticks and caption.** Open message 0. The bar runs from
+      `311.1` at the top to `270.5` at the bottom with `300.0`, `290.0` and
+      `280.0` between, each beside a short tick mark. Up the bar's right side
+      reads `K · Viridis`, the units brighter than the name. Narrow the panel
+      to about 420 px: labels drop rather than overlap, and `311.1` stays.
+      Switch between a light and a dark theme: the labels and frame follow.
+      Failure looks like labels on top of each other, a blurry bar, or text
+      in the old theme's color.
+- [ ] **priority. Triangles only past a clipped end.** Set Color Range to
+      Manual, 280 to 300. A triangle in the top color sits above the ramp and
+      one in the bottom color below it. Set 260 to 320: both go. Set 260 to
+      300: only the top one. The map and heading do not move as they come
+      and go. Failure looks like a triangle on the automatic range.
+- [ ] **No swatch.** Nothing under the bar, also in Mollweide, where the
+      corners off the map are not cells with no value.
+- [ ] **Export PNG.** Export at 280 to 300. The PNG's bar has the same ticks,
+      triangles and caption as the screen's, dark text on white.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc`,
+`sst`**, land masked.
+
+- [ ] **priority. The No data swatch.** Under the bar is a hatched box filled
+      with the map's background, labeled `No data`, the same color as the
+      land. The caption reads `degree_C · Viridis`. Export a PNG in
+      equirectangular: the swatch is there too. Failure looks like a swatch
+      in a different color from the land, or none.
+
+**`F: extension/src/test/fixtures/cmc_wind_300_2010052400_p012.grib`**, a
+wind speed from 0.21 to 75.2.
+
+- [ ] **Log₁₀.** Tick Log₁₀. The ticks between the ends are 1, 2 and 5 times
+      a power of ten (`50.00`, `20.00`, `10.00`, `5.000` and so on), spaced
+      evenly per decade, and the caption ends `(log₁₀)`.
+
+**`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`.**
+
+- [ ] **Diverging.** Draw message 1 with Compare A − B and Field B message 2.
+      `0.000` is a tick halfway up, and the caption reads
+      `K · Balance (diverging, centered on 0: difference)`.
+- [ ] **Contours only.** Turn on Contours and tick Only: the contour key
+      stands where the bar was. Untick it: the bar comes back.
+- [ ] **Screen reader.** With NVDA, Orca or VoiceOver, move into the bar: it
+      is a group named Color bar, and reads the caption and the tick values
+      top to bottom, and the triangles' meaning when shown.
 
 ---
 
