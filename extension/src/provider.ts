@@ -1977,6 +1977,25 @@ export class FieldglassEditorProvider
       return null;
     };
 
+    // Where the last move to a message picked from the editor's list (or
+    // restored from its saved view) found the panel, while the render it
+    // asked for is on its way (#2143). The page keeps the picture before on a
+    // cancel (#1060), and a later control change names no message, so the
+    // panel goes back to it too, or that change would draw the message
+    // canceled. Kept through a newer render that replaces the move's own,
+    // which draws the message moved to. Let go once a render is answered,
+    // drawn or not (a failure names the message asked for, #1388), and when
+    // the page is written again or the file changes, which place the panel
+    // themselves. Only the editor moves, and its tab names the file, so
+    // there is no title to put back.
+    let movedFrom: {
+      shown: MessageListing;
+      picking: CompareFieldOption[] | null;
+      choosing: boolean;
+    } | null = null;
+    const forgetMove = gate.onSuperseded(() => {
+      movedFrom = null;
+    });
     // The editor draws a message picked from its list in place (#1055): the
     // page asks for it with a render request naming it, and is not written
     // again, which on a file of thousands of messages took seconds. A pick
@@ -1996,11 +2015,23 @@ export class FieldglassEditorProvider
       if (!messageIsRenderable(m)) {
         return { type: "gridError", ...ask, messageIndex: index, error: unrenderableReason(m) };
       }
+      // A move made while another is still on its way goes back to where
+      // the first started: the page still shows that one.
+      movedFrom ??= { shown, picking, choosing };
       shown = m;
       picking = null;
       choosing = false;
       setTitle(titleOf(shown));
       return null;
+    };
+    // A cancel of the render a move asked for, or a later move refused once
+    // it had replaced that render, puts the panel back where the move found
+    // it (#2143): the page still shows that message. Nothing to do once the
+    // render was answered.
+    const undoMove = (): void => {
+      if (!movedFrom) return;
+      ({ shown, picking, choosing } = movedFrom);
+      movedFrom = null;
     };
     // What the page was written with for its message, for the one it moved to.
     const pickedOf = (m: MessageListing, reader: Handle): PickedMessage => {
@@ -2055,6 +2086,7 @@ export class FieldglassEditorProvider
       if (!reader) {
         // The page heads itself "Nothing drawn" on this answer (#1350), and
         // the tab says the same rather than name the message (#1388).
+        movedFrom = null;
         setTitle(composeTabTitle(NOTHING_DRAWN_TAB, source));
         return {
           type: "gridError",
@@ -2083,6 +2115,7 @@ export class FieldglassEditorProvider
         const title = titleOf(drawn);
         setTitle(title);
         drawnMessage = drawn;
+        movedFrom = null;
         return {
           ...buildGridReadyMessage(rendered, drawn, drawnWith, { kind: "message", name: source }),
           paletteNote,
@@ -2094,10 +2127,15 @@ export class FieldglassEditorProvider
         };
       } catch (err) {
         unlessSuperseded(err);
-        if (isCanceled(err)) return canceledRender(drawn.index, ask);
+        if (isCanceled(err)) {
+          // The page keeps the picture before, and the panel its message.
+          undoMove();
+          return canceledRender(drawn.index, ask);
+        }
         // The message is named even when it fails to draw (#1388): a first
         // paint after the file is read again can fail, and the tab and the
         // heading said "nothing drawn" while the file could not be read.
+        movedFrom = null;
         const title = titleOf(drawn);
         setTitle(title);
         return {
@@ -2164,7 +2202,12 @@ export class FieldglassEditorProvider
       render: async (req, signal) => {
         const moving = viewer && req.type === "rerenderRequest" && req.message !== undefined;
         const refused = moving ? moveTo(req.message, seqOf(req)) : null;
-        if (refused) return refused;
+        if (refused) {
+          // This request replaced the render of a move still on its way,
+          // which is never drawn now: the page shows the message before it.
+          undoMove();
+          return refused;
+        }
         // The editor opened on its list, as after a window reload, and its
         // page's saved view names the message it drew (#1065): that one is
         // drawn again if the file holds it, found by its identity. If not,
@@ -2210,6 +2253,7 @@ export class FieldglassEditorProvider
     });
     panel.onDidDispose(() => {
       sub.dispose();
+      forgetMove.dispose();
       gate.dispose();
     });
     const field: ViewerField = {

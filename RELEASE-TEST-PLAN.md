@@ -2208,6 +2208,15 @@ wind speed from 0.21 to 75.2.
   ICON field and back to an ordinary message, and checks what is drawn and the
   picker. The picker rules are unit-tested in `render-panel-shared.test.ts`.
 
+- **#2143, a canceled message pick in the GRIB editor.** Pressing Cancel
+  while a picked message is being drawn depends on the machine's speed, so a
+  manual check would pass or fail by timing. `canceled-pick.test.ts` holds the
+  pick's render in the real editor until Cancel is pressed, then changes the
+  colormap, and checks the picture, the list, Copy View, the view in Export
+  PNG and the tab title after each step. It covers one pick, two picks, a
+  recolor during a pick, the source view over an ICON field, a message
+  restored from a saved view, and a pick that fails.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
