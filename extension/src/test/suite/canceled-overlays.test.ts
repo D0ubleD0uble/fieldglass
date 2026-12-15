@@ -701,8 +701,8 @@ suite("A cancel keeps lines only when the controls still ask for them (#2142)", 
       }, canceledArrows, "the arrows every 2 cells");
       assertNoArrows(await arrowsShown(panel), "after the canceled spacing");
       const view = await copiedView(panel);
-      assert.strictEqual(view.overlays?.vectors?.spacing, 2, "Copy View records the spacing asked for");
-      assert.strictEqual(view.overlays?.vectors?.on, true, "with the arrows on, which the next render draws");
+      assert.strictEqual(view.overlays?.arrows?.spacing, 2, "Copy View records the spacing asked for");
+      assert.strictEqual(view.overlays?.arrows?.on, true, "with the arrows on, which the next render draws");
 
       // The next request draws them every 2 cells.
       const from = panel.sent.length;
