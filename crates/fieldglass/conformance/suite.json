@@ -50432,6 +50432,162 @@
       }
     },
     {
+      "id": "error/invalid_option_range/render",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "render",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": 400.0,
+        "rangeMax": 200.0,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true,
+          "rangeRefusal": {
+            "end": "both",
+            "fieldMax": 311.0986328125,
+            "fieldMin": 270.466796875,
+            "given": null,
+            "reason": "inverted"
+          }
+        }
+      }
+    },
+    {
+      "id": "error/invalid_option_range/contours",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "contours",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": "linear",
+        "rangeMin": 400.0,
+        "rangeMax": 200.0,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true,
+          "rangeRefusal": {
+            "end": "both",
+            "fieldMax": 311.0986328125,
+            "fieldMin": 270.466796875,
+            "given": null,
+            "reason": "inverted"
+          }
+        }
+      }
+    },
+    {
+      "id": "error/invalid_option_range/palette",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "palette",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": "viridis",
+        "colormapTable": null,
+        "reversed": false,
+        "scale": "linear",
+        "rangeMin": 400.0,
+        "rangeMax": 200.0,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasMessage": true,
+          "rangeRefusal": {
+            "end": "both",
+            "fieldMax": 311.0986328125,
+            "fieldMin": 270.466796875,
+            "given": null,
+            "reason": "inverted"
+          }
+        }
+      }
+    },
+    {
       "id": "error/invalid_option",
       "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
       "op": "palette",
