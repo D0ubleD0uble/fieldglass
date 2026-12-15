@@ -14,7 +14,6 @@ import { Channels, firstId } from "./channels";
 import {
   axisDecimals,
   axisTickIndices,
-  colorbarLabels,
   composeContourKey,
   composeLineRange,
   composeProbeProvenance,
@@ -45,7 +44,6 @@ import {
   exportCanvasWidth,
   exportFooter,
   exportColumnHeight,
-  exportLabelBoxes,
   exportMapScale,
   formatAxisValue,
   formatCoordinate,
@@ -88,6 +86,17 @@ import {
   type UnavailableGroup,
   zoomMapWindow,
 } from "./shared";
+import {
+  colorbarCaption,
+  colorbarLeastHeight,
+  colorbarRecord,
+  type ColorbarLayout,
+  type ColorbarSpec,
+  type ColorbarStyle,
+  colorbarTicks,
+  layoutColorbar,
+  paintColorbar,
+} from "./colorbar";
 import { toHexColor } from "./theme-color";
 import type { AxisValues, LineResult, ProbeResult, VariableInfo } from "../../native";
 import type {
@@ -407,6 +416,10 @@ let lastPayload: GridReadyMessage | null = null;
 // asked for: a difference or a direction is drawn in its own colors, as
 // Rust decides, and the picker follows the colormap each answer names.
 let colormapChosen = false;
+// Why the map is in its colors when the user chose none (#1972), as the
+// note beside the picker says it, which the color bar's caption repeats
+// (#1064); null while the note is empty.
+let paletteNoteShown: string | null = null;
 // Whether setDisplayAspect held the image to a shape other than the
 // raster's, so its pixels are not square on screen (#1321).
 let displayHeld = false;
@@ -1857,7 +1870,8 @@ function pickBeforeExport(format: string) {
 // Whether the displayed render uses log10 color scaling: the toggle is
 // checked and enabled (disabled means the range has no positive floor).
 // Toggling it re-renders, so this always matches the on-screen image.
-// One source for both the render request and the PNG colorbar (#331).
+// One source for the render request and the PNG footer (#331); the color
+// bar reads the scale the picture was drawn on (#1064).
 function isLog10Active() {
   const logEl = document.getElementById('scale-log');
   return !!(logEl && logEl.checked && !logEl.disabled);
@@ -2141,9 +2155,9 @@ function setDisplayAspect(payload: GridReadyMessage|null) {
   }
 }
 
-// The color bar is never taller than the image beside it (#1393): the
-// stylesheet takes the lesser of 320px and --image-h. Called when an
-// image is drawn and when the image changes size.
+// The color bar is never taller than the image beside it (#1393): it is
+// as tall as the image, and drawn again whenever the image changes size.
+// Called when an image is drawn and when the image changes size.
 function fitColorbar() {
   const bar = document.getElementById('colorbar');
   const img = document.getElementById('canvas');
@@ -2151,6 +2165,7 @@ function fitColorbar() {
   // The layout height: a zoom preview's scale() must not resize the bar.
   const h = img.offsetHeight;
   if (h > 0) bar.style.setProperty('--image-h', h + 'px');
+  drawColorbar(h);
   // The column the bar takes beside the plot, which the axis caption
   // may run under (#1529); none while the bar is hidden.
   const area = document.getElementById('render-area');
@@ -2158,38 +2173,179 @@ function fitColorbar() {
     const w = bar.getClientRects().length > 0 ? bar.getBoundingClientRect().width : 0;
     area.style.setProperty('--cb-w', w > 0 ? Math.ceil(w + 12) + 'px' : '0px');
   }
-  fitColorbarLabels(bar);
 }
 
-// The two end labels stay inside the bar (#1414). When the bar is too
-// short for both, the max label stays at the top (even on a bar shorter
-// than one line) and the min label is
-// hidden (visibility, so it keeps its room and the column does not
-// narrow, which would resize the image and refit in a loop), as the axis rails drop a label that does not fit (#1043):
-// one rule, layoutAxisLabels, decides. The bar may be hidden (no range
-// yet), so it is shown for the measurement and put back.
-function fitColorbarLabels(bar: HTMLElement) {
-  const cbMax = document.getElementById('cb-max');
-  const cbMin = document.getElementById('cb-min');
-  if (!cbMax || !cbMin) return;
-  const wasHidden = bar.hidden;
-  bar.hidden = false;
-  cbMax.style.visibility = '';
-  cbMin.style.visibility = '';
-  const extent = bar.getBoundingClientRect().height;
-  if (extent > 0) {
-    // The max label belongs at the top, the min at the bottom: the
-    // ends of the bar. The first is placed first, so it is the one kept.
-    const starts = layoutAxisLabels([
-      { center: 0, size: cbMax.getBoundingClientRect().height },
-      { center: extent, size: cbMin.getBoundingClientRect().height },
-    ], 0, extent, 0);
-    // The max label is never hidden (#1418): on a bar shorter than one
-    // line it still shows at the top. Only the min can go, and it does
-    // whenever the max did not fit either.
-    if (starts[0] === null || starts[1] === null) cbMin.style.visibility = 'hidden';
+// What the color bar shows for the picture on screen (#1064), or null
+// when it has no range to show (#871): the range it was painted over and
+// its scale, the colormap in the picker (the strip follows a pick at
+// once, before the map does), whether cells were painted past either
+// end, whether the field has cells with no value, and the caption: the
+// field's units, the colormap and why the map is in it (#1972). One
+// source for the bar on screen and the bar in Export PNG.
+function colorbarSpec(): ColorbarSpec | null {
+  const p = lastPayload;
+  if (!p || p.usedMin == null || p.usedMax == null) return null;
+  const name = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
+  const entry = COLORMAPS.find((c) => c.name === name) || COLORMAPS[0];
+  const reversed = !!(document.getElementById('reverse-colormap')
+    && (document.getElementById('reverse-colormap') as HTMLInputElement).checked);
+  const stops = entry ? (reversed ? entry.stops.slice().reverse() : entry.stops) : [];
+  // The scale the picture was drawn on, not the toggle, which a render
+  // on its way may not have drawn yet.
+  const log = !!(p.options && p.options.scaleMode === 'log10');
+  const range = p.range || null;
+  const caption = colorbarCaption({
+    units: displayUnits(UNITS),
+    colormap: entry ? entry.label : '',
+    note: paletteNoteShown,
+    reversed,
+    log,
+  });
+  return {
+    kind: 'continuous',
+    scale: {
+      min: p.usedMin,
+      max: p.usedMax,
+      log10: log,
+      center: range && typeof range.center === 'number' ? range.center : null,
+      whole: WHOLE,
+    },
+    stops,
+    above: !!range && range.above > 0,
+    below: !!range && range.below > 0,
+    noData: typeof p.maskedPixels === 'number' && p.maskedPixels > 0,
+    nonPositive: log && typeof p.nonPositivePixels === 'number' && p.nonPositivePixels > 0,
+    units: caption.units,
+    name: caption.name,
+  };
+}
+
+// The theme's colors for the bar on screen, read afresh each time it is
+// drawn, so a theme change is followed. A no-data cell shows the editor's
+// background on the map, which the swatch is filled with.
+function screenColorbarStyle(font: string): ColorbarStyle {
+  const root = getComputedStyle(document.documentElement);
+  const read = (name: string, fallback: string) => (root.getPropertyValue(name) || '').trim() || fallback;
+  const text = read('--vscode-foreground', '#cccccc');
+  return {
+    font: font,
+    text: text,
+    muted: read('--vscode-descriptionForeground', text),
+    noData: themedBackground(),
+    hatch: text,
+  };
+}
+
+// The layout of the bar on screen as last drawn, whose ticks an exported
+// PNG keeps (#1064); null while none is drawn.
+let shownColorbar: ColorbarLayout | null = null;
+// What the bar on screen was last drawn for: its height, the pixel ratio,
+// the font, what it shows and the theme's colors. A refit that changes
+// none of them leaves the bar as it is (#1064), as the rails do.
+let drawnColorbarKey = '';
+
+// Draw the color bar `h` pixels tall, as tall as the image (#1054),
+// with the paint Export PNG uses (#1064), and lay its words over it: the
+// labels where the canvas writes them, unseen, for a screen reader and a
+// copy. The bar may be hidden (no range yet, or Contours "only"); it is
+// drawn anyway, so it is right when it is shown. Its width follows its
+// labels, never its height, so a resize does not loop.
+function drawColorbar(h: number) {
+  const bar = document.getElementById('colorbar');
+  const canvas = document.getElementById('cb-canvas') as HTMLCanvasElement | null;
+  if (!bar || !canvas) return;
+  const spec = colorbarSpec();
+  const ctx = canvas.getContext('2d');
+  const height = h > 0 ? h : bar.offsetHeight;
+  if (!spec || !ctx || !(height > 0)) {
+    bar.dataset.drawn = '';
+    shownColorbar = null;
+    drawnColorbarKey = '';
+    return;
   }
-  bar.hidden = wasHidden;
+  const style = getComputedStyle(bar);
+  const fontPx = parseFloat(style.fontSize) || 12;
+  const font = fontPx + 'px ' + (style.fontFamily || 'sans-serif');
+  const ratio = window.devicePixelRatio || 1;
+  const colors = screenColorbarStyle(font);
+  const key = JSON.stringify([height, ratio, font, spec, colors]);
+  if (key === drawnColorbarKey && shownColorbar) return;
+  drawnColorbarKey = key;
+  ctx.font = font;
+  const layout = layoutColorbar(spec, height, fontPx, (t) => ctx.measureText(t).width);
+  shownColorbar = layout;
+  bar.style.width = layout.width + 'px';
+  canvas.width = Math.max(1, Math.round(layout.width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  canvas.style.width = layout.width + 'px';
+  canvas.style.height = height + 'px';
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, layout.width, height);
+  paintColorbar(ctx, layout, spec, colors, 0, 0);
+  layColorbarWords(layout, spec);
+  bar.dataset.drawn = JSON.stringify(colorbarRecord(layout));
+  // Where the ramp is, for a reader of the page to compare its pixels
+  // with an exported PNG's.
+  bar.dataset.ramp = JSON.stringify(layout.ramp);
+  bar.dataset.barWidth = String(layout.bar.w);
+  // How many times the bar was painted, for a reader of the page to tell a
+  // repaint from none.
+  bar.dataset.paints = String((Number(bar.dataset.paints) || 0) + 1);
+}
+
+// The bar's words, laid where the canvas writes them (#1064). The two
+// ends keep their ids and their text, which blit writes; a label the bar
+// had no room for is kept but unseen (visibility, so its words stay
+// readable where they were), and the max label never goes (#1418).
+function layColorbarWords(layout: ColorbarLayout, spec: ColorbarSpec) {
+  const place = (label: HTMLElement | null, top: number | null, left: number) => {
+    if (!label) return;
+    label.style.visibility = top === null ? 'hidden' : '';
+    label.style.top = (top === null ? 0 : top) + 'px';
+    label.style.left = left + 'px';
+    label.style.lineHeight = layout.lineH + 'px';
+  };
+  const max = layout.ticks.find((t) => t.end === 'max');
+  const min = layout.ticks.find((t) => t.end === 'min');
+  place(document.getElementById('cb-max'), max ? max.top : 0, layout.labelX);
+  place(document.getElementById('cb-min'), min ? min.top : null, layout.labelX);
+  const between = document.getElementById('cb-ticks');
+  if (between) {
+    between.textContent = '';
+    layout.ticks.filter((t) => !t.end).forEach((t) => {
+      const span = document.createElement('span');
+      span.className = 'cb-word cb-tick';
+      span.textContent = t.text;
+      between.appendChild(span);
+      place(span, t.top, layout.labelX);
+    });
+  }
+  const caption = document.getElementById('cb-caption');
+  if (caption) {
+    const cap = layout.caption;
+    caption.textContent = cap ? [cap.full.units, cap.full.name].filter((s) => !!s).join(' · ') : '';
+    caption.hidden = !cap;
+    caption.style.left = (cap ? cap.x : 0) + 'px';
+    caption.style.top = '0px';
+    caption.style.height = layout.height + 'px';
+    caption.style.width = layout.lineH + 'px';
+    caption.style.lineHeight = layout.lineH + 'px';
+  }
+  const above = document.getElementById('cb-above');
+  if (above) above.hidden = !layout.above;
+  const below = document.getElementById('cb-below');
+  if (below) below.hidden = !layout.below;
+  const noData = document.getElementById('cb-nodata');
+  if (noData) {
+    noData.hidden = !layout.swatch;
+    if (layout.swatch) {
+      noData.textContent = layout.swatch.text;
+      place(noData, layout.swatch.top, layout.labelX);
+    }
+  }
+  // A flat range is one value, at the bar's middle: the min's label says
+  // it again, so it is kept unseen.
+  if (spec && colorbarTicks(spec.scale).length === 1) place(document.getElementById('cb-min'), null, layout.labelX);
 }
 
 function blit(payload: GridReadyMessage) {
@@ -3326,6 +3482,8 @@ if (typeof MutationObserver === 'function') {
     themeColors.clear();
     initLayerColors();
     drawOverlay();
+    // The bar is painted in the theme's text colors (#1064).
+    fitColorbar();
     const theme = themeMarks();
     if (theme !== shownTheme) {
       shownTheme = theme;
@@ -5154,24 +5312,18 @@ function showPaletteNote(note: string | null) {
   const entry = COLORMAPS.find((c) => c.name === name);
   el.textContent = note && entry ? entry.label + ' (' + note + ')' : '';
   el.hidden = !el.textContent;
+  // The bar's caption says it too (#1064).
+  paletteNoteShown = el.textContent ? note : null;
+  fitColorbar();
 }
 
-// Repaint the legend strip in the selected colormap. The stops come from
+// Repaint the color bar in the selected colormap. The stops come from
 // the Rust registry — the same lookup table that paints the grid — so
-// the strip can't drift from the image the way a hardcoded CSS gradient
-// could (and did). Bottom = min, top = max, hence 'to top'.
+// the bar can't drift from the image the way a hardcoded CSS gradient
+// could (and did).
 function syncColorbar() {
-  const strip = document.querySelector<HTMLElement>('.cb');
-  if (!strip || !COLORMAPS.length) return;
-  const name = (document.getElementById('picker-colormap') || {}).value;
-  const entry = COLORMAPS.find((c) => c.name === name) || COLORMAPS[0];
-  const reversed = !!(document.getElementById('reverse-colormap')
-    && document.getElementById('reverse-colormap')!.checked);
-  const stops = reversed ? entry.stops.slice().reverse() : entry.stops;
-  const parts = stops.map((c, i) =>
-    c + ' ' + (stops.length > 1 ? (i / (stops.length - 1)) * 100 : 0) + '%');
-  strip.style.background = 'linear-gradient(to top, ' + parts.join(', ') + ')';
-  strip.setAttribute('aria-label', entry.label + (reversed ? ' (reversed)' : '') + ' colormap');
+  if (!COLORMAPS.length) return;
+  fitColorbar();
 }
 
 // Export the current render as a PNG (#243): composite the raster and
@@ -5286,35 +5438,34 @@ function exportPng() {
     ? exportMapScale(lastVectors.referenceLength, lastPayload.width, lastPayload.height)
     : 1;
   const W = lastPayload.width * scale, H = lastPayload.height * scale;
-  const margin = 14, titleH = SUB_LINE ? 46 : 30, gap = 16, cbW = 18;
+  const margin = 14, titleH = SUB_LINE ? 46 : 30, gap = 16;
   // No color bar for a field with no range (#871), so no room for one.
   const hasRange = lastPayload.usedMin != null && lastPayload.usedMax != null;
   const measure = document.createElement('canvas').getContext('2d');
-  // The colorbar's labels, top to bottom, and their column: 64 px, or
-  // as wide as the widest label at the 11px it is drawn in, 5 px from
-  // the bar. A whole number is written in full (#1432), and thirteen
-  // digits of milliseconds would run past 64 px off the PNG's edge.
-  // Best-effort, as the bar is: on a throw the picture exports with
-  // no bar.
-  let cbLabels: string[] = [];
-  let labelW = 64;
   // Under Contours "only" the key stands in for the bar (#1463): same
   // column, same 11px, in two lines.
   const keyText = hasRange && contoursOnlyOn() ? contourKeyText() : '';
   const keyLines = keyText ? keyText.split(' · ') : [];
   let keyW = 0;
+  // The color bar, laid out and drawn by what draws it on screen
+  // (#1064), at the PNG's 11px. Best-effort, as it always was: on a
+  // throw the picture exports with no bar.
+  const cbSpec = hasRange && !contoursOnlyOn() ? colorbarSpec() : null;
+  // The bar's column, at least tall enough for its labels (#1842).
+  const colH = exportColumnHeight(H, !!cbSpec || keyLines.length > 0, cbSpec ? colorbarLeastHeight(11, cbSpec.noData) : undefined);
+  let cbLayout: ColorbarLayout | null = null;
   try {
-    if (hasRange && !contoursOnlyOn()) cbLabels = colorbarLabels(lastPayload.usedMin!, lastPayload.usedMax!, isLog10Active(), WHOLE);
     if (measure) {
       measure.font = '11px sans-serif';
-      cbLabels.forEach((t) => { labelW = Math.max(labelW, Math.ceil(measure.measureText(t).width) + 7); });
+      // The ticks the bar on screen kept, so the PNG ticks what it does.
+      const onScreen = shownColorbar ? shownColorbar.ticks.filter((t) => !t.end).map((t) => t.value) : undefined;
+      if (cbSpec) cbLayout = layoutColorbar(cbSpec, colH, 11, (t) => measure.measureText(t).width, onScreen);
       keyLines.forEach((t) => { keyW = Math.max(keyW, Math.ceil(measure.measureText(t).width) + 7); });
     }
   } catch {
-    cbLabels = [];
-    labelW = 64;
+    cbLayout = null;
   }
-  const mapBlockW = margin + W + (keyLines.length ? gap + keyW : cbLabels.length ? gap + cbW + labelW : 0) + margin;
+  const mapBlockW = margin + W + (keyLines.length ? gap + keyW : cbLayout ? gap + cbLayout.width : 0) + margin;
   // The line under the map (#1528): file, field, level and time,
   // colormap and the Fieldglass version that drew it.
   const cmapName = (document.getElementById('picker-colormap') || {} as { value?: string }).value;
@@ -5343,8 +5494,6 @@ function exportPng() {
     }
   }
   const outW = Math.ceil(exportCanvasWidth(mapBlockW, headerW, margin));
-  // The bar's column, at least tall enough for its labels (#1842).
-  const colH = exportColumnHeight(H, cbLabels.length > 0 || keyLines.length > 0);
   const outH = margin + titleH + colH + footerH + margin;
   const out = document.createElement('canvas');
   out.width = outW; out.height = outH;
@@ -5409,40 +5558,21 @@ function exportPng() {
     g.textBaseline = 'top';
     keyLines.forEach((t, i) => g.fillText(t, margin + W + gap, mapY + i * 15));
   }
-  // Colorbar: gradient (bottom = min, top = max) + min/mid/max labels.
+  // The color bar, beside the map, in dark text on the PNG's white page.
   // Left off when the field had no values to take a range from (#871).
   try {
-    const name = (document.getElementById('picker-colormap') || {}).value;
-    const entry = COLORMAPS.find((c) => c.name === name) || COLORMAPS[0];
-    if (entry && cbLabels.length) {
-      const rev = !!(document.getElementById('reverse-colormap')
-        && document.getElementById('reverse-colormap')!.checked);
-      const stops = rev ? entry.stops.slice().reverse() : entry.stops;
-      const cbX = margin + W + gap;
-      const grad = g.createLinearGradient(0, mapY + colH, 0, mapY);
-      stops.forEach((c, i) => grad.addColorStop(stops.length > 1 ? i / (stops.length - 1) : 0, c));
-      g.fillStyle = grad;
-      g.fillRect(cbX, mapY, cbW, colH);
-      g.strokeStyle = '#888888';
-      g.strokeRect(cbX, mapY, cbW, colH);
-      g.fillStyle = '#111111';
-      g.font = '11px sans-serif';
-      const lx = cbX + cbW + 5;
-      if (cbLabels.length === 1) {
-        // A flat range: the one value, once, at the bar's middle (#1677).
-        g.textBaseline = 'middle';
-        g.fillText(cbLabels[0], lx, mapY + colH / 2);
-      } else {
-        g.textBaseline = 'top';
-        g.fillText(cbLabels[0], lx, mapY);
-        g.textBaseline = 'middle';
-        g.fillText(cbLabels[1], lx, mapY + colH / 2);
-        g.textBaseline = 'bottom';
-        g.fillText(cbLabels[2], lx, mapY + colH);
-      }
+    if (cbLayout && cbSpec) {
+      paintColorbar(g, cbLayout, cbSpec, {
+        font: '11px sans-serif',
+        text: '#111111',
+        muted: '#555555',
+        noData: themedBackground(),
+        hatch: themedForeground(),
+      }, margin + W + gap, mapY);
     }
   } catch {
     // The colorbar is best-effort; the map still exports without it.
+    cbLayout = null;
   }
   g.fillStyle = '#555555';
   g.font = '11px sans-serif';
@@ -5454,10 +5584,19 @@ function exportPng() {
   document.body.dataset.exportedKey = exportedKey ? JSON.stringify(exportedKey) : '';
   // The color bar labels it wrote, top first, which a reader of the
   // page can check against the probe (#1458).
-  document.body.dataset.exportedLabels = JSON.stringify(cbLabels);
+  const drawnBar = cbLayout;
+  document.body.dataset.exportedLabels = JSON.stringify(drawnBar ? drawnBar.ticks.map((t) => t.text) : []);
   // Where those labels sit in the PNG, [top, bottom] rows (#1842).
   document.body.dataset.exportedLabelBoxes = JSON.stringify(
-    exportLabelBoxes(colH, cbLabels.length).map((b) => [mapY + b[0], mapY + b[1]]));
+    drawnBar ? drawnBar.ticks.map((t) => [mapY + t.top, mapY + t.top + drawnBar.lineH]) : []);
+  // What the bar says and where it is in the PNG, which a reader of the
+  // page compares with the bar on screen (#1064).
+  document.body.dataset.exportedColorbar = drawnBar ? JSON.stringify({
+    record: colorbarRecord(drawnBar),
+    box: [margin + W + gap, mapY, drawnBar.width, drawnBar.height],
+    bar: drawnBar.bar,
+    ramp: drawnBar.ramp,
+  }) : '';
   // The contour key it wrote in the bar's place under Contours "only"
   // (#1463), empty otherwise.
   document.body.dataset.exportedContourKey = keyText;

@@ -852,7 +852,8 @@ that a `scale_factor` and `add_offset` unpack to kelvin.
 - [ ] **The integer reads without decimals.** Open the `.h5` file with
       *Open With…*, *Fieldglass Viewer*, and render `dset_szip`. Click
       near the four corners. The readout's values are `0`, `19`, `780` and
-      `799`. The color bar's two labels read `0` and `799`, the status
+      `799`. The color bar's end labels read `0` and `799`, the ticks
+      between them are whole numbers, the status
       line reads `range 0 … 799`, and the Color section's range fields hold
       `0` and `799`. Failure looks like `0.0000` and `799.00`, as 0.6 showed.
 - [ ] **A scaled integer keeps its decimals.** Open the `.nc` file and render
@@ -1802,6 +1803,95 @@ is how the header looks and reads in a theme, and when the panel is narrow.
       message N › <level> › <reference time> › <forecast>`, and the heading
       still `Message N — …`. The message list's Grid column and a message's
       Details read `lat/lon`.
+
+## 33. The color bar is an axis (#1064)
+
+`extension/src/test/suite/colorbar.test.ts` checks, through the real panel,
+that the ticks are round values that keep apart at 420 and 1200 px, that the
+triangles and the No data swatch appear only when they should, the log₁₀ and
+diverging ticks, the words a screen reader reads, and that the exported PNG's
+bar has the same ticks, units, name and colors as the screen's. What no test
+judges is whether the bar looks right: crisp, in the theme's colors, the
+caption readable.
+
+**`F: extension/src/test/fixtures/regular_latlon_surface.grib2`**, a
+temperature from 270.5 to 311.1 K with every cell present.
+
+- [ ] **priority. Ticks and caption.** Open message 0. The bar runs from
+      `311.1` at the top to `270.5` at the bottom with `300.0`, `290.0` and
+      `280.0` between, each beside a short tick mark. Up the bar's right side
+      reads `K · Viridis`, the units brighter than the name. Narrow the panel
+      to about 420 px: labels drop rather than overlap, and `311.1` stays.
+      Switch between a light and a dark theme: the labels and frame follow.
+      Failure looks like labels on top of each other, a blurry bar, or text
+      in the old theme's color.
+- [ ] **priority. Triangles only past a clipped end.** Set Color Range to
+      Manual, 280 to 300. A triangle in the top color sits above the ramp and
+      one in the bottom color below it. Set 260 to 320: both go. Set 260 to
+      300: only the top one. The map and heading do not move as they come
+      and go. Failure looks like a triangle on the automatic range.
+- [ ] **No swatch.** Nothing under the bar, also in Mollweide, where the
+      corners off the map are not cells with no value.
+- [ ] **priority. Screen and PNG side by side.** Export at 280 to 300 and
+      open the PNG next to the panel at the same zoom. Read down both bars:
+      the same tick values in the same order, each at the same fraction of
+      the ramp, the same triangles, the same caption words, and the same
+      colors along the ramp. The PNG's text is dark on white. Failure looks
+      like a tick on one bar and not the other, or a ramp whose colors shift
+      between them.
+- [ ] **priority. Contrast (WCAG 1.4.11).** In a dark and in a light theme,
+      zoom the screenshot until a tick mark and the bar's frame are several
+      pixels wide and pick their colors. Against the panel's background each
+      is at least 3:1, and the tick labels at least 4.5:1 (any contrast
+      checker). The same in the PNG, against white. Failure looks like a
+      frame or tick that fades into the background.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc`,
+`sst`**, land masked.
+
+- [ ] **priority. The No data swatch.** Under the bar is a hatched box filled
+      with the map's background, labeled `No data`, the same color as the
+      land. The caption reads `degree_C · Viridis`. Export a PNG in
+      equirectangular: the swatch is there too. Failure looks like a swatch
+      in a different color from the land, or none.
+- [ ] **The swatch follows the window.** In equirectangular, set Manual
+      bounds to latitude −30 to −10 and longitude −150 to −120, open South
+      Pacific: no swatch. Set 0 to 20 and 10 to 30, over Africa: the swatch
+      is back. Failure looks like a swatch over a map with no land.
+- [ ] **No data or ≤ 0.** Clear the bounds, set a Manual color range of 1
+      to 30 and tick Log₁₀. The swatch reads `No data or ≤ 0`, as the sea
+      ice near −1.8 has no logarithm. Untick Log₁₀: it reads `No data`
+      again. Failure looks like `No data` under log₁₀ here.
+
+A bar shorter than about 34 px on screen leaves the swatch out, as there is
+no room for it under the ramp, while an exported PNG, whose column is at
+least 58 px tall, always draws it. That is the one place the screen's bar and
+the PNG's differ.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/hdf5_szip2_h5repack.h5`,
+`dset_szip`**, whole numbers from 0 to 799 (§9).
+
+- [ ] **Whole-number ticks.** Every label on the bar is a whole number,
+      such as `0`, `200`, `400`, `600`, `799`, with no decimals. Narrow the
+      panel: still none. Failure looks like `199.5` or `0.2`.
+
+**`F: extension/src/test/fixtures/cmc_wind_300_2010052400_p012.grib`**, a
+wind speed from 0.21 to 75.2.
+
+- [ ] **Log₁₀.** Tick Log₁₀. The ticks between the ends are 1, 2 and 5 times
+      a power of ten (`50.00`, `20.00`, `10.00`, `5.000` and so on), spaced
+      evenly per decade, and the caption ends `(log₁₀)`.
+
+**`F: crates/fieldglass/tests/fixtures/palette_defaults.grib2`.**
+
+- [ ] **Diverging.** Draw message 1 with Compare A − B and Field B message 2.
+      `0.000` is a tick halfway up, and the caption reads
+      `K · Balance (diverging, centered on 0: difference)`.
+- [ ] **Contours only.** Turn on Contours and tick Only: the contour key
+      stands where the bar was. Untick it: the bar comes back.
+- [ ] **Screen reader.** With NVDA, Orca or VoiceOver, move into the bar: it
+      is a group named Color bar, and reads the caption and the tick values
+      top to bottom, and the triangles' meaning when shown.
 
 ---
 

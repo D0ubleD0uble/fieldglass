@@ -13,7 +13,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { colorbarLabels, joinNotes } from "../../render-panel";
+import { colorbarTicks, joinNotes } from "../../render-panel";
 import { renderHtml } from "../../provider";
 import {
   classicNetcdf,
@@ -197,16 +197,18 @@ suite("A constant field's exported color bar writes its value once (#1677)", fun
   this.timeout(120_000);
 
   test("the labels of a flat range are the one value", () => {
-    assert.deepStrictEqual(colorbarLabels(4, 4, false), ["4.000"]);
-    assert.deepStrictEqual(colorbarLabels(0, 0, false), ["0.000"]);
-    assert.deepStrictEqual(colorbarLabels(7, 7, true), ["7.000"]);
+    const labels = (min: number, max: number, log10: boolean) =>
+      colorbarTicks({ min, max, log10, center: null }).map((t) => t.text);
+    assert.deepStrictEqual(labels(4, 4, false), ["4.000"]);
+    assert.deepStrictEqual(labels(0, 0, false), ["0.000"]);
+    assert.deepStrictEqual(labels(7, 7, true), ["7.000"]);
     // Ends that differ but read alike at every figure the bar has: one label.
-    assert.deepStrictEqual(colorbarLabels(1e22, 1e22 * (1 + 1e-15), false), ["1.000e+22"]);
-    // A range with two ends still has its three.
-    assert.deepStrictEqual(colorbarLabels(0, 5, false), ["5.000", "2.500", "0.000"]);
+    assert.deepStrictEqual(labels(1e22, 1e22 * (1 + 1e-15), false), ["1.000e+22"]);
+    // A range with two ends has them and the round values between (#1064).
+    assert.deepStrictEqual(labels(0, 5, false), ["5.000", "4.000", "3.000", "2.000", "1.000", "0.000"]);
   });
 
-  test("the PNG a constant field exports has one label, and a field with a range keeps three", async () => {
+  test("the PNG a constant field exports has one label, and a field with a range has its ticks", async () => {
     const flat = await fieldPanel(grid("t", new Array(24).fill(0)), "t");
     try {
       await exportPng(flat.panel);
@@ -217,7 +219,8 @@ suite("A constant field's exported color bar writes its value once (#1677)", fun
     const ramp = await fieldPanel(grid("t", Array.from({ length: 24 }, (_, k) => k)), "t");
     try {
       await exportPng(ramp.panel);
-      assert.strictEqual((await ramp.panel.drive([])).exportedColorbarLabels?.length, 3);
+      assert.deepStrictEqual((await ramp.panel.drive([])).exportedColorbarLabels?.slice(0, 1), ["23.00"]);
+      assert.ok(((await ramp.panel.drive([])).exportedColorbarLabels?.length ?? 0) > 1);
     } finally {
       ramp.close();
     }
