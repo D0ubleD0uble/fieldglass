@@ -57042,9 +57042,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57089,9 +57091,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57136,9 +57140,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57183,9 +57189,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57230,9 +57238,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57277,9 +57287,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57324,9 +57336,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57371,9 +57385,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57418,9 +57434,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
@@ -57465,9 +57483,11 @@
       "expect": {
         "error": {
           "code": "invalid_view",
+          "hasHelp": false,
           "hasMessage": true,
           "newerVersion": null,
-          "newerWriter": null
+          "newerWriter": null,
+          "rangeRefusal": null
         }
       }
     },
