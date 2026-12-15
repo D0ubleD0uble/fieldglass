@@ -55708,6 +55708,284 @@
       }
     },
     {
+      "id": "view/read/arrows",
+      "fixture": "fieldglass/tests/fixtures/views/arrows.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "animation": null,
+        "camera": null,
+        "colormap": null,
+        "compare": null,
+        "fieldglass": "0.7.0",
+        "overlays": {
+          "contours": null,
+          "graticuleSpacing": null,
+          "layers": {},
+          "vectors": {
+            "color": null,
+            "on": true,
+            "picked": true,
+            "spacing": 40.0,
+            "u": {
+              "identity": {
+                "dataPoints": 1038240,
+                "derivedForecast": null,
+                "dimensions": [
+                  1440,
+                  721
+                ],
+                "discipline": 0,
+                "edition": "grib2",
+                "ensembleMember": null,
+                "ensembleType": null,
+                "firstSurface": {
+                  "scaleFactor": 0,
+                  "scaledValue": 200,
+                  "surfaceType": 100
+                },
+                "forecastTime": 0,
+                "forecastTimeUnit": 1,
+                "gridTemplate": 0,
+                "localCentre": null,
+                "parameterCategory": 2,
+                "parameterNumber": 2,
+                "productOctets": null,
+                "productTemplate": 0,
+                "rangeEnd": null,
+                "referenceTime": "2026-09-04T00:00:00Z",
+                "secondSurface": {
+                  "scaleFactor": 0,
+                  "scaledValue": 0,
+                  "surfaceType": 255
+                },
+                "statistics": []
+              },
+              "index": 1,
+              "kind": "message"
+            },
+            "v": {
+              "identity": {
+                "dataPoints": 1038240,
+                "derivedForecast": null,
+                "dimensions": [
+                  1440,
+                  721
+                ],
+                "discipline": 0,
+                "edition": "grib2",
+                "ensembleMember": null,
+                "ensembleType": null,
+                "firstSurface": {
+                  "scaleFactor": 0,
+                  "scaledValue": 200,
+                  "surfaceType": 100
+                },
+                "forecastTime": 0,
+                "forecastTimeUnit": 1,
+                "gridTemplate": 0,
+                "localCentre": null,
+                "parameterCategory": 2,
+                "parameterNumber": 3,
+                "productOctets": null,
+                "productTemplate": 0,
+                "rangeEnd": null,
+                "referenceTime": "2026-09-04T00:00:00Z",
+                "secondSurface": {
+                  "scaleFactor": 0,
+                  "scaledValue": 0,
+                  "surfaceType": 255
+                },
+                "statistics": []
+              },
+              "index": 2,
+              "kind": "message"
+            },
+            "width": 1.0
+          }
+        },
+        "plots": null,
+        "projection": null,
+        "range": null,
+        "scaleMode": null,
+        "selection": {
+          "identity": {
+            "dataPoints": 1038240,
+            "derivedForecast": null,
+            "dimensions": [
+              1440,
+              721
+            ],
+            "discipline": 0,
+            "edition": "grib2",
+            "ensembleMember": null,
+            "ensembleType": null,
+            "firstSurface": {
+              "scaleFactor": 0,
+              "scaledValue": 200,
+              "surfaceType": 100
+            },
+            "forecastTime": 0,
+            "forecastTimeUnit": 1,
+            "gridTemplate": 0,
+            "localCentre": null,
+            "parameterCategory": 1,
+            "parameterNumber": 1,
+            "productOctets": null,
+            "productTemplate": 0,
+            "rangeEnd": null,
+            "referenceTime": "2026-09-04T00:00:00Z",
+            "secondSurface": {
+              "scaleFactor": 0,
+              "scaledValue": 0,
+              "surfaceType": 255
+            },
+            "statistics": []
+          },
+          "index": 0,
+          "kind": "message"
+        },
+        "source": {
+          "kind": "file",
+          "uri": "./gfs_t_wind.grib2"
+        },
+        "version": 2
+      }
+    },
+    {
+      "id": "view/read/slice_arrows",
+      "fixture": "fieldglass/tests/fixtures/views/slice_arrows.fgview.json",
+      "op": "readView",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "animation": null,
+        "camera": null,
+        "colormap": null,
+        "compare": null,
+        "fieldglass": "0.7.0",
+        "overlays": {
+          "contours": null,
+          "graticuleSpacing": null,
+          "layers": {},
+          "vectors": {
+            "color": "#202020",
+            "on": true,
+            "picked": false,
+            "spacing": null,
+            "u": {
+              "indices": {
+                "lat": 0,
+                "lon": 0,
+                "time": 1
+              },
+              "kind": "variable",
+              "variable": "u10",
+              "x": "lon",
+              "y": "lat"
+            },
+            "v": {
+              "indices": {
+                "lat": 0,
+                "lon": 0,
+                "time": 1
+              },
+              "kind": "variable",
+              "variable": "v10",
+              "x": "lon",
+              "y": "lat"
+            },
+            "width": null
+          }
+        },
+        "plots": null,
+        "projection": null,
+        "range": null,
+        "scaleMode": null,
+        "selection": {
+          "indices": {
+            "lat": 0,
+            "lon": 0,
+            "time": 1
+          },
+          "kind": "variable",
+          "variable": "t2m",
+          "x": "lon",
+          "y": "lat"
+        },
+        "source": {
+          "kind": "file",
+          "uri": "./wind_1048.nc"
+        },
+        "version": 2
+      }
+    },
+    {
       "id": "view/error/read/newer",
       "fixture": "fieldglass/tests/fixtures/views/newer.fgview.json",
       "op": "readView",

@@ -319,7 +319,8 @@ pub struct ViewOverlays {
     pub graticule_spacing: Option<f64>,
     /// The field's isolines.
     pub contours: Option<ViewContours>,
-    /// Arrows of a vector field, the field drawn being its u component.
+    /// Arrows of a vector field over the field drawn, from the u and v
+    /// components it names.
     pub vectors: Option<ViewVectors>,
 }
 
@@ -364,8 +365,18 @@ pub struct ViewContours {
 pub struct ViewVectors {
     /// Whether they are drawn.
     pub on: bool,
+    /// The u component, named as [`ViewSpec::selection`] names a field: a
+    /// message, or a variable held at the steps it names, as the field drawn
+    /// is (#1048). `null` is the field drawn, which is what a view written
+    /// before u could be picked drew.
+    pub u: Option<ViewSelection>,
     /// The v component, named as [`ViewSpec::selection`] names a field.
     pub v: Option<ViewSelection>,
+    /// Whether the user picked the pair (#1048). A host keeps a picked pair
+    /// when the view steps to another field on the same grid. A pair the
+    /// host started on by itself, the u/v pair it found on the grid, steps
+    /// with the field drawn instead, so the arrows stay at its level.
+    pub picked: bool,
     /// The spacing between arrows, in CSS pixels.
     pub spacing: Option<f64>,
     /// Their color as `#rrggbb`, when the user picked one.
@@ -483,6 +494,9 @@ impl ViewSpec {
                 positive("overlays.contours.interval", c.interval)?;
             }
             if let Some(v) = &o.vectors {
+                if let Some(field) = &v.u {
+                    check_selection("overlays.vectors.u", field)?;
+                }
                 if let Some(field) = &v.v {
                     check_selection("overlays.vectors.v", field)?;
                 }
@@ -517,6 +531,13 @@ impl ViewSpec {
         }
         let selections = [
             ("selection", self.selection.as_ref()),
+            (
+                "overlays.vectors.u",
+                self.overlays
+                    .as_ref()
+                    .and_then(|o| o.vectors.as_ref())
+                    .and_then(|v| v.u.as_ref()),
+            ),
             (
                 "overlays.vectors.v",
                 self.overlays

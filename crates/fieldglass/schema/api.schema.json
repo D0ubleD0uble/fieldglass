@@ -5564,7 +5564,7 @@
             }
           ],
           "default": null,
-          "description": "Arrows of a vector field, the field drawn being its u component."
+          "description": "Arrows of a vector field over the field drawn, from the u and v\ncomponents it names."
         }
       },
       "type": "object"
@@ -5973,6 +5973,11 @@
           "description": "Whether they are drawn.",
           "type": "boolean"
         },
+        "picked": {
+          "default": false,
+          "description": "Whether the user picked the pair (#1048). A host keeps a picked pair\nwhen the view steps to another field on the same grid. A pair the\nhost started on by itself, the u/v pair it found on the grid, steps\nwith the field drawn instead, so the arrows stay at its level.",
+          "type": "boolean"
+        },
         "spacing": {
           "default": null,
           "description": "The spacing between arrows, in CSS pixels.",
@@ -5981,6 +5986,18 @@
             "number",
             "null"
           ]
+        },
+        "u": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The u component, named as [`ViewSpec::selection`] names a field: a\nmessage, or a variable held at the steps it names, as the field drawn\nis (#1048). `null` is the field drawn, which is what a view written\nbefore u could be picked drew."
         },
         "v": {
           "anyOf": [

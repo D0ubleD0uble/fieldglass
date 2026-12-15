@@ -13,6 +13,10 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
     short_identity.fgview.json  a message identity with only its edition
     newer_writer.fgview.json  version 2 with a scale mode this build does
                            not know, written by a newer Fieldglass
+    arrows.fgview.json     a GRIB2 message with arrows from a picked u/v
+                           pair of other messages (#1048)
+    slice_arrows.fgview.json  a NetCDF variable with arrows from two other
+                           variables held at its slice (#1048)
     no_view.png            a 2 x 2 RGB picture with no view chunk
     with_view.png          no_view.png with message.fgview.json in an iTXt
                            chunk, written here rather than by the code under
@@ -226,6 +230,56 @@ NEWER_WRITER = {
 }
 
 
+# Arrows over the field drawn from a pair the user picked (#1048): u and v
+# are named as the field drawn is, by index and identity.
+UGRD_IDENTITY = dict(GRIB2_IDENTITY, parameterCategory=2, parameterNumber=2)
+VGRD_IDENTITY = dict(GRIB2_IDENTITY, parameterCategory=2, parameterNumber=3)
+ARROWS = {
+    "version": 2,
+    "fieldglass": "0.7.0",
+    "source": {"kind": "file", "uri": "./gfs_t_wind.grib2"},
+    "selection": message(0, GRIB2_IDENTITY),
+    "overlays": {
+        "layers": {},
+        "graticuleSpacing": None,
+        "contours": None,
+        "vectors": {
+            "on": True,
+            "u": message(1, UGRD_IDENTITY),
+            "v": message(2, VGRD_IDENTITY),
+            "picked": True,
+            "spacing": 40.0,
+            "color": None,
+            "width": 1.0,
+        },
+    },
+}
+
+# The same on a NetCDF slice: u and v are variables held at the slice the
+# map draws, by dimension name, and the row started on them itself.
+SLICE = {"y": "lat", "x": "lon", "indices": {"lat": 0, "lon": 0, "time": 1}}
+SLICE_ARROWS = {
+    "version": 2,
+    "fieldglass": "0.7.0",
+    "source": {"kind": "file", "uri": "./wind_1048.nc"},
+    "selection": dict({"kind": "variable", "variable": "t2m"}, **SLICE),
+    "overlays": {
+        "layers": {},
+        "graticuleSpacing": None,
+        "contours": None,
+        "vectors": {
+            "on": True,
+            "u": dict({"kind": "variable", "variable": "u10"}, **SLICE),
+            "v": dict({"kind": "variable", "variable": "v10"}, **SLICE),
+            "picked": False,
+            "spacing": None,
+            "color": "#202020",
+            "width": None,
+        },
+    },
+}
+
+
 def chunk(kind: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
@@ -283,6 +337,8 @@ def main() -> None:
         "unknown_target.fgview.json": UNKNOWN_TARGET,
         "short_identity.fgview.json": SHORT_IDENTITY,
         "newer_writer.fgview.json": NEWER_WRITER,
+        "arrows.fgview.json": ARROWS,
+        "slice_arrows.fgview.json": SLICE_ARROWS,
     }
     compact = json.dumps(MESSAGE, separators=(",", ":"), ensure_ascii=False)
     files = {name: pretty(doc).encode("utf-8") for name, doc in docs.items()}

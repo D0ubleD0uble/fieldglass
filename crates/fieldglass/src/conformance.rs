@@ -2228,6 +2228,8 @@ fn view_cases() -> Vec<Case> {
         read("read/variable", "variable.fgview.json"),
         read("read/minimal", "minimal.fgview.json"),
         read("read/extra_keys", "extra_keys.fgview.json"),
+        read("read/arrows", "arrows.fgview.json"),
+        read("read/slice_arrows", "slice_arrows.fgview.json"),
         read("error/read/newer", "newer.fgview.json"),
         read("error/read/record_v1", "record_v1.fgview.json"),
         read("error/read/unknown_target", "unknown_target.fgview.json"),

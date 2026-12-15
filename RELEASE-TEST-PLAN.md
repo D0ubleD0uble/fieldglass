@@ -1644,6 +1644,12 @@ ds.to_netcdf('wind_1048.nc'); ds.to_zarr('wind_1048.zarr', zarr_format=2, mode='
       colors. Step time to 1: they turn to blow west.
 - [ ] **Zarr: the same.** Open `wind_1048.zarr` with Open Zarr Store, draw
       `t2m`, and repeat the step above.
+- [ ] **A saved view keeps the pair.** On `gfs_t_wind.grib2` with the
+      temperature drawn, pick UGRD as V and VGRD as U, tick Arrows, then
+      Save View… beside the file and close the panel. Fieldglass: Open
+      View… on the saved file draws the temperature with the same arrows,
+      and the row reads VGRD as U and UGRD as V. Do the same on
+      `wind_1048.nc` with v10 as U and u10 as V.
 
 ---
 

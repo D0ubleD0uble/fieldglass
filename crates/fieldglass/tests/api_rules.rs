@@ -1056,7 +1056,7 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<ViewVectors>(
         "ViewVectors",
-        r##"{"on":true,"v":{"kind":"message","index":1,"identity":{"edition":"grib2"}},"spacing":24.0,"color":"#ffffff","width":1.0}"##,
+        r##"{"on":true,"u":{"kind":"message","index":0,"identity":{"edition":"grib2"}},"v":{"kind":"message","index":1,"identity":{"edition":"grib2"}},"picked":true,"spacing":24.0,"color":"#ffffff","width":1.0}"##,
     );
     round_trip::<ViewOverlays>(
         "ViewOverlays",

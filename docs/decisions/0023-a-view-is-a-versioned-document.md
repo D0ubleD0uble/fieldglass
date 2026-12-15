@@ -68,7 +68,13 @@ name their source, and a migration for the version 1 records.
    between two messages of one identity. A variable is named by its name,
    its map axes by dimension name, and its held steps by dimension name. A
    slice panel's Field B is a variable selection of the same kind, not a
-   list of positions.
+   list of positions. The arrows' u and v components are named the same way
+   (#1048): messages, or on a slice panel their variables at the steps the
+   map holds. `overlays.vectors.u` and `picked` were added within version 2,
+   as decision 2 allows. A view without `u` draws the field shown as u, as
+   every view written before them did. `picked` says whether the user chose
+   the pair, which a host keeps when the view steps to another field, or
+   whether the host started on it, so it steps with the field.
 
 5. **An identity has to say which parameter, level and time.** The reader
    refuses a message selection whose identity lacks any of

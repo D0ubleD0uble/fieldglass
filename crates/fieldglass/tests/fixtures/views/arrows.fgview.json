@@ -1,0 +1,131 @@
+{
+  "version": 2,
+  "fieldglass": "0.7.0",
+  "source": {
+    "kind": "file",
+    "uri": "./gfs_t_wind.grib2"
+  },
+  "selection": {
+    "kind": "message",
+    "index": 0,
+    "identity": {
+      "dataPoints": 1038240,
+      "derivedForecast": null,
+      "dimensions": [
+        1440,
+        721
+      ],
+      "discipline": 0,
+      "edition": "grib2",
+      "ensembleMember": null,
+      "ensembleType": null,
+      "firstSurface": {
+        "scaleFactor": 0,
+        "scaledValue": 200,
+        "surfaceType": 100
+      },
+      "forecastTime": 0,
+      "forecastTimeUnit": 1,
+      "gridTemplate": 0,
+      "localCentre": null,
+      "parameterCategory": 1,
+      "parameterNumber": 1,
+      "productOctets": null,
+      "productTemplate": 0,
+      "rangeEnd": null,
+      "referenceTime": "2026-09-04T00:00:00Z",
+      "secondSurface": {
+        "scaleFactor": 0,
+        "scaledValue": 0,
+        "surfaceType": 255
+      },
+      "statistics": []
+    }
+  },
+  "overlays": {
+    "layers": {},
+    "graticuleSpacing": null,
+    "contours": null,
+    "vectors": {
+      "on": true,
+      "u": {
+        "kind": "message",
+        "index": 1,
+        "identity": {
+          "dataPoints": 1038240,
+          "derivedForecast": null,
+          "dimensions": [
+            1440,
+            721
+          ],
+          "discipline": 0,
+          "edition": "grib2",
+          "ensembleMember": null,
+          "ensembleType": null,
+          "firstSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 200,
+            "surfaceType": 100
+          },
+          "forecastTime": 0,
+          "forecastTimeUnit": 1,
+          "gridTemplate": 0,
+          "localCentre": null,
+          "parameterCategory": 2,
+          "parameterNumber": 2,
+          "productOctets": null,
+          "productTemplate": 0,
+          "rangeEnd": null,
+          "referenceTime": "2026-09-04T00:00:00Z",
+          "secondSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 0,
+            "surfaceType": 255
+          },
+          "statistics": []
+        }
+      },
+      "v": {
+        "kind": "message",
+        "index": 2,
+        "identity": {
+          "dataPoints": 1038240,
+          "derivedForecast": null,
+          "dimensions": [
+            1440,
+            721
+          ],
+          "discipline": 0,
+          "edition": "grib2",
+          "ensembleMember": null,
+          "ensembleType": null,
+          "firstSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 200,
+            "surfaceType": 100
+          },
+          "forecastTime": 0,
+          "forecastTimeUnit": 1,
+          "gridTemplate": 0,
+          "localCentre": null,
+          "parameterCategory": 2,
+          "parameterNumber": 3,
+          "productOctets": null,
+          "productTemplate": 0,
+          "rangeEnd": null,
+          "referenceTime": "2026-09-04T00:00:00Z",
+          "secondSurface": {
+            "scaleFactor": 0,
+            "scaledValue": 0,
+            "surfaceType": 255
+          },
+          "statistics": []
+        }
+      },
+      "picked": true,
+      "spacing": 40.0,
+      "color": null,
+      "width": 1.0
+    }
+  }
+}
