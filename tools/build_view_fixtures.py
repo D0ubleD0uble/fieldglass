@@ -6,7 +6,8 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
     message.fgview.json    a GRIB2 message with every group set
     variable.fgview.json   a NetCDF variable, held by dimension names
     minimal.fgview.json    a version, a source and a field, nothing else
-    extra_keys.fgview.json message.fgview.json with keys no reader knows
+    extra_keys.fgview.json message.fgview.json with keys no reader knows,
+                           in its groups and in its message identities
     newer.fgview.json      version 3
     record_v1.fgview.json  a version 1 record, the VS Code extension's own
     unknown_target.fgview.json  a map target no list holds
@@ -19,6 +20,14 @@ Writes `crates/fieldglass/tests/fixtures/views/`:
                            variables held at its slice (#1048)
     arrows_elsewhere.fgview.json  slice_arrows.fgview.json with u held at
                            another time step than the map, which is refused
+    identity_wrong_type.fgview.json  message.fgview.json with a parameter
+                           category written as a string (#2149)
+    empty_axis.fgview.json  minimal.fgview.json with no name for its x
+    blank_uri.fgview.json  minimal.fgview.json with a source URI of spaces
+    inverted_window.fgview.json  variable.fgview.json with its manual
+                           window's south edge above its north edge
+    inverted_range.fgview.json  message.fgview.json with its manual range's
+                           low end above its high end
     no_view.png            a 2 x 2 RGB picture with no view chunk
     with_view.png          no_view.png with message.fgview.json in an iTXt
                            chunk, written here rather than by the code under
@@ -46,6 +55,8 @@ installed: `Image.open(...).text` must hold the view under its keyword.
 
 The collection is append-only (ADR-0023 decision 14): a view a released
 Fieldglass wrote has to keep opening, so a file once committed never changes.
+It starts at 0.7.0, the first release that writes views: the files were
+rebuilt once before it, when #2149 renamed two keys of the unreleased format.
 This script writes only the files that are missing, and refuses to run when
 one already there would come out different. `tests/view_spec.rs` pins every
 committed file by SHA-256 as well. A new case is a new file, with a new name.
@@ -55,6 +66,7 @@ Usage:  python3 tools/build_view_fixtures.py
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import pathlib
@@ -122,7 +134,7 @@ def message(index: int, identity: dict) -> dict:
 MESSAGE = {
     "version": 2,
     "fieldglass": "0.7.0",
-    "source": {"kind": "file", "uri": "gfs_0p25_rh_2mb.grib2"},
+    "source": {"kind": "file", "uri": "./gfs_0p25_rh_2mb.grib2"},
     "selection": message(0, GRIB2_IDENTITY),
     "colormap": {"name": "viridis", "reverse": True},
     "scaleMode": "log10",
@@ -138,12 +150,12 @@ MESSAGE = {
     "camera": {"mode": "auto", "latMin": None, "latMax": None, "lonMin": None, "lonMax": None},
     "overlays": {
         "layers": {
-            "coastline": {"on": True, "color": "#ff8800", "width": 1.5},
+            "coastlines": {"on": True, "color": "#ff8800", "width": 1.5},
             "graticule": {"on": True, "color": None, "width": None},
         },
         "graticuleSpacing": 15.0,
         "contours": {"on": True, "color": None, "width": 0.8, "interval": 10.0, "only": False},
-        "vectors": None,
+        "arrows": None,
     },
     "compare": {"op": "a_minus_b", "fieldB": message(0, GRIB1_IDENTITY)},
     "animation": None,
@@ -194,9 +206,12 @@ MINIMAL = {
     "selection": {"kind": "variable", "variable": "t2m", "y": "latitude", "x": "longitude", "indices": {}},
 }
 
-EXTRA_KEYS = dict(MESSAGE)
+EXTRA_KEYS = copy.deepcopy(MESSAGE)
 EXTRA_KEYS["rotation"] = {"degrees": 90}
 EXTRA_KEYS["colormap"] = {"name": "viridis", "reverse": True, "gamma": 2.2}
+# A key no fingerprint has, in each identity: a reader drops it (#2149).
+EXTRA_KEYS["selection"]["identity"] = ordered(dict(GRIB2_IDENTITY, mysteryKey={"nested": [1, 2]}))
+EXTRA_KEYS["compare"]["fieldB"]["identity"] = ordered(dict(GRIB1_IDENTITY, productOctets="0a0b"))
 
 NEWER = {"version": 3, "selection": {"kind": "time_series"}}
 
@@ -245,7 +260,7 @@ ARROWS = {
         "layers": {},
         "graticuleSpacing": None,
         "contours": None,
-        "vectors": {
+        "arrows": {
             "on": True,
             "u": message(1, UGRD_IDENTITY),
             "v": message(2, VGRD_IDENTITY),
@@ -269,7 +284,7 @@ SLICE_ARROWS = {
         "layers": {},
         "graticuleSpacing": None,
         "contours": None,
-        "vectors": {
+        "arrows": {
             "on": True,
             "u": dict({"kind": "variable", "variable": "u10"}, **SLICE),
             "v": dict({"kind": "variable", "variable": "v10"}, **SLICE),
@@ -285,7 +300,21 @@ SLICE_ARROWS = {
 # A u held at another step than the map's: arrows are drawn at the map's
 # slice, so a reader refuses it rather than draw it there.
 ARROWS_ELSEWHERE = json.loads(json.dumps(SLICE_ARROWS))
-ARROWS_ELSEWHERE["overlays"]["vectors"]["u"]["indices"]["time"] = 0
+ARROWS_ELSEWHERE["overlays"]["arrows"]["u"]["indices"]["time"] = 0
+
+# Values a reader refuses whoever wrote them (#2149), one document each.
+IDENTITY_WRONG_TYPE = copy.deepcopy(MESSAGE)
+IDENTITY_WRONG_TYPE["selection"]["identity"]["parameterCategory"] = "1"
+EMPTY_AXIS = copy.deepcopy(MINIMAL)
+EMPTY_AXIS["selection"]["x"] = ""
+BLANK_URI = copy.deepcopy(MINIMAL)
+BLANK_URI["source"]["uri"] = "   "
+INVERTED_WINDOW = copy.deepcopy(VARIABLE)
+INVERTED_WINDOW["camera"]["latMin"] = 60.5
+INVERTED_WINDOW["camera"]["latMax"] = -10.0
+INVERTED_RANGE = copy.deepcopy(MESSAGE)
+INVERTED_RANGE["range"]["min"] = 100.0
+INVERTED_RANGE["range"]["max"] = 0.5
 
 
 def chunk(kind: bytes, data: bytes) -> bytes:
@@ -348,6 +377,11 @@ def main() -> None:
         "arrows.fgview.json": ARROWS,
         "slice_arrows.fgview.json": SLICE_ARROWS,
         "arrows_elsewhere.fgview.json": ARROWS_ELSEWHERE,
+        "identity_wrong_type.fgview.json": IDENTITY_WRONG_TYPE,
+        "empty_axis.fgview.json": EMPTY_AXIS,
+        "blank_uri.fgview.json": BLANK_URI,
+        "inverted_window.fgview.json": INVERTED_WINDOW,
+        "inverted_range.fgview.json": INVERTED_RANGE,
     }
     compact = json.dumps(MESSAGE, separators=(",", ":"), ensure_ascii=False)
     files = {name: pretty(doc).encode("utf-8") for name, doc in docs.items()}

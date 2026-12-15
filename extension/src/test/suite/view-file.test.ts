@@ -199,6 +199,48 @@ suite("A view as a document (#1528)", function () {
     }
   });
 
+  test("a panel 0.6.2 saved restores its coastlines and arrows, which its view names as the theme does (#2149)", async () => {
+    const p = await provider();
+    const file = path.join(dir, "three.grib2");
+    fs.writeFileSync(file, Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    // The state 0.6.2's page saved: its controls' own keys, the coastline
+    // by the page's id and the arrows as `vectors`, with no version.
+    const legacy = {
+      layers: { coastline: { on: true, color: "#ff0000", colorUserSet: true, width: "2" } },
+      vectors: true,
+      vectorFieldV: "2",
+      vectorSpacing: "30",
+    };
+    const editor = await openEditor(p, file);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }), "panel", { presetState: legacy });
+    try {
+      await panel.waitSent(isType("gridReady"), 0, "the first render");
+      await panel.waitSent(
+        (m: Msg) => isType("overlayReady")(m) && (m.layers || []).some((l: { name: string }) => l.name === "coastline"),
+        0,
+        "the coastlines",
+      );
+      await panel.waitSent(isType("vectorResult"), 0, "the arrows");
+      await settle(panel);
+      const controls = await panel.controls();
+      assert.strictEqual(controls["overlay-coastlines"], true, "Coastlines ticked");
+      assert.strictEqual(controls["color-coastline"], "#ff0000", "in the color picked");
+      assert.strictEqual(controls["width-coastline"], "2");
+      assert.strictEqual(controls["overlay-vectors"], true, "Arrows ticked");
+      assert.strictEqual(controls["vector-spacing"], "30");
+      // The view it is shared as names them as the theme colors do.
+      const { text, view } = await copied(panel);
+      assert.deepStrictEqual(view.overlays?.layers?.coastlines, { on: true, color: "#ff0000", width: 2 });
+      assert.strictEqual(view.overlays?.arrows?.on, true);
+      assert.strictEqual(view.overlays?.arrows?.spacing, 30);
+      const written = JSON.parse(text) as { overlays: Record<string, unknown> & { layers: Record<string, unknown> } };
+      assert.ok(!("vectors" in written.overlays) && !("coastline" in written.overlays.layers), text);
+    } finally {
+      panel.dispose();
+      editor.close();
+    }
+  });
+
   test("an exported PNG carries the view and a footer naming where it came from", async () => {
     const p = await provider();
     const file = path.join(dir, "one.grib2");

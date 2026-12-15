@@ -530,6 +530,29 @@ function recordComponent(
   return { index: own ? String(own.index) : "", key: { variable: selection.variable } };
 }
 
+/** The map layers a ViewSpec names otherwise than this page does (#2149):
+ *  the view names each as the theme color that draws it
+ *  (`fieldglass.mapCoastlines`), and the page by the id its controls carry
+ *  (`color-coastline`). The page's record keeps its own ids, so a panel
+ *  saved by any earlier version restores its layers as it saved them. */
+const SPEC_LAYER_OF_PAGE: Readonly<Record<string, string>> = { coastline: "coastlines" };
+
+/** The ViewSpec's name for the page's layer `id`. */
+function specLayerName(id: string): string {
+  return has(SPEC_LAYER_OF_PAGE, id) ? SPEC_LAYER_OF_PAGE[id] : id;
+}
+
+/** The page's id for the ViewSpec's layer `name`, or nothing for a page id
+ *  the view names otherwise, which is no name of this view format: a view
+ *  that says `coastline` asks for no layer of this page's. */
+function pageLayerId(name: string): string | undefined {
+  for (const [id, spec] of Object.entries(SPEC_LAYER_OF_PAGE)) {
+    if (spec === name) return id;
+    if (id === name) return undefined;
+  }
+  return name;
+}
+
 /** A layer's color as a ViewSpec keeps it: the color the user picked, or
  *  `null` to follow the theme (the record's `colorUserSet`, #1340). */
 function pickedColor(color: string | undefined, userSet: boolean | undefined): string | null {
@@ -557,6 +580,8 @@ function namesOf(selection: Extract<ViewSelection, { kind: "variable" }>, variab
  *    central meridian, a world target's central meridian.
  *  - A color is kept only when the user picked it; otherwise `null`, which
  *    follows the theme.
+ *  - The page's `coastline` layer is `coastlines` and its `vectors` are
+ *    `arrows`, as the theme colors name them (#2149).
  *  - Field B and the arrows' U and V are named by index and identity; on
  *    a slice panel, Field B is the same variable at its held indices, and
  *    U and V are their variables at the map's, by dimension name.
@@ -603,8 +628,8 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
   }
   if (overlays) {
     const layers: NonNullable<NonNullable<ViewSpec["overlays"]>["layers"]> = {};
-    for (const [name, l] of Object.entries(overlays.layers ?? {})) {
-      Object.defineProperty(layers, name, {
+    for (const [id, l] of Object.entries(overlays.layers ?? {})) {
+      Object.defineProperty(layers, specLayerName(id), {
         value: { on: l.on === true, color: pickedColor(l.color, l.colorUserSet), width: numberOf(l.width) },
         enumerable: true,
         writable: true,
@@ -619,7 +644,7 @@ export function viewSpecOf(record: ViewRecord, fieldglass: string | null, variab
       contours: c
         ? { on: c.on === true, color: pickedColor(c.color, c.colorUserSet), width: numberOf(c.width), interval: numberOf(c.interval), only: c.only === true }
         : null,
-      vectors: v
+      arrows: v
         ? {
             on: v.on === true,
             u: componentSelection(v.u, v.uKey, record.selection),
@@ -695,7 +720,9 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
   if (o) {
     const layers: Record<string, SavedLayer> = {};
     for (const [name, l] of Object.entries(o.layers ?? {})) {
-      Object.defineProperty(layers, name, {
+      const id = pageLayerId(name);
+      if (id === undefined) continue;
+      Object.defineProperty(layers, id, {
         value: pruned({ on: l.on === true, ...color(l.color), width: textOf(l.width) }),
         enumerable: true,
         writable: true,
@@ -703,7 +730,7 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
       });
     }
     const c = o.contours;
-    const v = o.vectors;
+    const v = o.arrows;
     const u = recordComponent(v?.u, variables);
     const vv = recordComponent(v?.v, variables);
     record.overlays = pruned({

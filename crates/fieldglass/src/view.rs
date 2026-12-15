@@ -18,8 +18,8 @@
 //! says so, so a host can say to update. Removing a key,
 //! renaming one, or changing what one means takes a new version. A
 //! [`MessageFingerprint`](crate::MessageFingerprint) field is a key of the
-//! view too, because [`ViewSelection::Message`] carries one: renaming one
-//! takes a new version.
+//! view too, because [`ViewSelection::Message`] carries one as its
+//! [`MessageIdentity`]: renaming one takes a new version.
 //!
 //! Version 1 was the VS Code extension's own record of a render panel
 //! (#1065), kept in the editor's state and never written to a file. Only the
@@ -40,7 +40,9 @@
 //! `null`, all of them, and holds the template's octets, parameter, level
 //! and time among them, in `productOctets`. The list can only shrink within
 //! a version, since a key added to it would refuse views that were read
-//! before.
+//! before. Every key an identity states holds the type the fingerprint gives
+//! that field, and a key the fingerprint does not have is dropped when the
+//! view is read.
 
 use std::collections::BTreeMap;
 
@@ -48,6 +50,7 @@ use fieldglass_core::ScaleMode;
 use fieldglass_core::warp::Resampling;
 use serde_json::{Map, Value};
 
+use crate::api::{MessageFingerprint, SurfaceCodes};
 use crate::error::Error;
 use crate::render::{Orientation, Projection, ProjectionPreset};
 
@@ -106,8 +109,9 @@ pub const IDENTITY_KEYS: &[(&str, &[&str])] = &[
 /// the versioning rule in the module docs says.
 ///
 /// `#[non_exhaustive]`: build one with [`ViewSpec::new`] and assign the
-/// groups, which are public fields.
-#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+/// groups, which are public fields. [`ViewSpec::default`] is a view of this
+/// version that names nothing, every group left to the host.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
@@ -156,35 +160,71 @@ pub struct ViewSpec {
 ///
 /// Tagged by `kind`, so a source that is not a file can be added as a new
 /// kind. `uri` is an absolute URI, or a reference relative to the view
-/// document's own location (`gfs.grib2`, `../data/t2m.nc`), which a host
-/// resolves against it. Which schemes and hosts a host opens is the host's
+/// document's own location, which a host resolves against it: a file beside
+/// the view is `./gfs.grib2`, one elsewhere `../data/t2m.nc`, each segment
+/// percent-encoded as in any URI. A bare name such as `gfs.grib2` is read the
+/// same way, as the file of that name beside the view. A writer uses one
+/// only for a picture whose source shares no folder with it, and since
+/// another file of that name may stand beside it, a host says which file it
+/// opened. Which schemes and hosts a host opens is the host's
 /// to decide: a view is data, and a host does not open a web address or
 /// another machine's share on its say-so.
+///
+/// Each kind is `#[non_exhaustive]`, so it can gain a key: build one with
+/// [`ViewSource::file`] or [`ViewSource::store`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ViewSource {
     /// A file: GRIB, NetCDF, GeoTIFF or a zipped Zarr store.
+    #[non_exhaustive]
     File {
         /// The file's URI.
         uri: String,
     },
     /// A Zarr store directory.
+    #[non_exhaustive]
     Store {
         /// The store directory's URI.
         uri: String,
     },
 }
 
+impl ViewSource {
+    /// A file at `uri`.
+    #[must_use]
+    pub fn file(uri: impl Into<String>) -> Self {
+        Self::File { uri: uri.into() }
+    }
+
+    /// A Zarr store directory at `uri`.
+    #[must_use]
+    pub fn store(uri: impl Into<String>) -> Self {
+        Self::Store { uri: uri.into() }
+    }
+
+    /// The URI, of whichever kind.
+    #[must_use]
+    pub fn uri(&self) -> &str {
+        match self {
+            Self::File { uri } | Self::Store { uri } => uri,
+        }
+    }
+}
+
 /// Which field of the source: a message by its identity, or a variable by
 /// its name and its slice by dimension names.
+///
+/// Each kind is `#[non_exhaustive]`, so it can gain a key: build one with
+/// [`ViewSelection::message`] or [`ViewSelection::variable`].
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ViewSelection {
     /// A GRIB message.
+    #[non_exhaustive]
     Message {
         /// Its position in the file, which settles a tie between two
         /// messages of one identity. Never read on its own: a file written
@@ -195,9 +235,10 @@ pub enum ViewSelection {
         /// its `edition`. A host compares it on the keys both it and the
         /// file's fingerprint have, so one written before a key was added
         /// still finds its message.
-        identity: Map<String, Value>,
+        identity: MessageIdentity,
     },
     /// A variable of a NetCDF file, a Zarr store or a GeoTIFF.
+    #[non_exhaustive]
     Variable {
         /// The variable's whole name.
         variable: String,
@@ -211,6 +252,188 @@ pub enum ViewSelection {
         /// is held at its first step.
         indices: BTreeMap<String, u32>,
     },
+}
+
+impl ViewSelection {
+    /// The message at `index` whose identity is `identity`.
+    #[must_use]
+    pub fn message(index: u32, identity: MessageIdentity) -> Self {
+        Self::Message { index, identity }
+    }
+
+    /// `variable`, its map on the dimensions `y` and `x`, held at `indices`.
+    #[must_use]
+    pub fn variable(
+        variable: impl Into<String>,
+        y: impl Into<String>,
+        x: impl Into<String>,
+        indices: BTreeMap<String, u32>,
+    ) -> Self {
+        Self::Variable {
+            variable: variable.into(),
+            y: y.into(),
+            x: x.into(),
+            indices,
+        }
+    }
+}
+
+/// A GRIB message's identity as a view saves it: the fields of its
+/// [`MessageFingerprint`] the writer's build reported, by their wire names,
+/// `edition` among them.
+///
+/// It is not a `MessageFingerprint`, because a view saved before the
+/// fingerprint gained a field leaves that field out, and a field left out is
+/// not one stated `null`: a saved identity is compared with a file's
+/// fingerprint on the fields both have ([`matches`](Self::matches)), so the
+/// older view still finds its message.
+///
+/// Read from a view, it keeps only the fields `MessageFingerprint` has for
+/// its edition, so a view read and written again holds only fields this
+/// build knows, and a field left out stays left out. [`ViewSpec::check`]
+/// holds each field it states to the type the fingerprint gives that field.
+/// Build one from a fingerprint with `From`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", transparent)]
+#[non_exhaustive]
+pub struct MessageIdentity {
+    #[serde(deserialize_with = "known_fields")]
+    fields: Map<String, Value>,
+}
+
+impl From<&MessageFingerprint> for MessageIdentity {
+    fn from(fingerprint: &MessageFingerprint) -> Self {
+        Self {
+            fields: object_of(fingerprint),
+        }
+    }
+}
+
+impl From<MessageFingerprint> for MessageIdentity {
+    fn from(fingerprint: MessageFingerprint) -> Self {
+        Self::from(&fingerprint)
+    }
+}
+
+impl MessageIdentity {
+    /// Whether this identity names the message whose fingerprint is
+    /// `fingerprint`: it states every field [`IDENTITY_KEYS`] names for its
+    /// edition, as [`ViewSpec::check`] requires, and it equals `fingerprint`
+    /// on every field both have. A field only one side has is not compared,
+    /// so an identity saved before the fingerprint gained a field still
+    /// matches. `false` for an identity `check` refuses: one that does not
+    /// say which message it is, and one holding a value of another type than
+    /// its field's, which no fingerprint's value equals.
+    #[must_use]
+    pub fn matches(&self, fingerprint: &MessageFingerprint) -> bool {
+        if says_which_message("identity", &self.fields).is_err() {
+            return false;
+        }
+        let now = object_of(fingerprint);
+        self.fields
+            .iter()
+            .all(|(k, v)| now.get(k).is_none_or(|n| n == v))
+    }
+}
+
+/// `fingerprint` as the JSON object a view saves it as.
+fn object_of(fingerprint: &MessageFingerprint) -> Map<String, Value> {
+    match serde_json::to_value(fingerprint) {
+        Ok(Value::Object(fields)) => fields,
+        // An internally tagged enum of numbers, strings, arrays and structs
+        // serializes to an object, always.
+        other => unreachable!("a fingerprint serializes to an object, not {other:?}"),
+    }
+}
+
+/// A fingerprint of each edition with every field stated: its keys are the
+/// fields an identity of that edition may hold. Its values are there only to
+/// be replaced: [`field_type_error`] swaps in one field of an identity and
+/// reads the result as a `MessageFingerprint`, so each field is held to the
+/// type the fingerprint itself declares for it.
+fn fingerprint_templates() -> [Map<String, Value>; 2] {
+    let surface = SurfaceCodes {
+        surface_type: 255,
+        scale_factor: None,
+        scaled_value: None,
+    };
+    [
+        object_of(&MessageFingerprint::Grib1 {
+            table_version: 0,
+            parameter: 0,
+            local_centre: None,
+            level_type: 0,
+            level_octets: [0, 0],
+            reference_time: String::new(),
+            time_unit: 0,
+            p1: 0,
+            p2: 0,
+            time_range: 0,
+            extension_octets: None,
+            grid_type: None,
+            grid_number: None,
+            dimensions: None,
+        }),
+        object_of(&MessageFingerprint::Grib2 {
+            discipline: 0,
+            product_template: 0,
+            product_octets: None,
+            ensemble_type: None,
+            ensemble_member: None,
+            derived_forecast: None,
+            local_centre: None,
+            parameter_category: None,
+            parameter_number: None,
+            first_surface: Some(surface),
+            second_surface: Some(surface),
+            reference_time: String::new(),
+            forecast_time_unit: None,
+            forecast_time: None,
+            range_end: None,
+            statistics: Vec::new(),
+            grid_template: 0,
+            dimensions: None,
+            data_points: 0,
+        }),
+    ]
+}
+
+/// The template of `edition`, when a fingerprint has that edition.
+fn fingerprint_template(edition: &str) -> Option<Map<String, Value>> {
+    fingerprint_templates()
+        .into_iter()
+        .find(|t| t.get("edition").and_then(Value::as_str) == Some(edition))
+}
+
+/// An identity as a view states it, less the fields a fingerprint of its
+/// edition does not have. An identity of no edition, or of one no
+/// fingerprint has, is kept whole: [`ViewSpec::check`] refuses it, naming
+/// the edition, so none of it is written.
+fn known_fields<'de, D>(deserializer: D) -> Result<Map<String, Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut fields = <Map<String, Value> as serde::Deserialize>::deserialize(deserializer)?;
+    let template = fields
+        .get("edition")
+        .and_then(Value::as_str)
+        .and_then(fingerprint_template);
+    if let Some(template) = template {
+        fields.retain(|k, _| template.contains_key(k));
+    }
+    Ok(fields)
+}
+
+/// Why `value` is not what `template`'s field `key` holds, or `None` when it
+/// is, or when `template` has no such field. `template` is left as it was.
+fn field_type_error(template: &mut Map<String, Value>, key: &str, value: &Value) -> Option<String> {
+    let kept = template.insert(key.to_string(), value.clone())?;
+    let refused = serde_json::from_value::<MessageFingerprint>(Value::Object(template.clone()))
+        .err()
+        .map(|e| e.to_string());
+    template.insert(key.to_string(), kept);
+    refused
 }
 
 /// The colormap.
@@ -311,9 +534,9 @@ pub struct ViewCamera {
 #[serde(rename_all = "camelCase", default)]
 #[non_exhaustive]
 pub struct ViewOverlays {
-    /// The map layers by name: `coastline`, `borders`, `lakes`, `rivers` and
-    /// `graticule` in this build. A host draws the ones it has and reports a
-    /// name it does not.
+    /// The map layers by name: `coastlines`, `borders`, `lakes`, `rivers` and
+    /// `graticule` in this build, named as the theme colors that draw them
+    /// are. A host draws the ones it has and reports a name it does not.
     pub layers: BTreeMap<String, ViewLayer>,
     /// The graticule's spacing in degrees.
     pub graticule_spacing: Option<f64>,
@@ -321,7 +544,7 @@ pub struct ViewOverlays {
     pub contours: Option<ViewContours>,
     /// Arrows of a vector field over the field drawn, from the u and v
     /// components it names.
-    pub vectors: Option<ViewVectors>,
+    pub arrows: Option<ViewArrows>,
 }
 
 /// One map layer.
@@ -362,7 +585,7 @@ pub struct ViewContours {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", default)]
 #[non_exhaustive]
-pub struct ViewVectors {
+pub struct ViewArrows {
     /// Whether they are drawn.
     pub on: bool,
     /// The u component, named as [`ViewSpec::selection`] names a field: a
@@ -434,6 +657,28 @@ pub struct ViewPlots {
     pub line_axis: Option<String>,
 }
 
+impl Default for ViewSpec {
+    /// A view of [`VIEW_VERSION`] that names no writer, source or field, every
+    /// group left to the host: one [`ViewSpec::check`] passes.
+    fn default() -> Self {
+        Self {
+            version: VIEW_VERSION,
+            fieldglass: None,
+            source: None,
+            selection: None,
+            colormap: None,
+            scale_mode: None,
+            range: None,
+            projection: None,
+            camera: None,
+            overlays: None,
+            compare: None,
+            animation: None,
+            plots: None,
+        }
+    }
+}
+
 impl ViewSpec {
     /// A view of `selection` in `source`, of this version, naming this
     /// build's version as its writer, with every other group left to the
@@ -450,10 +695,13 @@ impl ViewSpec {
     }
 
     /// Whether this view holds only values a reader takes: the version this
-    /// build writes, a message identity that names its parameter, level and
-    /// time, a variable's map on two different dimensions, finite numbers,
-    /// latitudes from -90 to 90, positive widths, spacings, intervals and
-    /// speeds, `#rrggbb` colors, and a combination `combine_ops()` names.
+    /// build writes, a source URI that is not blank, a message identity that
+    /// names its parameter, level and time with each field of the type its
+    /// fingerprint gives it, a variable's map on two different named
+    /// dimensions, finite numbers, latitudes from -90 to 90, a manual range
+    /// and a manual window whose low end is not above their high end,
+    /// positive widths, spacings, intervals and speeds, `#rrggbb` colors, and
+    /// a combination `combine_ops()` names.
     ///
     /// # Errors
     ///
@@ -465,11 +713,14 @@ impl ViewSpec {
                 self.version
             )));
         }
-        if let Some(source) = &self.source {
-            let (ViewSource::File { uri } | ViewSource::Store { uri }) = source;
-            if uri.is_empty() {
-                return Err(Error::invalid_view("source.uri is empty"));
-            }
+        if let Some(source) = &self.source
+            && source.uri().trim().is_empty()
+        {
+            return Err(Error::invalid_view(if source.uri().is_empty() {
+                "source.uri is empty"
+            } else {
+                "source.uri holds only white space"
+            }));
         }
         if let Some(selection) = &self.selection {
             check_selection("selection", selection)?;
@@ -477,6 +728,9 @@ impl ViewSpec {
         if let Some(range) = &self.range {
             finite("range.min", range.min)?;
             finite("range.max", range.max)?;
+            if range.mode == ViewMode::Manual {
+                in_order("range.min", range.min, "range.max", range.max)?;
+            }
         }
         if let Some(p) = &self.projection {
             latitude("projection.centerLat", p.center_lat)?;
@@ -487,6 +741,9 @@ impl ViewSpec {
             latitude("camera.latMax", c.lat_max)?;
             finite("camera.lonMin", c.lon_min)?;
             finite("camera.lonMax", c.lon_max)?;
+            if c.mode == ViewMode::Manual {
+                in_order("camera.latMin", c.lat_min, "camera.latMax", c.lat_max)?;
+            }
         }
         if let Some(o) = &self.overlays {
             for (name, layer) in &o.layers {
@@ -499,16 +756,16 @@ impl ViewSpec {
                 positive("overlays.contours.width", c.width)?;
                 positive("overlays.contours.interval", c.interval)?;
             }
-            if let Some(v) = &o.vectors {
-                for (key, field) in [("overlays.vectors.u", &v.u), ("overlays.vectors.v", &v.v)] {
+            if let Some(v) = &o.arrows {
+                for (key, field) in [("overlays.arrows.u", &v.u), ("overlays.arrows.v", &v.v)] {
                     if let Some(field) = field {
                         check_selection(key, field)?;
                         held_where_the_map_is(key, field, self.selection.as_ref())?;
                     }
                 }
-                positive("overlays.vectors.spacing", v.spacing)?;
-                color("overlays.vectors.color", &v.color)?;
-                positive("overlays.vectors.width", v.width)?;
+                positive("overlays.arrows.spacing", v.spacing)?;
+                color("overlays.arrows.color", &v.color)?;
+                positive("overlays.arrows.width", v.width)?;
             }
         }
         if let Some(c) = &self.compare {
@@ -538,17 +795,17 @@ impl ViewSpec {
         let selections = [
             ("selection", self.selection.as_ref()),
             (
-                "overlays.vectors.u",
+                "overlays.arrows.u",
                 self.overlays
                     .as_ref()
-                    .and_then(|o| o.vectors.as_ref())
+                    .and_then(|o| o.arrows.as_ref())
                     .and_then(|v| v.u.as_ref()),
             ),
             (
-                "overlays.vectors.v",
+                "overlays.arrows.v",
                 self.overlays
                     .as_ref()
-                    .and_then(|o| o.vectors.as_ref())
+                    .and_then(|o| o.arrows.as_ref())
                     .and_then(|v| v.v.as_ref()),
             ),
             (
@@ -561,7 +818,7 @@ impl ViewSpec {
             let ViewSelection::Message { identity, .. } = selection else {
                 return None;
             };
-            let edition = identity.get("edition").and_then(Value::as_str)?;
+            let edition = identity.fields.get("edition").and_then(Value::as_str)?;
             if IDENTITY_KEYS.iter().any(|(e, _)| *e == edition) {
                 return None;
             }
@@ -588,6 +845,18 @@ fn latitude(key: &str, v: Option<f64>) -> Result<(), Error> {
         Some(x) if !(-90.0..=90.0).contains(&x) => Err(refused(
             key,
             format_args!("is {x}, a latitude past a pole; it runs from -90 to 90"),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a low end `lo` above its high end `hi`. An end left `null` is in
+/// order with anything.
+fn in_order(lo_key: &str, lo: Option<f64>, hi_key: &str, hi: Option<f64>) -> Result<(), Error> {
+    match (lo, hi) {
+        (Some(lo), Some(hi)) if lo > hi => Err(refused(
+            lo_key,
+            format_args!("is {lo}, above {hi_key} ({hi})"),
         )),
         _ => Ok(()),
     }
@@ -666,57 +935,18 @@ fn held_where_the_map_is(
 
 fn check_selection(key: &str, selection: &ViewSelection) -> Result<(), Error> {
     match selection {
-        ViewSelection::Message { identity, .. } => {
-            let Some(edition) = identity.get("edition").and_then(Value::as_str) else {
-                return Err(refused(
-                    key,
-                    "names a message whose identity states no edition",
-                ));
-            };
-            let Some((_, keys)) = IDENTITY_KEYS.iter().find(|(e, _)| *e == edition) else {
-                return Err(refused(
-                    key,
-                    format_args!(
-                        "names a message of edition {}, which no list of identity keys covers",
-                        fieldglass_core::quoted(edition)
-                    ),
-                ));
-            };
-            let missing: Vec<&str> = keys
-                .iter()
-                .copied()
-                .filter(|k| !identity.contains_key(*k))
-                .collect();
-            if !missing.is_empty() {
-                return Err(refused(
-                    key,
-                    format_args!(
-                        "names a message whose identity leaves out {}: a shared view has to say \
-                         which parameter, level and time it is",
-                        missing.join(", ")
-                    ),
-                ));
-            }
-            let null: Vec<&str> = keys
-                .iter()
-                .copied()
-                .filter(|k| identity.get(*k).is_some_and(Value::is_null))
-                .collect();
-            if null.is_empty() || unparsed_template(edition, keys, &null, identity) {
-                return Ok(());
-            }
-            Err(refused(
-                key,
-                format_args!(
-                    "names a message whose identity states {} as null: a shared view has to say \
-                     which parameter, level and time it is",
-                    null.join(", ")
-                ),
-            ))
-        }
+        ViewSelection::Message { identity, .. } => check_identity(key, identity),
         ViewSelection::Variable { variable, y, x, .. } => {
             if variable.is_empty() {
                 return Err(refused(key, "names a variable with no name"));
+            }
+            for (axis, name) in [("y", y), ("x", x)] {
+                if name.is_empty() {
+                    return Err(refused(
+                        &format!("{key}.{axis}"),
+                        "is empty: the map is laid on two named dimensions",
+                    ));
+                }
             }
             if y == x {
                 return Err(refused(
@@ -730,6 +960,83 @@ fn check_selection(key: &str, selection: &ViewSelection) -> Result<(), Error> {
             Ok(())
         }
     }
+}
+
+/// Whether `identity`, of the message `key` names, says which message it
+/// is ([`says_which_message`]), with every field of the type the
+/// fingerprint gives it.
+fn check_identity(key: &str, identity: &MessageIdentity) -> Result<(), Error> {
+    let identity = &identity.fields;
+    let edition = says_which_message(key, identity)?;
+    // Every edition `IDENTITY_KEYS` names is one a fingerprint has, which
+    // the test `identity_keys_are_fingerprint_keys` holds.
+    let Some(mut template) = fingerprint_template(edition) else {
+        return Ok(());
+    };
+    for (k, v) in identity {
+        if k == "edition" {
+            continue;
+        }
+        if let Some(why) = field_type_error(&mut template, k, v) {
+            return Err(refused(
+                &format!("{key}.identity.{k}"),
+                format_args!("is not what a {edition} fingerprint holds there: {why}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The edition of `identity`, of the message `key` names, when it says
+/// which message it is: an edition [`IDENTITY_KEYS`] covers, and every key
+/// it names for that edition, none `null` but the unparsed template's.
+fn says_which_message<'a>(key: &str, identity: &'a Map<String, Value>) -> Result<&'a str, Error> {
+    let Some(edition) = identity.get("edition").and_then(Value::as_str) else {
+        return Err(refused(
+            key,
+            "names a message whose identity states no edition",
+        ));
+    };
+    let Some((_, keys)) = IDENTITY_KEYS.iter().find(|(e, _)| *e == edition) else {
+        return Err(refused(
+            key,
+            format_args!(
+                "names a message of edition {}, which no list of identity keys covers",
+                fieldglass_core::quoted(edition)
+            ),
+        ));
+    };
+    let missing: Vec<&str> = keys
+        .iter()
+        .copied()
+        .filter(|k| !identity.contains_key(*k))
+        .collect();
+    if !missing.is_empty() {
+        return Err(refused(
+            key,
+            format_args!(
+                "names a message whose identity leaves out {}: a shared view has to say \
+                 which parameter, level and time it is",
+                missing.join(", ")
+            ),
+        ));
+    }
+    let null: Vec<&str> = keys
+        .iter()
+        .copied()
+        .filter(|k| identity.get(*k).is_some_and(Value::is_null))
+        .collect();
+    if !(null.is_empty() || unparsed_template(edition, keys, &null, identity)) {
+        return Err(refused(
+            key,
+            format_args!(
+                "names a message whose identity states {} as null: a shared view has to say \
+                 which parameter, level and time it is",
+                null.join(", ")
+            ),
+        ));
+    }
+    Ok(edition)
 }
 
 /// Whether `null`, the required keys an identity states as `null`, are those

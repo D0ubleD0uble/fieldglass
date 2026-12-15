@@ -3,7 +3,7 @@
   "fieldglass": "0.7.0",
   "source": {
     "kind": "file",
-    "uri": "gfs_0p25_rh_2mb.grib2"
+    "uri": "./gfs_0p25_rh_2mb.grib2"
   },
   "selection": {
     "kind": "message",
@@ -28,6 +28,12 @@
       "forecastTimeUnit": 1,
       "gridTemplate": 0,
       "localCentre": null,
+      "mysteryKey": {
+        "nested": [
+          1,
+          2
+        ]
+      },
       "parameterCategory": 1,
       "parameterNumber": 1,
       "productOctets": null,
@@ -70,7 +76,7 @@
   },
   "overlays": {
     "layers": {
-      "coastline": {
+      "coastlines": {
         "on": true,
         "color": "#ff8800",
         "width": 1.5
@@ -89,7 +95,7 @@
       "interval": 10.0,
       "only": false
     },
-    "vectors": null
+    "arrows": null
   },
   "compare": {
     "op": "a_minus_b",
@@ -114,6 +120,7 @@
         "p1": 0,
         "p2": 12,
         "parameter": 32,
+        "productOctets": "0a0b",
         "referenceTime": "2010-05-24T00:00:00Z",
         "tableVersion": 2,
         "timeRange": 10,

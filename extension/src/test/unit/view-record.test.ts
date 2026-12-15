@@ -44,7 +44,7 @@ function full(): ViewRecord {
     projection: { target: "mollweide", centralMeridian: "30", resampling: "bilinear", flipY: false },
     camera: { mode: "manual", latMin: "-10", latMax: "60", lonMin: "170", lonMax: "190", shown: { "lat-min": "-10" }, filled: { "lat-min": false } },
     overlays: {
-      layers: { coastlines: { on: true, color: "#ff0000", colorUserSet: true, width: "2" } },
+      layers: { coastline: { on: true, color: "#ff0000", colorUserSet: true, width: "2" } },
       graticuleSpacing: "15",
       contours: { on: true, interval: "5", only: false },
       vectors: { on: false, v: "4", vKey: { edition: "grib2", parameter: 3 }, spacing: "20" },
@@ -310,7 +310,7 @@ suite("Saved view record (#1065)", () => {
       boundsMode: "auto",
       boundsShown: { "lat-min": "" },
       boundsFilled: { "lat-min": false },
-      layers: { coastlines: { on: true, width: "2" } },
+      layers: { coastline: { on: true, width: "2" } },
       graticuleSpacing: "15",
       contours: true,
       contourInterval: "5",
@@ -342,7 +342,7 @@ suite("Saved view record (#1065)", () => {
       projection: { target: "mollweide", centerLon: "10", resampling: "bilinear", flipY: true },
       camera: { mode: "auto", shown: { "lat-min": "" }, filled: { "lat-min": false } },
       overlays: {
-        layers: { coastlines: { on: true, width: "2" } },
+        layers: { coastline: { on: true, width: "2" } },
         graticuleSpacing: "15",
         contours: { on: true, interval: "5", only: false },
         vectors: { on: false, v: "4" },
@@ -401,7 +401,7 @@ suite("A saved record as a ViewSpec (#1528)", () => {
         contours: { on: true, color: null, width: null, interval: 5, only: false },
         // V's identity names no message (it lacks the required fields), so
         // V is left out rather than written as a selection a reader refuses.
-        vectors: { on: false, u: null, v: null, picked: false, spacing: 20, color: null, width: null },
+        arrows: { on: false, u: null, v: null, picked: false, spacing: 20, color: null, width: null },
       },
       // Field B's identity names none either; on this slice panel it is the
       // same variable at its held indices.
@@ -459,7 +459,7 @@ suite("A saved record as a ViewSpec (#1528)", () => {
       projection: { target: "orthographic", centerLat: "45", centerLon: "-100", resampling: "nearest", flipY: true },
       camera: { mode: "auto" },
       overlays: {
-        layers: { coastlines: { on: true, color: "#00ff00", colorUserSet: true, width: "1.5" }, borders: { on: false, colorUserSet: false } },
+        layers: { coastline: { on: true, color: "#00ff00", colorUserSet: true, width: "1.5" }, borders: { on: false, colorUserSet: false } },
         graticuleSpacing: "10",
         contours: { on: false, colorUserSet: false, only: false },
         vectors: { on: true, v: "4", vKey: G2, colorUserSet: false },
@@ -483,7 +483,7 @@ suite("A saved record as a ViewSpec (#1528)", () => {
       overlays: { vectors: { on: true, u: "1", uKey: U, picked: true, v: "2", vKey: V, colorUserSet: false } },
     };
     const spec = viewSpecOf(rec, "0.7.0");
-    assert.deepStrictEqual(spec.overlays?.vectors, {
+    assert.deepStrictEqual(spec.overlays?.arrows, {
       on: true,
       u: { kind: "message", index: 1, identity: U },
       v: { kind: "message", index: 2, identity: V },
@@ -495,11 +495,11 @@ suite("A saved record as a ViewSpec (#1528)", () => {
     assert.deepStrictEqual(recordOfView(JSON.parse(JSON.stringify(spec))), rec);
     // A pair the page started on itself is not picked, and says so.
     const started = viewSpecOf({ ...rec, overlays: { vectors: { ...rec.overlays!.vectors, picked: false } } }, null);
-    assert.strictEqual(started.overlays?.vectors?.picked, false);
+    assert.strictEqual(started.overlays?.arrows?.picked, false);
     assert.strictEqual(recordOfView(started).overlays?.vectors?.picked, undefined);
     // A view from before U could be picked names only V: the record has no
     // U, so the page draws the map's own message as u, as it did.
-    const older = recordOfView({ overlays: { vectors: { on: true, v: { kind: "message", index: 2, identity: V } } } });
+    const older = recordOfView({ overlays: { arrows: { on: true, v: { kind: "message", index: 2, identity: V } } } });
     assert.deepStrictEqual(older.overlays?.vectors, { on: true, v: "2", vKey: V, colorUserSet: false });
   });
 
@@ -514,8 +514,8 @@ suite("A saved record as a ViewSpec (#1528)", () => {
     const spec = viewSpecOf(rec, null, [T, U10, V10]);
     // Held where the map is, whole, though u10 has no level: a reader
     // refuses a component held anywhere else.
-    assert.deepStrictEqual(spec.overlays?.vectors?.u, { kind: "variable", variable: "u10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
-    assert.deepStrictEqual(spec.overlays?.vectors?.v, { kind: "variable", variable: "v10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
+    assert.deepStrictEqual(spec.overlays?.arrows?.u, { kind: "variable", variable: "u10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
+    assert.deepStrictEqual(spec.overlays?.arrows?.v, { kind: "variable", variable: "v10", y: "lat", x: "lon", indices: { time: 3, level: 1, lat: 0, lon: 0 } });
     assert.deepStrictEqual(recordOfView(spec, [T, U10, V10]), rec);
     // Opened against a file that numbers them otherwise, the names hold and
     // the page finds them by name; against one without them, by name alone.
@@ -534,6 +534,33 @@ suite("A saved record as a ViewSpec (#1528)", () => {
     assert.deepStrictEqual(slice.overlays?.vectors?.uKey, { variable: "u10" });
     assert.deepStrictEqual(slice.overlays?.vectors?.vKey, { variable: "v10" });
     assert.strictEqual(slice.overlays?.vectors?.picked, undefined);
+  });
+
+  test("the view names coastlines and arrows as the theme does, and the page by its own ids (#2149)", () => {
+    // A panel 0.6.2 saved: its controls' own keys, the coastline by the
+    // page's id and the arrows as `vectors`.
+    const read = readViewRecord({ layers: { coastline: { on: true, color: "#ff0000", colorUserSet: true, width: "2" } }, vectors: true, vectorSpacing: "30" });
+    const rec = (read as { record: ViewRecord }).record;
+    assert.deepStrictEqual(rec.overlays?.layers, { coastline: { on: true, color: "#ff0000", colorUserSet: true, width: "2" } });
+    assert.deepStrictEqual(rec.overlays?.vectors, { on: true, spacing: "30" });
+    // The view it is shared as says `coastlines` and `arrows`.
+    const spec = viewSpecOf(rec, null);
+    assert.deepStrictEqual(spec.overlays?.layers, { coastlines: { on: true, color: "#ff0000", width: 2 } });
+    assert.deepStrictEqual(spec.overlays?.arrows, { on: true, u: null, v: null, picked: false, spacing: 30, color: null, width: null });
+    assert.ok(!("vectors" in (spec.overlays as object)), "no `vectors` key in a view");
+    // And back: the page's ids, so its controls find them.
+    const back = recordOfView(JSON.parse(JSON.stringify(spec)));
+    assert.deepStrictEqual(back.overlays?.layers, rec.overlays?.layers);
+    assert.deepStrictEqual(back.overlays?.vectors, { on: true, spacing: "30", colorUserSet: false });
+    // The committed document says `coastlines`, which the page restores as
+    // its coastline.
+    const doc = recordOfView(JSON.parse(fs.readFileSync(path.join(VIEWS, "message.fgview.json"), "utf8")));
+    assert.strictEqual(doc.overlays?.layers?.coastline?.on, true);
+    assert.strictEqual(doc.overlays?.layers?.coastline?.color, "#ff8800");
+    // A view that names the page's id is not of this format, and asks for
+    // nothing; every other name passes as it is.
+    const odd = recordOfView({ overlays: { layers: { coastline: { on: true }, borders: { on: true }, glaciers: { on: true } } } });
+    assert.deepStrictEqual(Object.keys(odd.overlays?.layers ?? {}), ["borders", "glaciers"]);
   });
 
   test("the reader's own documents restore: the center lands on the field its target reads", () => {
