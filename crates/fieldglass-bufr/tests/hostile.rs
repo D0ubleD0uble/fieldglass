@@ -168,8 +168,9 @@ fn expand(descriptors: &[u32]) -> Result<Vec<Node>, FieldglassError> {
 /// (small, big, small, big, ...), so a burst of load on the machine falls on
 /// both sides and not on one. The least is the run a busy runner, or a
 /// coverage build, disturbed least.
-/// If the least big run so far, after any round, is already over `give_up`
-/// times the least small run (taken as at least 2 ms), the rounds stop there:
+/// If the least big run so far, after the second round or any later one, is
+/// already over `give_up` times the least small run (taken as at least 2 ms),
+/// the rounds stop there:
 /// the caller's assertion fails on those timings at once, instead of the
 /// remaining rounds running a regression that takes minutes each, which under
 /// a slow coverage job would end in the job's timeout and not in the
@@ -181,14 +182,14 @@ fn alternating<S, B>(
     mut big: impl FnMut() -> B,
 ) -> (Duration, Duration) {
     let (mut least_small, mut least_big) = (Duration::MAX, Duration::MAX);
-    for _ in 0..runs {
+    for round in 1..=runs {
         let start = Instant::now();
         std::hint::black_box(small());
         least_small = least_small.min(start.elapsed());
         let start = Instant::now();
         std::hint::black_box(big());
         least_big = least_big.min(start.elapsed());
-        if least_big > least_small.max(Duration::from_millis(2)) * give_up {
+        if round >= 2 && least_big > least_small.max(Duration::from_millis(2)) * give_up {
             break;
         }
     }
@@ -762,7 +763,7 @@ fn overlapping_candidates_with_long_sections_open_in_linear_time() {
             }
             let (small, big) = alternating(
                 9,
-                6 * K as u32,
+                9 * K as u32 / 2,
                 || open(small.clone()),
                 || open(big.clone()),
             );
@@ -1281,7 +1282,7 @@ fn reading_every_compressed_subset_is_linear() {
         }
     };
     let (small, big) = (reader_of(4_095), reader_of(32_767));
-    let (small, big) = alternating(9, 48, || read_all(&small, 4_095), || read_all(&big, 32_767));
+    let (small, big) = alternating(9, 36, || read_all(&small, 4_095), || read_all(&big, 32_767));
     assert_scales_linearly("all the subsets of a compressed message", 8, small, big);
 }
 
