@@ -9,7 +9,7 @@
 //! Section 7 + Template 5.0 decoding formula.
 
 use crate::code_table::{
-    GROUP_SPLITTING, MISSING_VALUE_MANAGEMENT, PRECISION, SPATIAL_DIFFERENCING_ORDER,
+    GROUP_SPLITTING, MISSING_VALUE_MANAGEMENT, PRECISION, SPATIAL_DIFFERENCING_ORDER, Tables,
 };
 use crate::drs::{
     CcsdsPackingTemplate, ComplexPackingTemplate, ComplexSpatialDiffTemplate,
@@ -68,12 +68,15 @@ pub(crate) fn parse_data_section_body(
 ///
 /// `expected_count` is the grid-point count from §3 GDS — the output is
 /// always that length. `bitmap` is the decoded §6 bitmap when present;
-/// pass `None` when §6 indicator was 255 (no bitmap).
+/// pass `None` when §6 indicator was 255 (no bitmap). `tables` is the edition
+/// §1 says the message follows, which decides whether a reserved code-table
+/// value is damage ([`Tables::reserved`]).
 pub(crate) fn decode_values(
     ds_payload: &[u8],
     template: DataRepresentationTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     // Each template's own loops check again as they go (#1527); this stops a
     // canceled read before it unpacks anything.
@@ -108,13 +111,13 @@ pub(crate) fn decode_values(
             decode_simple_packing(ds_payload, &simple, bitmap, expected_count)
         }
         DataRepresentationTemplate::Complex(t) => {
-            decode_complex_packing(ds_payload, &t, bitmap, expected_count)
+            decode_complex_packing(ds_payload, &t, bitmap, expected_count, tables)
         }
         DataRepresentationTemplate::ComplexSpatialDiff(t) => {
-            decode_complex_spatial_diff(ds_payload, &t, bitmap, expected_count)
+            decode_complex_spatial_diff(ds_payload, &t, bitmap, expected_count, tables)
         }
         DataRepresentationTemplate::Ieee(t) => {
-            decode_ieee_packing(ds_payload, &t, bitmap, expected_count)
+            decode_ieee_packing(ds_payload, &t, bitmap, expected_count, tables)
         }
         DataRepresentationTemplate::Png(t) => {
             decode_png_packing(ds_payload, &t, bitmap, expected_count)
@@ -266,6 +269,7 @@ fn decode_complex_packing(
     t: &ComplexPackingTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     let present_count = check_bitmap_present_count(bitmap, expected_count)?;
 
@@ -274,7 +278,7 @@ fn decode_complex_packing(
     }
 
     let mut reader = BitReader::new(ds_payload);
-    let scaled = decode_complex_groups(&mut reader, ds_payload, 0, t, present_count)?;
+    let scaled = decode_complex_groups(&mut reader, ds_payload, 0, t, present_count, tables)?;
 
     complex_scaled_to_values(t, scaled, bitmap, expected_count)
 }
@@ -348,6 +352,7 @@ fn decode_complex_spatial_diff(
     t: &ComplexSpatialDiffTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     let present_count = check_bitmap_present_count(bitmap, expected_count)?;
 
@@ -360,7 +365,7 @@ fn decode_complex_spatial_diff(
     // which is not read here (#1061). The order is checked with the two
     // fields 5.3 shares with 5.2, so damage in any of them wins.
     let order = t.spatial_diff_order;
-    check_complex_code_tables(&t.complex, Some(order))?;
+    check_complex_code_tables(&t.complex, Some(order), tables)?;
     // Each extra descriptor is read whole via `BitReader::read_bits`, capped at
     // 32 bits; the signed minimum also needs ≥1 magnitude bit. Real files use
     // 1–4 octets, so anything outside that is malformed.
@@ -395,6 +400,7 @@ fn decode_complex_spatial_diff(
         groups_at,
         &t.complex,
         present_count,
+        tables,
     )?;
 
     // Reverse the differencing. Missing slots take no part: the seeds land on
@@ -414,19 +420,22 @@ fn decode_complex_spatial_diff(
 /// spatial-differencing `order` (5.6). Every field is classed before any is
 /// refused, and a damaged one ([`FieldglassError::Parse`]) wins over one in a
 /// local-use range ([`FieldglassError::UnsupportedSection`]), so a section
-/// with both is reported as damaged (#1061).
+/// with both is reported as damaged (#1061). Whether a reserved value is
+/// damage depends on `tables` ([`Tables::reserved`]).
 fn check_complex_code_tables(
     t: &ComplexPackingTemplate,
     order: Option<u8>,
+    tables: Tables,
 ) -> Result<(), FieldglassError> {
+    let packing = "DRS complex packing";
     let refusals = [
         order
             .filter(|o| !matches!(o, 1 | 2))
-            .map(|o| SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, o)),
+            .map(|o| SPATIAL_DIFFERENCING_ORDER.refuse("DRS template 5.3", None, o, tables)),
         (!matches!(t.group_splitting_method, 0 | 1 | 255))
-            .then(|| GROUP_SPLITTING.refuse("DRS complex packing", None, t.group_splitting_method)),
+            .then(|| GROUP_SPLITTING.refuse(packing, None, t.group_splitting_method, tables)),
         (t.missing_value_management > 2).then(|| {
-            MISSING_VALUE_MANAGEMENT.refuse("DRS complex packing", None, t.missing_value_management)
+            MISSING_VALUE_MANAGEMENT.refuse(packing, None, t.missing_value_management, tables)
         }),
     ];
     let mut refusals = refusals.into_iter().flatten();
@@ -495,8 +504,9 @@ fn decode_complex_groups(
     groups_at: usize,
     t: &ComplexPackingTemplate,
     present_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<i64>>, FieldglassError> {
-    check_complex_code_tables(t, None)?;
+    check_complex_code_tables(t, None, tables)?;
     let layout = ComplexGroupLayout {
         num_groups: t.num_groups,
         reference_bits: t.bits_per_value,
@@ -622,6 +632,7 @@ fn decode_ieee_packing(
     t: &IeeePackingTemplate,
     bitmap: Option<&[bool]>,
     expected_count: usize,
+    tables: Tables,
 ) -> Result<Vec<Option<f64>>, FieldglassError> {
     if let Some(b) = bitmap
         && b.len() != expected_count
@@ -643,7 +654,7 @@ fn decode_ieee_packing(
                     .to_string(),
             ));
         }
-        other => return Err(PRECISION.refuse("DRS template 5.4", None, other)),
+        other => return Err(PRECISION.refuse("DRS template 5.4", None, other, tables)),
     };
 
     let present_count = match bitmap {
@@ -2246,6 +2257,17 @@ mod tests {
     use super::*;
     use crate::drs::SimplePackingTemplate;
     use crate::section::parse_section_header;
+
+    /// [`super::decode_values`] for a message that follows the tables
+    /// edition this build knows.
+    fn decode_values(
+        ds_payload: &[u8],
+        template: DataRepresentationTemplate,
+        bitmap: Option<&[bool]>,
+        expected_count: usize,
+    ) -> Result<Vec<Option<f64>>, FieldglassError> {
+        super::decode_values(ds_payload, template, bitmap, expected_count, Tables::KNOWN)
+    }
 
     fn simple_template(r: f32, e: i16, d: i16, bits: u8) -> DataRepresentationTemplate {
         DataRepresentationTemplate::Simple(SimplePackingTemplate {

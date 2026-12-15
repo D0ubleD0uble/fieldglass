@@ -3801,11 +3801,7 @@ impl Session {
                     #[cfg(feature = "grib1")]
                     Reader::Grib1(r) => {
                         let msg = &r.messages()[i];
-                        let gds = msg.gds().ok_or_else(|| {
-                            Error::unsupported(
-                                "the message carries no grid description".to_string(),
-                            )
-                        })?;
+                        let gds = msg.gds().ok_or_else(|| grib1_no_grid(msg))?;
                         let geometry = GridGeometry::from(gds);
                         (
                             r.decode_message_raster(i)?,
@@ -4869,9 +4865,11 @@ impl Session {
     ///
     /// [`Error::WrongAddressing`] for a container of arrays, which has slices to
     /// place rather than messages; [`Error::NoSuchMessage`] for an index outside
-    /// [`count`](Self::count); and [`Error::Unsupported`] for a GRIB1 message
-    /// that carries no grid description, which is the same refusal `decode`
-    /// gives it.
+    /// [`count`](Self::count). A GRIB1 message that carries no grid
+    /// description gets the refusal `decode` gives it: [`Error::Decode`] when
+    /// its grid number is 255, which says the grid is in that description,
+    /// and [`Error::Unsupported`] when it names a predefined grid this build
+    /// does not know (#1061).
     pub fn place_message(&self, index: u32) -> Result<Georef, Error> {
         self.place_message_unlocated(index)
             .map_err(|e| e.at(ErrorLocation::message(index)))
@@ -4917,9 +4915,7 @@ impl Session {
                 #[cfg(feature = "grib1")]
                 Reader::Grib1(r) => {
                     let msg = &r.messages()[i];
-                    let gds = msg.gds().ok_or_else(|| {
-                        Error::unsupported("the message carries no grid description")
-                    })?;
+                    let gds = msg.gds().ok_or_else(|| grib1_no_grid(msg))?;
                     // `raster_bounds`, not `bounds`: this is where the values
                     // land, and a reduced grid's values land on the widened
                     // raster.
@@ -4943,7 +4939,7 @@ impl Session {
                     let msg = &r.messages()[i];
                     // A grid the reader refuses to place lands nowhere, as
                     // `MessageInfo::placement` says (#2103).
-                    let refused = grib2_refused_placement(msg.gds());
+                    let refused = grib2_refused_placement(msg);
                     let mut placed = Georef::from_container(
                         &GridGeometry::from(msg.gds()),
                         grib2_scan(msg),
@@ -6068,6 +6064,18 @@ fn count_range(
 // Per-format metadata
 // ---------------------------------------------------------------------------
 
+/// The refusal of a GRIB1 message with no grid to decode onto: the reader's
+/// own, so a decode through either says the same (#1061). A grid number of
+/// 255 with no GDS is `decode`; a predefined grid this build does not know is
+/// `unsupported`.
+#[cfg(feature = "grib1")]
+fn grib1_no_grid(msg: &fieldglass_grib1::Grib1Message) -> Error {
+    msg.missing_grid_refusal().map_or_else(
+        || Error::unsupported("the message carries no grid description"),
+        Error::from,
+    )
+}
+
 #[cfg(feature = "grib1")]
 fn grib1_scan(msg: &fieldglass_grib1::Grib1Message) -> Scan {
     match msg.gds().and_then(|gds| gds.scanning_mode()) {
@@ -6289,16 +6297,14 @@ fn grib2_without_geometry(gds: &fieldglass_grib2::GridDefinitionSection) -> Plac
 /// message does, but its values land nowhere, which `no_raster` would not say:
 /// damage, a value its code table reserves or codes missing, is `refused`,
 /// and a defined value this build does not place is `unsupported`, by the
-/// variant the format crate refuses it with (#2119). Not `unplaceable`, which
-/// still renders in its own grid coordinates, and a list of pixels has none.
+/// variant the format crate refuses it with (#2119). A value reserved in the
+/// tables edition this build knows is damage only in a message that follows
+/// that edition; under a newer one it is `unsupported` (#1061). Not
+/// `unplaceable`, which still renders in its own grid coordinates, and a list
+/// of pixels has none.
 #[cfg(feature = "grib2")]
-fn grib2_refused_placement(
-    gds: &fieldglass_grib2::GridDefinitionSection,
-) -> Option<(Placement, String)> {
-    let fieldglass_grib2::GridTemplate::Healpix(t) = &gds.template else {
-        return None;
-    };
-    Some(match t.placement_refusal()? {
+fn grib2_refused_placement(msg: &fieldglass_grib2::Grib2Message) -> Option<(Placement, String)> {
+    Some(match msg.placement_refusal()? {
         fieldglass_grib2::FieldglassError::UnsupportedSection(why) => (Placement::Unsupported, why),
         fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Refused, why),
         // `placement_refusal` returns those two alone; anything else would
@@ -6933,7 +6939,7 @@ fn grib2_message(
     };
     // A HEALPix grid placed some way this build does not lands nowhere, and
     // nothing draws it (#2103).
-    let refused = grib2_refused_placement(msg.gds());
+    let refused = grib2_refused_placement(msg);
     // Every GRIB2 message carries a §3, so the no-grid answer is unreachable;
     // `NoRaster` is what it would be.
     let (placement, reprojectable, supports) = match &refused {

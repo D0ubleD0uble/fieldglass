@@ -9,6 +9,7 @@
 //! Spec reference: WMO Manual on Codes Vol I.2 (FM 92 GRIB Edition 2),
 //! Section 3 layout + Templates 3.0 / 3.1 / 3.10 / 3.20 / 3.30 / 3.40 / 3.90.
 
+use crate::code_table::Tables;
 use crate::pds::scaled_value_f64;
 use crate::section::SectionHeader;
 use fieldglass_core::{
@@ -16,6 +17,9 @@ use fieldglass_core::{
     LambertAzimuthalParams, LambertParams, PolarStereoParams, StoredRuns, TransverseMercatorParams,
     bits::sign_magnitude_to_i64, is_oblate_spheroid, normalize_lon, signed_grid_increments,
 };
+
+/// Code Table 3.11 code 3: §3's list holds the latitude of each row.
+const LIST_IS_LATITUDES: u8 = 3;
 
 /// Section number for the Grid Definition Section.
 pub(crate) const GDS_SECTION_NUMBER: u8 = 3;
@@ -432,8 +436,8 @@ pub struct GaussianTemplate {
 ///
 /// Not a grid: the message carries spectral coefficients truncated at the
 /// pentagonal resolution `(J, K, M)`, so there are no `Ni`/`Nj` and no corner
-/// coordinates. Only the triangular truncation `J = K = M` is defined for the
-/// coefficient traversal the decoder uses. Rendering runs the coefficients
+/// coordinates. WMO defines rhomboidal and trapezoidal truncations as well, and
+/// only a triangular one (`J = K = M`) is decoded. Rendering runs the coefficients
 /// through the inverse spherical-harmonic transform
 /// ([`Grib2Reader::synthesize_spectral_global`](crate::Grib2Reader::synthesize_spectral_global));
 /// this template exists so spectral messages parse their truncation metadata
@@ -652,7 +656,23 @@ impl HealpixTemplate {
     /// is [`FieldglassError::UnsupportedSection`]. The two variants are the
     /// only ones returned, so a caller can tell damage from a statement this
     /// build does not place by the variant alone.
+    ///
+    /// "Reserves" means in the edition of the tables this build knows (WMO
+    /// GRIB2 tables version 35), which is the edition this answers for. A
+    /// message whose §1 states a newer one may use a value that edition
+    /// defines.
+    /// [`Grib2Message::placement_refusal`](crate::Grib2Message::placement_refusal)
+    /// answers for the message's own edition, and there a value reserved in
+    /// version 35 is [`FieldglassError::UnsupportedSection`] (#1061).
     pub fn placement_refusal(&self) -> Option<FieldglassError> {
+        self.placement_refusal_in(Tables::KNOWN)
+    }
+
+    /// [`Self::placement_refusal`] for a message that follows `tables`.
+    pub(crate) fn placement_refusal_in(&self, tables: Tables) -> Option<FieldglassError> {
+        // Why a value version 35 reserves may be valid here, if it may.
+        let why = tables.reserved_may_be_defined();
+        let version = Tables::KNOWN_VERSION;
         if self.lon_first == U32_MISSING as f64 / 1.0e6 {
             return Some(FieldglassError::Parse(
                 "GDS template 3.150 codes Lo, the longitude of the first rhomboid, as \
@@ -668,6 +688,14 @@ impl HealpixTemplate {
                      only 4, values at the pixel centers, can be placed"
                 )));
             }
+            p @ 6..=191 if why.is_some() => {
+                return Some(FieldglassError::UnsupportedSection(format!(
+                    "GDS template 3.150 states grid point position {p}, reserved in code \
+                     table 3.8 as of version {version} of the GRIB2 tables; {}, and only \
+                     4, values at the pixel centers, can be placed",
+                    why.unwrap_or_default()
+                )));
+            }
             p => {
                 return Some(FieldglassError::Parse(format!(
                     "GDS template 3.150 states grid point position {p}, which code table 3.8 \
@@ -677,6 +705,14 @@ impl HealpixTemplate {
         }
         match self.scanning_mode {
             0 => None,
+            m if m & 0x1F != 0 && why.is_some() => {
+                Some(FieldglassError::UnsupportedSection(format!(
+                    "GDS template 3.150 states scanning mode {m:#010b}, which sets bits \
+                     reserved in flag table 3.13 as of version {version} of the GRIB2 \
+                     tables; {}, and only 0, the standard pixel order, can be placed",
+                    why.unwrap_or_default()
+                )))
+            }
             m if m & 0x1F != 0 => Some(FieldglassError::Parse(format!(
                 "GDS template 3.150 states scanning mode {m:#010b}, which sets bits flag \
                  table 3.13 reserves, so the HEALPix grid cannot be placed"
@@ -1104,20 +1140,18 @@ impl GridDefinitionSection {
     /// * the list holds exactly `Nj` entries — a list of any other length
     ///   describes a grid this does not understand, the same gate
     ///   [`GaussianTemplate::is_octahedral`] is classified behind;
-    /// * §3's interpretation of the list (octet 12, Code Table 3.11) is not `3`.
-    ///   Codes `1` and `2` both mean "numbers of points"; code `3` puts
-    ///   *latitudes in microdegrees* in the same list, and reading those as row
-    ///   widths would invent a grid.
+    /// * §3's interpretation of the list (octet 12, Code Table 3.11) is `0`,
+    ///   `1` or `2`. Codes `1` and `2` both mean "numbers of points"; code `3`
+    ///   puts *latitudes in microdegrees* in the same list, and reading those
+    ///   as row widths would invent a grid. Codes `4` to `254` are reserved and
+    ///   `255` is missing, so the list's meaning is not stated (#1061).
     ///
-    /// Everything other than code `3` is accepted, rather than only `1` and
-    /// `2`, because eccodes reads the list from `numberOfOctectsForNumberOfPoints`
-    /// alone and never consults the interpretation (`PLPresent` in
-    /// `section.3.def`). An encoder that writes the list and leaves the
-    /// interpretation at its `0` default produces a file eccodes reads and the
-    /// stricter rule would refuse — a breadth regression on real data, traded
-    /// for a guard against a code nothing writes. Code `3` is the one case
-    /// where the numbers are demonstrably something else, so it is the one
-    /// refused.
+    /// Code `0` ("no list") is accepted beside `1` and `2`, because eccodes
+    /// reads the list from `numberOfOctectsForNumberOfPoints` alone and never
+    /// consults the interpretation (`PLPresent` in `section.3.def`). An
+    /// encoder that writes the list and leaves the interpretation at its `0`
+    /// default produces a file eccodes reads and the stricter rule would
+    /// refuse, a breadth regression on real data.
     pub fn points_per_row(&self) -> Option<&[u32]> {
         let nj = self.reduced_rows()?;
         // A grid with no rows is not a reduced grid. Without this, a section
@@ -1194,11 +1228,9 @@ impl GridDefinitionSection {
     }
 
     /// Whether §3's interpretation of the list (Code Table 3.11) leaves it a
-    /// count of points; see [`Self::points_per_row`] for why only code `3` is
-    /// refused.
+    /// count of points; see [`Self::points_per_row`] for why `0` counts.
     fn list_counts_points(&self) -> bool {
-        const LIST_IS_LATITUDES: u8 = 3;
-        self.optional_list_interp != LIST_IS_LATITUDES
+        matches!(self.optional_list_interp, 0..=2)
     }
 
     /// Why this grid has no shape to decode, in words a refusal can show, or
@@ -1229,7 +1261,18 @@ impl GridDefinitionSection {
                 _ => "reduced Gaussian grid",
             };
             let found = if !self.list_counts_points() {
-                "a list of latitudes instead (Code Table 3.11 code 3)".to_string()
+                match self.optional_list_interp {
+                    LIST_IS_LATITUDES => {
+                        "a list of latitudes instead (Code Table 3.11 code 3)".to_string()
+                    }
+                    255 => {
+                        "a list whose meaning is coded missing (255 in Code Table 3.11)".to_string()
+                    }
+                    v => format!(
+                        "a list whose meaning, {v}, is reserved in Code Table 3.11, which \
+                         defines 0 to 3"
+                    ),
+                }
             } else if self.row_widths.is_empty() {
                 "no readable list".to_string()
             } else {
@@ -1252,10 +1295,7 @@ impl GridDefinitionSection {
             GridTemplate::Gaussian(t) => (t.ni.unwrap_or(U32_MISSING), t.nj),
             _ => return None,
         };
-        let rotated_reduced = matches!(self.template, GridTemplate::RotatedLatLon(_))
-            && along_parallel == U32_MISSING
-            && self.optional_list_octet_size > 0;
-        Some(if rotated_reduced {
+        Some(if self.is_reduced_rotated() {
             // eccodes 2.34.1 has no gridType for it either (`section.3.def`
             // names `reduced_ll` on 3.0 only), so there is no oracle to read
             // it against.
@@ -1270,6 +1310,61 @@ impl GridDefinitionSection {
             };
             format!("the grid's {which} coded missing, so the grid has no size to decode")
         })
+    }
+
+    /// A template 3.1 grid with `Ni` coded missing and a list of points per
+    /// row: a reduced rotated lat/lon grid, which is valid GRIB2 that this
+    /// build does not read.
+    fn is_reduced_rotated(&self) -> bool {
+        matches!(self.template, GridTemplate::RotatedLatLon(t) if t.ni == U32_MISSING)
+            && self.optional_list_octet_size > 0
+    }
+
+    /// The refusal of a decode that needs this grid's size and finds none
+    /// ([`Self::dimensions`] is `None`), for a template that is laid out in
+    /// rows and columns.
+    ///
+    /// A template number this build does not model is
+    /// [`FieldglassError::UnsupportedSection`], whether Code Table 3.1 defines
+    /// it, reserves it or codes it missing: a later edition of the table can
+    /// define a reserved number, so the file may be valid and only not read
+    /// here (#1061). So is a reduced rotated lat/lon grid, and a reduced grid
+    /// whose list holds latitudes (Code Table 3.11 code 3). A list whose
+    /// interpretation Code Table 3.11 reserves is refused as `tables` decides
+    /// ([`Tables::reserved`]), and one coded missing is damage. A modeled
+    /// template with a count coded missing is [`FieldglassError::Parse`].
+    /// The text is [`Self::unshaped_reason`] except for a template number.
+    pub(crate) fn no_shape_refusal(&self, tables: Tables) -> FieldglassError {
+        if let GridTemplate::Unsupported(n) = self.template {
+            return FieldglassError::UnsupportedSection(format!(
+                "grid definition template 3.{n} is not one this build reads, so it has \
+                 no grid size to decode onto"
+            ));
+        }
+        let reason = self
+            .unshaped_reason()
+            .unwrap_or_else(|| "grid template has no declared dimensions".to_string());
+        let unread_list = self.reduced_rows().is_some()
+            && self.optional_list_octet_size > 0
+            && !self.list_counts_points();
+        if unread_list {
+            return match self.optional_list_interp {
+                LIST_IS_LATITUDES => FieldglassError::UnsupportedSection(reason),
+                255 => FieldglassError::Parse(reason),
+                v => tables.reserved(
+                    &format!(
+                        "the interpretation of the grid's list of numbers, {v}, is reserved \
+                         in Code Table 3.11"
+                    ),
+                    "0, no list; 1 and 2, numbers of points; and 3, latitudes",
+                ),
+            };
+        }
+        if self.is_reduced_rotated() {
+            FieldglassError::UnsupportedSection(reason)
+        } else {
+            FieldglassError::Parse(reason)
+        }
     }
 
     /// `(ni, nj)` if the grid has a raster shape. For a reduced grid `ni` is the
@@ -1674,13 +1769,14 @@ pub(crate) fn parse_grid_definition(
     bytes: &[u8],
 ) -> Result<GridDefinitionSection, FieldglassError> {
     let header = crate::section::parse_section_header(bytes)?;
-    parse_grid_definition_with_header(bytes, header)
+    parse_grid_definition_with_header(bytes, header, Tables::KNOWN)
 }
 
 /// Variant for callers that have already read the section header.
 pub(crate) fn parse_grid_definition_with_header(
     bytes: &[u8],
     header: SectionHeader,
+    tables: Tables,
 ) -> Result<GridDefinitionSection, FieldglassError> {
     if header.number != GDS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
@@ -1739,7 +1835,7 @@ pub(crate) fn parse_grid_definition_with_header(
         // head (spectralType / N / M / truncation-type); only the discarded
         // projection tail differs, so one parser serves all three.
         61..=63 => GridTemplate::BiFourier(parse_template_3_bf(payload)?),
-        150 => GridTemplate::Healpix(parse_template_3_150(payload)?),
+        150 => GridTemplate::Healpix(parse_template_3_150(payload, tables)?),
         101 => GridTemplate::Unstructured(parse_template_3_101(payload, num_data_points)?),
         other => GridTemplate::Unsupported(other),
     };
@@ -2190,7 +2286,7 @@ fn parse_template_3_101(
 /// §3.150 (HEALPix). Payload after the 16-octet shape-of-the-earth block and
 /// the resolution flags: `Nside`, the first rhomboid's longitude, the point
 /// position, the ordering, and the scanning mode — 28 octets in all.
-fn parse_template_3_150(p: &[u8]) -> Result<HealpixTemplate, FieldglassError> {
+fn parse_template_3_150(p: &[u8], tables: Tables) -> Result<HealpixTemplate, FieldglassError> {
     if p.len() < 28 {
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.150 needs 28 bytes of payload, got {}",
@@ -2231,6 +2327,23 @@ fn parse_template_3_150(p: &[u8]) -> Result<HealpixTemplate, FieldglassError> {
                 return Err(FieldglassError::Parse(format!(
                     "GDS template 3.150 states nested ordering with Nside {nside}, which is not a \
                      power of two"
+                )));
+            }
+            // Code table 3.12 reserves 192 to 254 for local use: valid, and
+            // not read here (#1061).
+            local @ 192..=254 => {
+                return Err(FieldglassError::UnsupportedSection(format!(
+                    "GDS template 3.150 states ordering {local}, which code table 3.12 \
+                     reserves for local use; only ring (0) and nested (1) are read"
+                )));
+            }
+            reserved @ 2..=191 if tables.reserved_may_be_defined().is_some() => {
+                return Err(FieldglassError::UnsupportedSection(format!(
+                    "GDS template 3.150 states ordering {reserved}, reserved in code table \
+                     3.12 as of version {} of the GRIB2 tables; {}, and only ring (0) and \
+                     nested (1) are read",
+                    Tables::KNOWN_VERSION,
+                    tables.reserved_may_be_defined().unwrap_or_default()
                 )));
             }
             other => {
@@ -2534,6 +2647,41 @@ mod tests {
         assert_eq!(gds.dimensions(), Some((16, 31)));
         assert_eq!(gds.bounds(), Some(CornerPair::new(60.0, 0.0, 0.0, 30.0)));
         assert_eq!(gds.template_name(), "rotated_latlon");
+    }
+
+    /// A grid with no size refuses a decode as damage only when a modeled
+    /// template codes a count missing. A template number this build does not
+    /// model, and a reduced rotated lat/lon grid, are valid and not read here
+    /// (#1061).
+    #[test]
+    fn a_grid_with_no_size_is_damaged_only_when_a_count_is_missing() {
+        let unread = |gds: &GridDefinitionSection| {
+            assert_eq!(gds.dimensions(), None);
+            matches!(
+                gds.no_shape_refusal(Tables::KNOWN),
+                FieldglassError::UnsupportedSection(_)
+            )
+        };
+        let mut gds = parse_grid_definition(&build_gds_3_0()).expect("parse 3.0");
+        gds.template = GridTemplate::Unsupported(204);
+        assert!(unread(&gds), "an unmodeled template number");
+
+        // Template 3.1 with Ni coded missing: with a list of points per row it
+        // is a reduced rotated grid, and without one its size is missing.
+        let mut p: Vec<u8> = Vec::new();
+        push_shape_of_earth(&mut p);
+        push_be(&mut p, U32_MISSING, 4); // Ni
+        push_be(&mut p, 31, 4); // Nj
+        p.extend_from_slice(&[0u8; 62]);
+        let mut bytes = wrap_gds(1, 16 * 31, &p);
+        let gds = parse_grid_definition(&bytes).expect("parse 3.1");
+        assert!(!unread(&gds), "Ni missing, no list");
+        assert!(
+            matches!(gds.no_shape_refusal(Tables::KNOWN), FieldglassError::Parse(m) if m.contains("coded missing"))
+        );
+        bytes[10] = 2;
+        let gds = parse_grid_definition(&bytes).expect("parse 3.1 with a list size");
+        assert!(unread(&gds), "a reduced rotated grid");
     }
 
     #[test]
