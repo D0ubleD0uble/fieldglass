@@ -45302,7 +45302,8 @@
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -45636,7 +45637,8 @@
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -45971,6 +45973,62 @@
             "variable": null
           },
           "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "grib2_rule/0/decode",
+      "fixture": "fieldglass-grib2/tests/fixtures/validator/bitmap_short.grib2",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "decode",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": 202,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": 6,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null,
+          "rule": "grib2.bitmap.length"
         }
       }
     },
@@ -49767,11 +49825,12 @@
             "byteOffset": 0,
             "fieldInMessage": null,
             "messageIndex": 0,
-            "section": null,
+            "section": 0,
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": "grib2.message.length"
         }
       }
     },
@@ -49874,14 +49933,15 @@
           "hasHelp": false,
           "hasMessage": true,
           "location": {
-            "byteOffset": 178,
+            "byteOffset": 160,
             "fieldInMessage": null,
             "messageIndex": 0,
-            "section": 7,
+            "section": 5,
             "template": "5.4",
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": "grib2.code-table.value"
         }
       }
     },
@@ -49984,14 +50044,15 @@
           "hasHelp": false,
           "hasMessage": true,
           "location": {
-            "byteOffset": 4555,
+            "byteOffset": 4502,
             "fieldInMessage": null,
             "messageIndex": 2,
-            "section": 7,
+            "section": 5,
             "template": "5.2",
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": "grib2.code-table.value"
         }
       }
     },
@@ -50039,14 +50100,15 @@
           "hasHelp": false,
           "hasMessage": true,
           "location": {
-            "byteOffset": 5656,
+            "byteOffset": 5601,
             "fieldInMessage": null,
             "messageIndex": 3,
-            "section": 7,
+            "section": 5,
             "template": "5.3",
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": "grib2.code-table.value"
         }
       }
     },
@@ -50156,7 +50218,8 @@
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -53662,7 +53725,8 @@
             "template": null,
             "variable": "all_nan"
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -53720,7 +53784,8 @@
             "template": null,
             "variable": "hole"
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -53778,7 +53843,8 @@
             "template": null,
             "variable": "infinite_end"
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -53964,7 +54030,8 @@
             "template": null,
             "variable": "masked"
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -56255,7 +56322,8 @@
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -58553,7 +58621,8 @@
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },
@@ -58608,7 +58677,8 @@
             "template": null,
             "variable": null
           },
-          "rangeRefusal": null
+          "rangeRefusal": null,
+          "rule": null
         }
       }
     },

@@ -24,6 +24,7 @@ use crate::pds::{
     PDS_SECTION_NUMBER, ProductDefinitionSection, parse_product_definition_with_header,
 };
 use crate::reduced_resolution::{RasterOptions, ReducedRaster};
+use crate::rules::{self, FindingStore};
 use crate::section::{SECTION_HEADER_LEN, SectionHeader, parse_section_header};
 use crate::spectral::{
     BiFourierCoefficients, SpectralCoefficients, decode_bifourier, decode_spectral_complex,
@@ -34,11 +35,11 @@ use fieldglass_core::bytes::{
 };
 use fieldglass_core::sht::SpectralTruncation;
 use fieldglass_core::{
-    FieldglassError, FieldglassErrorLocation, GlobalGrid, GridGeometry, StoredRuns,
-    SynthesizedField,
+    FieldglassError, FieldglassErrorLocation, Finding, GlobalGrid, GridGeometry, ReaderAction,
+    StoredRuns, SynthesizedField,
 };
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Hard cap on `ni · nj` for `decode_message_values`.
 ///
@@ -101,6 +102,8 @@ pub struct Grib2Message {
     pub(crate) pds: ProductDefinitionSection,
     /// Parsed Data Representation Section (Section 5) — required by spec.
     pub(crate) drs: DataRepresentationSection,
+    /// Where that §5 starts in the file, for a finding about it.
+    pub(crate) drs_offset: u64,
     /// Byte range of the Bit-Map Section (Section 6) whose bitmap applies to
     /// this field; see [`Self::bms_range`] for indicator 254.
     pub(crate) bms_range: ByteRange,
@@ -290,6 +293,42 @@ impl Grib2Message {
         at
     }
 
+    /// Where §3 is, for an error about the grid's points.
+    fn grid_location(&self) -> FieldglassErrorLocation {
+        let mut at = FieldglassErrorLocation::section(GDS_SECTION_NUMBER, self.gds.section_offset);
+        at.fill_from(&self.entry_location());
+        at
+    }
+
+    /// `e`, a refusal of §7's data, at §7 and naming the packing rule when
+    /// its check named none.
+    ///
+    /// A code-table value the decode refuses is in §5's template (Code
+    /// Tables 5.4 to 5.7) or §3's (3.25), and the refusal names which: it is
+    /// placed there, where the value is.
+    fn data_refusal(&self, e: FieldglassError) -> FieldglassError {
+        if e.rule()
+            .is_some_and(|r| std::ptr::eq(r, &rules::CODE_TABLE))
+        {
+            let mut place = if e.location().and_then(|l| l.section) == Some(GDS_SECTION_NUMBER) {
+                FieldglassErrorLocation::section(GDS_SECTION_NUMBER, self.gds.section_offset)
+                    .with_template(GDS_SECTION_NUMBER, self.gds.template_number)
+            } else {
+                FieldglassErrorLocation::section(DRS_SECTION_NUMBER, self.drs_offset)
+                    .with_template(DRS_SECTION_NUMBER, self.drs.template_number)
+            };
+            place.fill_from(&self.entry_location());
+            return e.at(place);
+        }
+        rules::in_section(e, DS_SECTION_NUMBER, self.ds_range.start).at(self.data_location())
+    }
+
+    /// `e`, a refusal of the bit map, at the §6 that applies and naming the
+    /// bit-map rule when its check named none.
+    fn bitmap_refusal(&self, e: FieldglassError) -> FieldglassError {
+        rules::in_section(e, BMS_SECTION_NUMBER, self.bms_range.start).at(self.bitmap_location())
+    }
+
     /// Where §7 is, and the §5 template its data is packed by, for an error
     /// about the data (#1072).
     fn data_location(&self) -> FieldglassErrorLocation {
@@ -404,6 +443,9 @@ pub struct Grib2Reader<S = Vec<u8>> {
     source: S,
     /// Every message in the file, in the order they appear in it.
     pub(crate) messages: Vec<Grib2Message>,
+    /// What the reader repaired or read past, on open and in the decodes made
+    /// since (ADR-0022): [`findings`](Self::findings).
+    pub(crate) findings: Mutex<FindingStore>,
 }
 
 impl Grib2Reader<Vec<u8>> {
@@ -432,8 +474,122 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// with a sidecar index rather than a scan. For that case see
     /// [`from_message_at`](Self::from_message_at).
     pub fn from_source(source: S) -> Result<Self, FieldglassError> {
-        let messages = scan_messages(&source)?;
-        Ok(Self { source, messages })
+        let mut store = FindingStore::default();
+        let messages = scan_messages(&source, &mut store, false)?;
+        Ok(Self::with_findings(source, messages, store))
+    }
+
+    /// A reader of `messages` in `source`, holding what the scan found.
+    pub(crate) fn with_findings(
+        source: S,
+        messages: Vec<Grib2Message>,
+        store: FindingStore,
+    ) -> Self {
+        Self {
+            source,
+            messages,
+            findings: Mutex::new(store),
+        }
+    }
+
+    /// What the reader found wrong in the file and read anyway, each a
+    /// [`Finding`] naming the rule it broke ([`RULES`](crate::RULES)), in
+    /// the order it met them (ADR-0022, #2004).
+    ///
+    /// First the scan's, from open: bytes outside any message, a template
+    /// number its code table reserves, §5's count of values where no bit map
+    /// applies, and a §7 that runs over the `7777`. Then those of the decodes
+    /// made since, once per entry however often it was decoded: §5's count of
+    /// values against the points a bit map sets. A refusal is not here: the
+    /// open or the decode returned it as an error.
+    /// [`validate`](Self::validate) reports every message's refusals as well,
+    /// and decodes every field.
+    ///
+    /// At most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
+    /// rule; the last of those counts the rest in [`Finding::unlisted`].
+    pub fn findings(&self) -> Vec<Finding> {
+        self.store().findings()
+    }
+
+    /// The findings store, through a poisoned lock as well: a panic in
+    /// another thread's decode leaves the findings it recorded valid.
+    pub(crate) fn store(&self) -> std::sync::MutexGuard<'_, FindingStore> {
+        self.findings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Validate every message in `source`: what
+    /// [`from_source`](Self::from_source) checks, continued past a message it
+    /// refuses, and a decode of every field (ADR-0022 decisions 4 and 6,
+    /// #2004).
+    ///
+    /// The checks are the reader's own, so the rules this reports are the
+    /// rules the reader enforces. A message the scan refuses is one `fatal`
+    /// finding, and the scan goes on at the message's end when its `7777` is
+    /// where its length says, or else searches on from its second byte for
+    /// the next `GRIB`, and the finding says where that led: the letters
+    /// `GRIB` inside packed data can be found that way. A field whose decode
+    /// the reader refuses is one `fatal` finding. A template this build does
+    /// not decode is not a finding, since the file breaks no rule. With them
+    /// come the repairs and oddities [`findings`](Self::findings) lists, from
+    /// the scan and from the decode of every field.
+    ///
+    /// The scan's findings first, then the decodes', each in the order met,
+    /// at most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
+    /// rule. An empty list means no check of this reader failed.
+    ///
+    /// A finding's `message_index` counts the entries read, so a refused
+    /// message has the index the next entry read takes; its `byte_offset`
+    /// tells the two apart.
+    ///
+    /// # Errors
+    ///
+    /// A failure of the source rather than of the file:
+    /// [`FieldglassError::ShortRead`], [`FieldglassError::Io`],
+    /// [`FieldglassError::NotFetched`] or [`FieldglassError::Canceled`]. A
+    /// broken file is reported as findings, never as an error.
+    pub fn validate(source: S) -> Result<Vec<Finding>, FieldglassError> {
+        let mut store = FindingStore::default();
+        let messages = scan_messages(&source, &mut store, true)?;
+        let reader = Self::with_findings(source, messages, store);
+        let mut refusals = Vec::new();
+        for index in 0..reader.messages.len() {
+            match reader.decode_any(index) {
+                Err(e) if rules::is_finding(&e) => {
+                    refusals.push(rules::refused(&e, &reader.source));
+                }
+                Err(e) if is_transport(&e) => return Err(e),
+                _ => {}
+            }
+        }
+        let mut store = reader
+            .findings
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        store.extend(refusals);
+        Ok(store.findings())
+    }
+
+    /// Decode entry `index` by the route its kind of field takes, for
+    /// [`validate`](Self::validate): coefficients for spherical harmonics and
+    /// bi-Fourier, the matrix for template 5.1 with matrix bit maps, values
+    /// for every other grid.
+    fn decode_any(&self, index: usize) -> Result<(), FieldglassError> {
+        let msg = &self.messages[index];
+        if msg.gds.spherical_harmonic().is_some() {
+            self.decode_spectral_message(index).map(drop)
+        } else if msg.gds.bifourier().is_some() {
+            self.decode_bifourier_message(index).map(drop)
+        } else if msg
+            .drs
+            .matrix_simple()
+            .is_some_and(|t| t.matrix_bitmaps_present != 0)
+        {
+            self.decode_matrix_message(index).map(drop)
+        } else {
+            self.decode_message_values(index).map(drop)
+        }
     }
 
     /// Read the one message whose `GRIB` magic sits at `offset`, without
@@ -451,8 +607,11 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// Errors, rather than searching, when `offset` is not the start of an
     /// edition-2 message.
     pub fn from_message_at(source: S, offset: u64) -> Result<Self, FieldglassError> {
-        let messages = read_message_at(&source, offset, 0)?;
-        Ok(Self { source, messages })
+        let mut found = Vec::new();
+        let messages = read_message_at(&source, offset, 0, &mut found)?;
+        let mut store = FindingStore::default();
+        store.extend(found);
+        Ok(Self::with_findings(source, messages, store))
     }
 
     /// Where the reader's bytes come from.
@@ -564,6 +723,8 @@ impl<S: ByteSource> Grib2Reader<S> {
                         "HEALPix Nside {} implies more points than this platform can address",
                         t.nside
                     ))
+                    .at(msg.grid_location())
+                    .breaking(&rules::POINT_LIMIT)
                 })?;
                 // No rows to alternate: HEALPix is one list of pixels, so the
                 // boustrophedonic undo below has nothing to act on.
@@ -589,12 +750,16 @@ impl<S: ByteSource> Grib2Reader<S> {
                         "reduced grid raster {width}×{} overflows usize",
                         pl.len()
                     ))
+                    .at(msg.grid_location())
+                    .breaking(&rules::POINT_LIMIT)
                 })?;
                 if raster > MAX_GRID_POINTS {
                     return Err(FieldglassError::Parse(format!(
                         "reduced grid expands to a raster of {raster} points, \
                          exceeding the cap of {MAX_GRID_POINTS}"
-                    )));
+                    ))
+                    .at(msg.grid_location())
+                    .breaking(&rules::POINT_LIMIT));
                 }
                 // No single column count: the rows are of differing width, so
                 // the boustrophedonic undo below has nothing uniform to act on.
@@ -604,14 +769,19 @@ impl<S: ByteSource> Grib2Reader<S> {
                 // A count coded missing is named as what it is, never as the
                 // `4294967295` its octets hold (#1760); a template this build
                 // does not model is `UnsupportedSection` (#1061).
-                let (ni, nj) = msg
-                    .gds
-                    .dimensions()
-                    .ok_or_else(|| msg.gds.no_shape_refusal(msg.tables()))?;
+                let (ni, nj) = msg.gds.dimensions().ok_or_else(|| {
+                    rules::in_section(
+                        msg.gds.no_shape_refusal(msg.tables()),
+                        GDS_SECTION_NUMBER,
+                        msg.gds.section_offset,
+                    )
+                })?;
                 // checked_mul guards 32-bit usize overflow; MAX_GRID_POINTS
                 // guards OOM.
                 let count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
                     FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
+                        .at(msg.grid_location())
+                        .breaking(&rules::POINT_LIMIT)
                 })?;
                 (format!("grid dimensions {ni}×{nj}"), count, Some((ni, nj)))
             }
@@ -619,7 +789,9 @@ impl<S: ByteSource> Grib2Reader<S> {
         if expected_count > MAX_GRID_POINTS {
             return Err(FieldglassError::Parse(format!(
                 "{shape} = {expected_count} points exceeds cap of {MAX_GRID_POINTS}"
-            )));
+            ))
+            .at(msg.grid_location())
+            .breaking(&rules::POINT_LIMIT));
         }
         // The grid geometry (ni×nj) must agree with the point count the GDS
         // declares for itself (§3 octets 7–10). A mismatch means the grid
@@ -648,33 +820,53 @@ impl<S: ByteSource> Grib2Reader<S> {
             )));
         }
         if expected_count != msg.gds.num_data_points as usize {
+            // A reduced grid's count is its `PL` list's sum; any other's, the
+            // points its template defines.
+            let rule = if msg.gds.points_per_row().is_some() {
+                &rules::PL_SUM
+            } else {
+                &rules::POINT_COUNT
+            };
             return Err(FieldglassError::Parse(format!(
                 "{shape} = {expected_count} points disagree with the \
                  GDS-declared {} data points",
                 msg.gds.num_data_points
-            )));
+            ))
+            .at(msg.grid_location())
+            .breaking(rule));
         }
 
         // §6 BMS — decode the bitmap once (or skip it when indicator == 255).
         // §6 and §7 are one batch, so a remote source is asked once for the
         // message rather than once per section.
         let bms_bytes = self.prefetch_then_read(&[msg.bms_range, msg.ds_range])?;
-        let bms_header =
-            parse_section_header(&bms_bytes).map_err(|e| e.at(msg.bitmap_location()))?;
+        let bms_header = parse_section_header(&bms_bytes).map_err(|e| msg.bitmap_refusal(e))?;
         let bms = parse_bit_map_with_header(&bms_bytes, bms_header, expected_count)
-            .map_err(|e| e.at(msg.bitmap_location()))?;
+            .map_err(|e| msg.bitmap_refusal(e))?;
         let bitmap = if bms.has_inline_bitmap() {
             Some(bms.bitmap.as_slice())
         } else {
             None
         };
+        // §5's count of values against the points the bit map sets, counted
+        // here, where the bit map is read (the scan held it to §3's points
+        // where none applies). The decode reads the bit map's count.
+        if let Some(b) = bitmap {
+            let set = b.iter().filter(|&&p| p).count();
+            let points = u32::try_from(set).unwrap_or(u32::MAX);
+            if let Some(f) = stale_value_count(&msg.gds, &msg.drs, msg.drs_offset, points, true) {
+                let place = msg.entry_location();
+                self.store()
+                    .push_once(&rules::DATA_COUNT, message_index, || relocated(f, &place));
+            }
+        }
 
         // §7 DS — strip the section header, hand the packed bytes to the
         // packing decoder selected by §5.
         let ds_bytes = read_exact(&self.source, msg.ds_range)?;
-        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| msg.data_refusal(e))?;
         let ds_payload =
-            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| msg.data_refusal(e))?;
         // The DRS template is small for every packing except run-length, whose
         // level table is heap-allocated; `decode_message_values` runs once per
         // message render (not per point), so the clone is not on any hot path.
@@ -685,7 +877,7 @@ impl<S: ByteSource> Grib2Reader<S> {
             expected_count,
             msg.tables(),
         )
-        .map_err(|e| e.at(msg.data_location()))?;
+        .map_err(|e| msg.data_refusal(e))?;
         // The runs the message stored, which is what both boustrophedonic
         // undos below step by — decided once here rather than re-derived by
         // each. `None` is the shape with no rows at all: HEALPix is one list of
@@ -969,18 +1161,24 @@ impl<S: ByteSource> Grib2Reader<S> {
         // a corrupted `ni`/`nj` names a grid the file has no data for.
         let full_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
+                .at(msg.grid_location())
+                .breaking(&rules::POINT_LIMIT)
         })?;
         if full_count > MAX_GRID_POINTS {
             return Err(FieldglassError::Parse(format!(
                 "grid dimensions {ni}×{nj} = {full_count} points exceeds cap of {MAX_GRID_POINTS}"
-            )));
+            ))
+            .at(msg.grid_location())
+            .breaking(&rules::POINT_LIMIT));
         }
         if full_count != msg.gds.num_data_points as usize {
             return Err(FieldglassError::Parse(format!(
                 "grid dimensions {ni}×{nj} = {full_count} points disagree with the \
                  GDS-declared {} data points",
                 msg.gds.num_data_points
-            )));
+            ))
+            .at(msg.grid_location())
+            .breaking(&rules::POINT_COUNT));
         }
 
         // §6's indicator byte, and nothing else. `parse_bit_map_with_header`
@@ -1057,27 +1255,26 @@ impl<S: ByteSource> Grib2Reader<S> {
         // message, and for a prefix whose §7 reached its declared length.
         let (level, ds_payload, strict) = match ask {
             Ask::Exactly(reduction) => {
-                let ds_header =
-                    parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+                let ds_header = parse_section_header(&ds_bytes).map_err(|e| msg.data_refusal(e))?;
                 let payload = parse_data_section_body(&ds_bytes, ds_header)
-                    .map_err(|e| e.at(msg.data_location()))?;
+                    .map_err(|e| msg.data_refusal(e))?;
                 (reduction, payload, true)
             }
             // A §7 at its declared length holds every level there is, and what
             // it lacks more bytes will not bring, so it is decoded at the level
             // asked as the whole message's is, refusals included: an empty one
             // is a damaged message, not one still arriving.
-            Ask::Prefix(requested) => match partial_data_section_payload(&ds_bytes)
-                .map_err(|e| e.at(msg.data_location()))?
-            {
-                (payload, true) => (requested, payload, true),
-                (payload, false) => (
-                    jpeg2000_prefix_level(payload, jpeg, requested)
-                        .map_err(|e| e.at(msg.data_location()))?,
-                    payload,
-                    false,
-                ),
-            },
+            Ask::Prefix(requested) => {
+                match partial_data_section_payload(&ds_bytes).map_err(|e| msg.data_refusal(e))? {
+                    (payload, true) => (requested, payload, true),
+                    (payload, false) => (
+                        jpeg2000_prefix_level(payload, jpeg, requested)
+                            .map_err(|e| msg.data_refusal(e))?,
+                        payload,
+                        false,
+                    ),
+                }
+            }
         };
         let coarse = geometry.subsampled(level).ok_or_else(|| {
             FieldglassError::UnsupportedSection(format!(
@@ -1095,7 +1292,7 @@ impl<S: ByteSource> Grib2Reader<S> {
             // that they hold all of it.
             decode_jpeg2000_level(ds_payload, jpeg, level, coarse_ni, coarse_nj, false)
         }
-        .map_err(|e| e.at(msg.data_location()))?;
+        .map_err(|e| msg.data_refusal(e))?;
         ReducedRaster::new(values, coarse_ni, coarse_nj, coarse, level)
     }
 
@@ -1138,11 +1335,15 @@ impl<S: ByteSource> Grib2Reader<S> {
             .ok_or_else(|| msg.gds.no_shape_refusal(msg.tables()))?;
         let expected_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
+                .at(msg.grid_location())
+                .breaking(&rules::POINT_LIMIT)
         })?;
         if expected_count > MAX_GRID_POINTS {
             return Err(FieldglassError::Parse(format!(
                 "grid {ni}×{nj} = {expected_count} points exceeds cap of {MAX_GRID_POINTS}"
-            )));
+            ))
+            .at(msg.grid_location())
+            .breaking(&rules::POINT_LIMIT));
         }
         // Keep the ni×nj geometry and the GDS-declared point count in agreement,
         // like the scalar path — a corrupted ni/nj naming a huge grid unbacked by
@@ -1152,14 +1353,15 @@ impl<S: ByteSource> Grib2Reader<S> {
                 "grid dimensions {ni}×{nj} = {expected_count} points disagree with the \
                  GDS-declared {} data points",
                 msg.gds.num_data_points
-            )));
+            ))
+            .at(msg.grid_location())
+            .breaking(&rules::POINT_COUNT));
         }
 
         let bms_bytes = self.prefetch_then_read(&[msg.bms_range, msg.ds_range])?;
-        let bms_header =
-            parse_section_header(&bms_bytes).map_err(|e| e.at(msg.bitmap_location()))?;
+        let bms_header = parse_section_header(&bms_bytes).map_err(|e| msg.bitmap_refusal(e))?;
         let bms = parse_bit_map_with_header(&bms_bytes, bms_header, expected_count)
-            .map_err(|e| e.at(msg.bitmap_location()))?;
+            .map_err(|e| msg.bitmap_refusal(e))?;
         let bitmap = if bms.has_inline_bitmap() {
             Some(bms.bitmap.as_slice())
         } else {
@@ -1167,11 +1369,11 @@ impl<S: ByteSource> Grib2Reader<S> {
         };
 
         let ds_bytes = read_exact(&self.source, msg.ds_range)?;
-        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| msg.data_refusal(e))?;
         let ds_payload =
-            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| msg.data_refusal(e))?;
         let values = crate::matrix::decode_matrix_of_values(ds_payload, t, bitmap, expected_count)
-            .map_err(|e| e.at(msg.data_location()))?;
+            .map_err(|e| msg.data_refusal(e))?;
         Ok(MatrixField {
             ni: ni as usize,
             nj: nj as usize,
@@ -1211,9 +1413,9 @@ impl<S: ByteSource> Grib2Reader<S> {
         })?;
 
         let ds_bytes = self.prefetch_then_read(&[msg.ds_range])?;
-        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| msg.data_refusal(e))?;
         let ds_payload =
-            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| msg.data_refusal(e))?;
 
         let mut coefficients = if let Some(t) = msg.drs.spectral_simple() {
             decode_spectral_simple(ds_payload, t, sh.j, sh.k, sh.m)
@@ -1226,7 +1428,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 msg.drs.template_name()
             )))
         }
-        .map_err(|e| e.at(msg.data_location()))?;
+        .map_err(|e| msg.data_refusal(e))?;
         coefficients.counts_disagree =
             spectral_counts_disagree(sh, msg.gds.num_data_points, &msg.drs, ds_payload.len());
         Ok(coefficients)
@@ -1647,9 +1849,9 @@ impl<S: ByteSource> Grib2Reader<S> {
         })?;
 
         let ds_bytes = self.prefetch_then_read(&[msg.ds_range])?;
-        let ds_header = parse_section_header(&ds_bytes).map_err(|e| e.at(msg.data_location()))?;
+        let ds_header = parse_section_header(&ds_bytes).map_err(|e| msg.data_refusal(e))?;
         let ds_payload =
-            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| e.at(msg.data_location()))?;
+            parse_data_section_body(&ds_bytes, ds_header).map_err(|e| msg.data_refusal(e))?;
 
         decode_bifourier(
             ds_payload,
@@ -1658,7 +1860,7 @@ impl<S: ByteSource> Grib2Reader<S> {
             msg.drs.num_data_points as usize,
             msg.tables(),
         )
-        .map_err(|e| e.at(msg.data_location()))
+        .map_err(|e| msg.data_refusal(e))
     }
 }
 
@@ -1761,12 +1963,12 @@ impl MessagePrefix {
     pub fn parse(bytes: Vec<u8>) -> Result<Self, FieldglassError> {
         let is = parse_indicator(&read_head(&bytes, 0, INDICATOR_SECTION_LEN)?)?;
         let whole = is.total_length <= bytes.len() as u64;
-        let messages = read_message(&bytes, 0, 0, !whole)?;
+        let mut found = Vec::new();
+        let messages = read_message(&bytes, 0, 0, !whole, &mut found)?;
+        let mut store = FindingStore::default();
+        store.extend(found);
         Ok(Self {
-            reader: Grib2Reader {
-                source: bytes,
-                messages,
-            },
+            reader: Grib2Reader::with_findings(bytes, messages, store),
             whole,
         })
     }
@@ -1823,19 +2025,135 @@ fn is_edition_2_indicator(window: &[u8]) -> bool {
     &window[..4] == b"GRIB" && window[7] == GRIB2_EDITION
 }
 
-fn scan_messages<S: ByteSource + ?Sized>(source: &S) -> Result<Vec<Grib2Message>, FieldglassError> {
+/// Whether `e` is the source failing rather than the file: a validating scan
+/// stops on these, since what follows cannot be read either.
+fn is_transport(e: &FieldglassError) -> bool {
+    matches!(
+        e.kind(),
+        FieldglassError::Io(_)
+            | FieldglassError::ShortRead { .. }
+            | FieldglassError::NotFetched { .. }
+            | FieldglassError::Canceled
+    )
+}
+
+/// Every edition-2 message in `source`, with what the scan found wrong and
+/// read past recorded in `store`.
+///
+/// Normally the first message that fails is the error. With `validate` set,
+/// a message that breaks a rule is recorded as a `fatal` finding instead and
+/// the scan goes on (ADR-0022 decision 6): at the message's end when its
+/// `7777` is where its length says, or else from its second byte, searching
+/// for the next `GRIB`. The checks are the same either way; only what follows
+/// a failure differs.
+fn scan_messages<S: ByteSource + ?Sized>(
+    source: &S,
+    store: &mut FindingStore,
+    validate: bool,
+) -> Result<Vec<Grib2Message>, FieldglassError> {
     let mut messages = Vec::new();
     let mut from = 0u64;
-    while let Some(offset) =
-        find_forward(source, from, INDICATOR_SECTION_LEN, is_edition_2_indicator)?
-    {
-        let fields = read_message_at(source, offset, messages.len())?;
-        // `read_message_at` has checked that the message ends inside the
-        // source, so this cannot overflow, and it returns at least one field.
-        from = offset + fields[0].is.total_length;
-        messages.extend(fields);
+    // A refused message the scan could not find the end of: its finding
+    // waits to say where the search for the next one led.
+    let mut searching: Option<Finding> = None;
+    loop {
+        let next = find_forward(source, from, INDICATOR_SECTION_LEN, is_edition_2_indicator)?;
+        if let Some(finding) = searching.take() {
+            let resumed = match next {
+                Some(at) => format!(
+                    "; its end could not be found, so the scan searched on from byte {from} for \
+                     the next `GRIB` and resumed at byte {at}"
+                ),
+                None => format!(
+                    "; its end could not be found, and no edition-2 `GRIB` follows byte {from}, \
+                     so the scan stopped there"
+                ),
+            };
+            let message = format!("{}{resumed}", finding.message());
+            store.push(finding.rule(), || rebuild(&finding, message));
+        } else {
+            let gap_end = next.unwrap_or_else(|| source.size());
+            if gap_end > from {
+                store.push(&rules::OUTSIDE_MESSAGE, || outside(from, gap_end));
+            }
+        }
+        let Some(offset) = next else { break };
+        let mut found = Vec::new();
+        match read_message_at(source, offset, messages.len(), &mut found) {
+            Ok(fields) => {
+                // `read_message_at` has checked that the message ends inside
+                // the source, so this cannot overflow, and it returns at least
+                // one field.
+                from = offset + fields[0].is.total_length;
+                messages.extend(fields);
+                store.extend(found);
+            }
+            Err(e) if validate && rules::is_finding(&e) => {
+                let finding = rules::refused(&e, source);
+                if let Some(end) = delimited_end(source, offset) {
+                    store.push(finding.rule(), || finding);
+                    from = end;
+                } else {
+                    searching = Some(finding);
+                    from = offset + 1;
+                }
+            }
+            Err(e) => return Err(e),
+        }
     }
     Ok(messages)
+}
+
+/// `finding` with `message` in place of its own.
+fn rebuild(finding: &Finding, message: String) -> Finding {
+    let mut out = Finding::new(
+        finding.rule(),
+        finding.action(),
+        finding.location().clone(),
+        message,
+    );
+    if let Some(n) = finding.byte_length() {
+        out = out.with_byte_length(n);
+    }
+    if let Some(v) = finding.found() {
+        out = out.with_found(v);
+    }
+    if let Some(v) = finding.expected() {
+        out = out.with_expected(v);
+    }
+    out
+}
+
+/// The finding for bytes `from..to`, which are not part of an edition-2
+/// message.
+fn outside(from: u64, to: u64) -> Finding {
+    Finding::new(
+        &rules::OUTSIDE_MESSAGE,
+        ReaderAction::Ignored,
+        FieldglassErrorLocation::default().at_offset(from),
+        format!(
+            "{} bytes from byte {from} are not part of an edition-2 GRIB message and were not \
+             read",
+            to - from
+        ),
+    )
+    .with_byte_length(to - from)
+}
+
+/// Where the message at `offset` ends, when its §0 states a length that ends
+/// within the source on a `7777`: the next message is looked for there,
+/// whatever went wrong inside this one.
+fn delimited_end<S: ByteSource + ?Sized>(source: &S, offset: u64) -> Option<u64> {
+    let is = parse_indicator(&read_head(source, offset, INDICATOR_SECTION_LEN).ok()?).ok()?;
+    if is.total_length < INDICATOR_SECTION_LEN as u64 + END_SECTION_LEN as u64 {
+        return None;
+    }
+    let end = offset.checked_add(is.total_length)?;
+    if end > source.size() {
+        return None;
+    }
+    let tail = read_at(source, end - END_SECTION_LEN as u64, END_SECTION_LEN).ok()?;
+    (*tail == *b"7777").then_some(end)
 }
 
 /// The common 5-byte header of the section at the cursor.
@@ -1869,8 +2187,9 @@ fn read_message_at<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     first_index: usize,
+    found: &mut Vec<Finding>,
 ) -> Result<Vec<Grib2Message>, FieldglassError> {
-    read_message(source, offset, first_index, false)
+    read_message(source, offset, first_index, false, found)
 }
 
 /// [`read_message_at`], and with `prefix` set the same walk over a message the
@@ -1888,13 +2207,17 @@ fn read_message_at<S: ByteSource + ?Sized>(
 /// section's number and offset, as a [`FieldglassErrorLocation`] (#1072). A failure in
 /// a repeated field names that field's entry and its place in the message
 /// (#1840).
+///
+/// What the walk repairs or reads past is pushed to `found`, each a finding
+/// in the entry it is about; a caller keeps them only if the message is read.
 fn read_message<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,
     first_index: usize,
     prefix: bool,
+    found: &mut Vec<Finding>,
 ) -> Result<Vec<Grib2Message>, FieldglassError> {
-    read_sections(source, offset, first_index, prefix)
+    read_sections(source, offset, first_index, prefix, found)
         .map_err(|e| e.at(FieldglassErrorLocation::message(first_index).at_offset(offset)))
 }
 
@@ -1919,17 +2242,22 @@ fn read_sections<S: ByteSource + ?Sized>(
     offset: u64,
     first_index: usize,
     prefix: bool,
+    found: &mut Vec<Finding>,
 ) -> Result<Vec<Grib2Message>, FieldglassError> {
     let size = source.size();
+    let section_0 = FieldglassErrorLocation::section(0, offset);
     // Checks the magic and the edition itself, so an offset handed in directly
     // rather than found by the scan is held to both.
-    let is = parse_indicator(&read_head(source, offset, INDICATOR_SECTION_LEN)?)?;
+    let is = parse_indicator(&read_head(source, offset, INDICATOR_SECTION_LEN)?)
+        .map_err(|e| e.at(section_0.clone()))?;
 
     if is.total_length < INDICATOR_SECTION_LEN as u64 + END_SECTION_LEN as u64 {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset} declares an impossibly small length {}",
             is.total_length
-        )));
+        ))
+        .at(section_0)
+        .breaking(&rules::MESSAGE_LENGTH));
     }
 
     // `total_length` is an attacker-controlled u64; a value near u64::MAX
@@ -1946,7 +2274,9 @@ fn read_sections<S: ByteSource + ?Sized>(
                 "message at offset {offset} claims length {} but only {} bytes remain",
                 is.total_length,
                 size.saturating_sub(offset)
-            )));
+            ))
+            .at(section_0)
+            .breaking(&rules::MESSAGE_LENGTH));
         }
     };
 
@@ -1957,7 +2287,9 @@ fn read_sections<S: ByteSource + ?Sized>(
     if msg_end < END_SECTION_LEN as u64 {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset} ends before its trailing 7777 marker"
-        )));
+        ))
+        .at(section_0)
+        .breaking(&rules::MESSAGE_LENGTH));
     }
 
     // Trailing 4-byte End Section "7777", which a prefix cut short has not
@@ -1966,7 +2298,12 @@ fn read_sections<S: ByteSource + ?Sized>(
     if whole && &*read_at(source, msg_end - END_SECTION_LEN as u64, END_SECTION_LEN)? != b"7777" {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset} is missing trailing 7777 marker"
-        )));
+        ))
+        .at(FieldglassErrorLocation::section(
+            8,
+            msg_end - END_SECTION_LEN as u64,
+        ))
+        .breaking(&rules::END_MARKER));
     }
     // Where §8 begins: the sections of every field end there.
     let end_section = msg_end - END_SECTION_LEN as u64;
@@ -1987,11 +2324,16 @@ fn read_sections<S: ByteSource + ?Sized>(
             "message at offset {offset}: expected IDS (section {IDS_SECTION_NUMBER}) \
              immediately after IS, got section {}",
             ids_header.number
-        )));
+        ))
+        .at(FieldglassErrorLocation::section(
+            IDS_SECTION_NUMBER,
+            ids_offset,
+        ))
+        .breaking(&rules::SECTION_ORDER));
     }
     let at = cursor.position();
     let ids = parse_identification_with_header(section_bytes(&mut cursor, ids_header)?, ids_header)
-        .map_err(|e| e.at(FieldglassErrorLocation::section(IDS_SECTION_NUMBER, at)))?;
+        .map_err(|e| rules::in_section(e, IDS_SECTION_NUMBER, at))?;
     // Every `parse_*_with_header` below has held its declared length to the
     // bytes left in the message, so each skip stays inside it.
     cursor.skip(ids_header.length as usize)?;
@@ -2006,6 +2348,8 @@ fn read_sections<S: ByteSource + ?Sized>(
         bitmap: None,
     };
     let mut fields: Vec<Grib2Message> = Vec::new();
+    // Each field's repairs, with its entry and its place in the message.
+    let mut field_findings: Vec<(usize, u32, Finding)> = Vec::new();
     loop {
         let field = u32::try_from(fields.len() + 1).unwrap_or(u32::MAX);
         let entry = first_index + fields.len();
@@ -2018,14 +2362,28 @@ fn read_sections<S: ByteSource + ?Sized>(
             &mut inherited,
             Tables::of(ids.master_tables_version),
         );
+        // A repair a field's walk records names its entry, and its field when
+        // the message turns out to carry more than one, which is known only
+        // once the walk is done: see below.
         // A field after the first names its entry and its place in the
         // message, so the error points at the field that failed (#1840). The
         // first field's errors are the message's, as they always were.
-        let (pds, drs, bms_range, ds_range) = if field > 1 {
+        let read = if field > 1 {
             read.map_err(|e| e.at(FieldglassErrorLocation::message(entry).in_field(field)))?
         } else {
             read?
         };
+        let FieldRead {
+            pds,
+            drs,
+            drs_offset,
+            bms_range,
+            ds_range,
+            repairs,
+        } = read;
+        for f in repairs {
+            field_findings.push((entry, field, f));
+        }
         // An `Arc` clone: the fields a §3 applies to share it.
         let gds = Arc::clone(
             inherited
@@ -2043,6 +2401,7 @@ fn read_sections<S: ByteSource + ?Sized>(
             gds,
             pds,
             drs,
+            drs_offset,
             bms_range,
             ds_range,
             multi_field: false,
@@ -2055,12 +2414,57 @@ fn read_sections<S: ByteSource + ?Sized>(
         }
         cursor.skip(ds_range.len as usize)?;
     }
-    if fields.len() > 1 {
+    let multi = fields.len() > 1;
+    if multi {
         for f in &mut fields {
             f.multi_field = true;
         }
     }
+    for (entry, field, f) in field_findings {
+        let mut place = FieldglassErrorLocation::message(entry);
+        if multi {
+            place = place.in_field(field);
+        }
+        found.push(relocated(f, &place));
+    }
     Ok(fields)
+}
+
+/// `finding` with each place `outer` names that its own location does not.
+fn relocated(finding: Finding, outer: &FieldglassErrorLocation) -> Finding {
+    let mut place = finding.location().clone();
+    place.fill_from(outer);
+    let mut out = Finding::new(
+        finding.rule(),
+        finding.action(),
+        place,
+        finding.message().to_string(),
+    );
+    if let Some(n) = finding.byte_length() {
+        out = out.with_byte_length(n);
+    }
+    if let Some(v) = finding.found() {
+        out = out.with_found(v);
+    }
+    if let Some(v) = finding.expected() {
+        out = out.with_expected(v);
+    }
+    if let Some(v) = finding.used() {
+        out = out.with_used(v);
+    }
+    out
+}
+
+/// What [`read_field`] reads of one field: its own §4 and §5, where §5
+/// starts, the §6 whose bitmap applies, §7, and what it found to repair or
+/// read past, not yet placed in an entry.
+struct FieldRead {
+    pds: ProductDefinitionSection,
+    drs: DataRepresentationSection,
+    drs_offset: u64,
+    bms_range: ByteRange,
+    ds_range: ByteRange,
+    repairs: Vec<Finding>,
 }
 
 /// The header of section `wanted` of a repeated field, refusing a repeat cut
@@ -2081,11 +2485,31 @@ fn repeat_header<S: ByteSource + ?Sized>(
     if field > 1 && cursor.position() >= end_section {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset}: field {field} reaches the end section before its \
-             section {wanted}; a repeated field carries every section up to 7 (FM 92 \
-             regulation 92.1.3), so the message is cut short"
-        )));
+             section {wanted}; a repeated field carries every section up to 7 (FM 92 code \
+             form, Note 4), so the message is cut short"
+        ))
+        .at(FieldglassErrorLocation::section(8, end_section))
+        .breaking(&rules::SECTION_REPEAT));
     }
-    section_header(cursor)
+    let at = cursor.position();
+    section_header(cursor).map_err(|e| {
+        e.at(FieldglassErrorLocation::section(wanted, at))
+            .breaking(&rules::SECTION_LENGTH)
+    })
+}
+
+/// The refusal for the section header at `at`, numbered `got`, where section
+/// `wanted` belongs: in a repeat after the first field, a fault of the
+/// repeat; else of the order of a message's sections.
+fn out_of_order(field: u32, wanted: u8, at: u64, detail: String) -> FieldglassError {
+    let rule = if field > 1 {
+        &rules::SECTION_REPEAT
+    } else {
+        &rules::SECTION_ORDER
+    };
+    FieldglassError::Parse(detail)
+        .at(FieldglassErrorLocation::section(wanted, at))
+        .breaking(rule)
 }
 
 /// One field's sections, from the cursor up to and including §7's header: §2
@@ -2104,24 +2528,23 @@ fn read_field<S: ByteSource + ?Sized>(
     whole: bool,
     inherited: &mut Inherited,
     tables: Tables,
-) -> Result<
-    (
-        ProductDefinitionSection,
-        DataRepresentationSection,
-        ByteRange,
-        ByteRange,
-    ),
-    FieldglassError,
-> {
+) -> Result<FieldRead, FieldglassError> {
     let first = field == 1;
+    let mut repairs = Vec::new();
+    let begins_at = cursor.position();
     let mut next = repeat_header(cursor, offset, field, LUS_SECTION_NUMBER, end_section)?;
     if !first && !(LUS_SECTION_NUMBER..=PDS_SECTION_NUMBER).contains(&next.number) {
-        return Err(FieldglassError::Parse(format!(
-            "message at offset {offset}: after field {}'s section 7, expected section 2, 3 \
-             or 4 to begin field {field}, or the end section, got section {}",
-            field - 1,
-            next.number
-        )));
+        return Err(out_of_order(
+            field,
+            PDS_SECTION_NUMBER,
+            begins_at,
+            format!(
+                "message at offset {offset}: after field {}'s section 7, expected section 2, 3 \
+                 or 4 to begin field {field}, or the end section, got section {}",
+                field - 1,
+                next.number
+            ),
+        ));
     }
     let begins = next.number;
 
@@ -2131,7 +2554,7 @@ fn read_field<S: ByteSource + ?Sized>(
     if next.number == LUS_SECTION_NUMBER {
         let at = cursor.position();
         let lus = parse_local_use_with_header(section_bytes(cursor, next)?, next)
-            .map_err(|e| e.at(FieldglassErrorLocation::section(LUS_SECTION_NUMBER, at)))?;
+            .map_err(|e| rules::in_section(e, LUS_SECTION_NUMBER, at))?;
         inherited.lus_range = Some(ByteRange::new(
             cursor.position(),
             u64::from(lus.section_length),
@@ -2143,58 +2566,90 @@ fn read_field<S: ByteSource + ?Sized>(
     // §3 GDS — required by the WMO spec in every message, and in a repeat
     // that begins at §2 or §3.
     if first || begins <= GDS_SECTION_NUMBER {
-        if next.number != GDS_SECTION_NUMBER {
-            return Err(FieldglassError::Parse(format!(
-                "message at offset {offset}: expected GDS (section {GDS_SECTION_NUMBER}), \
-                 got section {}",
-                next.number
-            )));
-        }
         let at = cursor.position();
-        let gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next, tables)
-            .map_err(|e| e.at(FieldglassErrorLocation::section(GDS_SECTION_NUMBER, at)))?;
+        if next.number != GDS_SECTION_NUMBER {
+            return Err(out_of_order(
+                field,
+                GDS_SECTION_NUMBER,
+                at,
+                format!(
+                    "message at offset {offset}: expected GDS (section {GDS_SECTION_NUMBER}), \
+                     got section {}",
+                    next.number
+                ),
+            ));
+        }
+        let mut gds = parse_grid_definition_with_header(section_bytes(cursor, next)?, next, tables)
+            .map_err(|e| rules::in_section(e, GDS_SECTION_NUMBER, at))?;
+        gds.section_offset = at;
+        if let Some(f) = reserved_template(tables, GDS_SECTION_NUMBER, at, gds.template_number) {
+            repairs.push(f);
+        }
         inherited.gds = Some(Arc::new(gds));
         cursor.skip(next.length as usize)?;
         next = repeat_header(cursor, offset, field, PDS_SECTION_NUMBER, end_section)?;
     }
 
     // §4 PDS — required by the WMO spec in every message.
-    if next.number != PDS_SECTION_NUMBER {
-        return Err(FieldglassError::Parse(format!(
-            "message at offset {offset}: expected PDS (section {PDS_SECTION_NUMBER}), \
-             got section {}",
-            next.number
-        )));
-    }
     let at = cursor.position();
+    if next.number != PDS_SECTION_NUMBER {
+        return Err(out_of_order(
+            field,
+            PDS_SECTION_NUMBER,
+            at,
+            format!(
+                "message at offset {offset}: expected PDS (section {PDS_SECTION_NUMBER}), \
+                 got section {}",
+                next.number
+            ),
+        ));
+    }
     let pds = parse_product_definition_with_header(section_bytes(cursor, next)?, next)
-        .map_err(|e| e.at(FieldglassErrorLocation::section(PDS_SECTION_NUMBER, at)))?;
+        .map_err(|e| rules::in_section(e, PDS_SECTION_NUMBER, at))?;
+    if let Some(f) = reserved_template(tables, PDS_SECTION_NUMBER, at, pds.template_number) {
+        repairs.push(f);
+    }
     cursor.skip(next.length as usize)?;
 
     // §5 DRS — required by the WMO spec in every message.
+    let drs_offset = cursor.position();
     let drs_header = repeat_header(cursor, offset, field, DRS_SECTION_NUMBER, end_section)?;
     if drs_header.number != DRS_SECTION_NUMBER {
-        return Err(FieldglassError::Parse(format!(
-            "message at offset {offset}: expected DRS (section {DRS_SECTION_NUMBER}), \
-             got section {}",
-            drs_header.number
-        )));
+        return Err(out_of_order(
+            field,
+            DRS_SECTION_NUMBER,
+            drs_offset,
+            format!(
+                "message at offset {offset}: expected DRS (section {DRS_SECTION_NUMBER}), \
+                 got section {}",
+                drs_header.number
+            ),
+        ));
     }
-    let at = cursor.position();
     let drs = parse_data_representation_with_header(section_bytes(cursor, drs_header)?, drs_header)
-        .map_err(|e| e.at(FieldglassErrorLocation::section(DRS_SECTION_NUMBER, at)))?;
+        .map_err(|e| rules::in_section(e, DRS_SECTION_NUMBER, drs_offset))?;
+    if let Some(f) = reserved_template(tables, DRS_SECTION_NUMBER, drs_offset, drs.template_number)
+    {
+        repairs.push(f);
+    }
     cursor.skip(drs_header.length as usize)?;
 
     // §6 BMS — required by spec (its "indicator" byte signals
     // bitmap-present vs no-bitmap; we just record the byte range here
     // and defer body parsing to decode time).
+    let bms_offset = cursor.position();
     let bms_header = repeat_header(cursor, offset, field, BMS_SECTION_NUMBER, end_section)?;
     if bms_header.number != BMS_SECTION_NUMBER {
-        return Err(FieldglassError::Parse(format!(
-            "message at offset {offset}: expected BMS (section {BMS_SECTION_NUMBER}), \
-             got section {}",
-            bms_header.number
-        )));
+        return Err(out_of_order(
+            field,
+            BMS_SECTION_NUMBER,
+            bms_offset,
+            format!(
+                "message at offset {offset}: expected BMS (section {BMS_SECTION_NUMBER}), \
+                 got section {}",
+                bms_header.number
+            ),
+        ));
     }
     // The other sections' parsers validate their declared length against
     // the bytes available; BMS/DS are recorded lazily, so do it here.
@@ -2206,7 +2661,12 @@ fn read_field<S: ByteSource + ?Sized>(
             "message at offset {offset}: BMS declares length {} but only {} bytes remain",
             bms_header.length,
             cursor.remaining()
-        )));
+        ))
+        .at(FieldglassErrorLocation::section(
+            BMS_SECTION_NUMBER,
+            bms_offset,
+        ))
+        .breaking(&rules::SECTION_LENGTH));
     }
     let own_bms = ByteRange::new(cursor.position(), u64::from(bms_header.length));
     // The indicator octet, read here so a 254 can be pointed at the bitmap it
@@ -2238,24 +2698,47 @@ fn read_field<S: ByteSource + ?Sized>(
         }
     };
     cursor.skip(bms_header.length as usize)?;
+    // §5's count of values, where no bit map applies, against §3's points:
+    // the decode reads §3's, so a §5 that says otherwise is repaired. Where a
+    // bit map applies the count is held to its set bits at decode, the only
+    // place they are counted.
+    if indicator == Some(BMS_INDICATOR_NONE)
+        && let Some(gds) = inherited.gds.as_deref()
+        && let Some(f) = stale_value_count(gds, &drs, drs_offset, gds.num_data_points, false)
+    {
+        repairs.push(f);
+    }
 
     // A prefix that ends inside §7's own header has a §7 of those few bytes,
     // which no level can be decoded from: the decode says so, and the header
     // is checked when the rest of it arrives.
     if !whole && cursor.remaining() < SECTION_HEADER_LEN as u64 {
         let ds_range = ByteRange::new(cursor.position(), cursor.remaining());
-        return Ok((pds, drs, bms_range, ds_range));
+        return Ok(FieldRead {
+            pds,
+            drs,
+            drs_offset,
+            bms_range,
+            ds_range,
+            repairs,
+        });
     }
 
     // §7 DS — required by spec. Same lazy treatment as §6: record the
     // byte range, decode on demand.
+    let ds_offset = cursor.position();
     let ds_header = repeat_header(cursor, offset, field, DS_SECTION_NUMBER, end_section)?;
     if ds_header.number != DS_SECTION_NUMBER {
-        return Err(FieldglassError::Parse(format!(
-            "message at offset {offset}: expected DS (section {DS_SECTION_NUMBER}), \
-             got section {}",
-            ds_header.number
-        )));
+        return Err(out_of_order(
+            field,
+            DS_SECTION_NUMBER,
+            ds_offset,
+            format!(
+                "message at offset {offset}: expected DS (section {DS_SECTION_NUMBER}), \
+                 got section {}",
+                ds_header.number
+            ),
+        ));
     }
     // A prefix's §7 is the part of it that is present.
     let ds_len = if !whole && u64::from(ds_header.length) > cursor.remaining() {
@@ -2268,8 +2751,130 @@ fn read_field<S: ByteSource + ?Sized>(
             "message at offset {offset}: DS declares length {} but only {} bytes remain",
             ds_header.length,
             cursor.remaining()
-        )));
+        ))
+        .at(FieldglassErrorLocation::section(
+            DS_SECTION_NUMBER,
+            ds_offset,
+        ))
+        .breaking(&rules::SECTION_LENGTH));
+    }
+    // A §7 that runs over the `7777` ends inside §8. The decode reads it as
+    // it says, end marker and all, so the oddity is reported, not repaired.
+    let ds_end = ds_offset + ds_len;
+    if whole && ds_end > end_section {
+        repairs.push(
+            Finding::new(
+                &rules::SECTION_LENGTH,
+                ReaderAction::ReadAsWritten,
+                FieldglassErrorLocation::section(DS_SECTION_NUMBER, ds_offset),
+                format!(
+                    "section 7 states {ds_len} octets, which run {} octets into section 8's \
+                     7777; the data are read as section 7 states",
+                    ds_end - end_section
+                ),
+            )
+            .with_byte_length(4)
+            .with_found(ds_len.to_string())
+            .with_expected(format!("at most {}", end_section - ds_offset)),
+        );
     }
     let ds_range = ByteRange::new(cursor.position(), ds_len);
-    Ok((pds, drs, bms_range, ds_range))
+    Ok(FieldRead {
+        pds,
+        drs,
+        drs_offset,
+        bms_range,
+        ds_range,
+        repairs,
+    })
+}
+
+/// The finding for a §3, §4 or §5 template number its code table reserves,
+/// in a message that follows the tables this build knows (#1061), or codes
+/// missing. The reader keeps the message and reads the template as written:
+/// a number it does not model is decoded as no template, and the decode says
+/// so; one it models as a center's pre-standard template (NCEP's 5.40000 and
+/// 5.40010, #307) is decoded as that template.
+fn reserved_template(tables: Tables, section: u8, at: u64, number: u16) -> Option<Finding> {
+    let (table, reserved) = match section {
+        GDS_SECTION_NUMBER => ("3.1", rules::grid_template_reserved(number)),
+        PDS_SECTION_NUMBER => ("4.0", rules::product_template_reserved(number)),
+        _ => ("5.0", rules::data_template_reserved(number)),
+    };
+    // Missing is missing in every version; a reserved number only in a
+    // message that follows the tables this build knows (#1061).
+    let missing = number == u16::MAX;
+    if !missing && !(reserved && tables.reserved_may_be_defined().is_none()) {
+        return None;
+    }
+    // The template number's octets: §3 13-14, §4 8-9, §5 10-11.
+    let first = match section {
+        GDS_SECTION_NUMBER => 12,
+        PDS_SECTION_NUMBER => 7,
+        _ => 9,
+    };
+    let what = if missing {
+        "codes the template number missing".to_string()
+    } else {
+        format!("states template {section}.{number}, which Code Table {table} reserves")
+    };
+    Some(
+        Finding::new(
+            &rules::TEMPLATE_NUMBER,
+            ReaderAction::ReadAsWritten,
+            FieldglassErrorLocation::section(section, at + first),
+            format!("section {section} {what}; the reader reads the section as written"),
+        )
+        .with_byte_length(2)
+        .with_found(number.to_string()),
+    )
+}
+
+/// The finding for a §5 count of values that is not the count of points §7
+/// carries: `points`, §3's count where no bit map applies or the bit map's
+/// set bits. `None` where they agree, and for a field the reader does not
+/// decode as values on §3's points.
+fn stale_value_count(
+    gds: &GridDefinitionSection,
+    drs: &DataRepresentationSection,
+    drs_offset: u64,
+    points: u32,
+    bitmap: bool,
+) -> Option<Finding> {
+    // A grid past the cap is refused when decoded, which says so; a count
+    // it would repair to is never read.
+    if drs.num_data_points == points
+        || usize::try_from(points).map_or(true, |p| p > MAX_GRID_POINTS)
+        || gds.spherical_harmonic().is_some()
+        || gds.bifourier().is_some()
+        || matches!(gds.template, GridTemplate::Unsupported(_))
+        || drs.matrix_simple().is_some()
+        || matches!(
+            drs.template,
+            crate::drs::DataRepresentationTemplate::Unsupported(_)
+        )
+    {
+        return None;
+    }
+    let against = if bitmap {
+        "the bit map sets"
+    } else {
+        "section 3 has, with no bit map,"
+    };
+    Some(
+        Finding::new(
+            &rules::DATA_COUNT,
+            ReaderAction::Repaired,
+            FieldglassErrorLocation::section(DRS_SECTION_NUMBER, drs_offset + 5),
+            format!(
+                "section 5 states {} values where {against} {points} points; the reader \
+                 decodes {points}",
+                drs.num_data_points
+            ),
+        )
+        .with_byte_length(4)
+        .with_found(drs.num_data_points.to_string())
+        .with_expected(points.to_string())
+        .with_used(points.to_string()),
+    )
 }

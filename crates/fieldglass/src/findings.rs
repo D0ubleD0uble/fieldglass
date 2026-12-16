@@ -17,6 +17,7 @@
 //! message or a file has found a `fatal` finding and stopped there. ADR-0022
 //! says how the two meet.
 
+use crate::Error;
 use crate::error::ErrorLocation;
 use crate::{ReaderAction, Severity};
 
@@ -260,6 +261,66 @@ impl Finding {
     pub fn message(&self) -> &str {
         &self.message
     }
+
+    /// The `fatal` finding a refusal is (ADR-0022 decision 5): for a
+    /// `decode` error whose check names its [`rule`](Error::rule), that rule,
+    /// the error's location and its [`message`](Error::message), with action
+    /// `refused`. `None` for any other error: an `unsupported`, `short_read`
+    /// or `not_fetched` one, or the caller's own, says the build, the
+    /// transport or the call fell short, not that the file broke a rule; and
+    /// a `decode` error naming no rule has none to cite.
+    ///
+    /// It says nothing of how many bytes the finding covers, which the error
+    /// does not carry; `validate_grib2`'s findings do (not linked: it is
+    /// behind the `grib2` feature).
+    #[must_use]
+    pub fn refused(error: &Error) -> Option<Self> {
+        let rule = error.rule()?;
+        let action = ReaderAction::Refused;
+        Some(Self {
+            rule: rule.to_string(),
+            severity: action.severity(),
+            action,
+            location: error.location().cloned().unwrap_or_default(),
+            byte_length: None,
+            object: None,
+            found: None,
+            expected: None,
+            used: None,
+            unlisted: 0,
+            message: error.message(),
+        })
+    }
+}
+
+/// What is wrong in `bytes`, read as a GRIB2 file, with every message read
+/// and each field decoded (ADR-0022, #2004): the findings a
+/// [`Session`](crate::Session) gives for the file, and the refusal of each
+/// message or field it could not read, as a `fatal` finding, where a session
+/// refuses the file at the first.
+///
+/// For a file a session will not open. A message refused at its
+/// structure is stepped over to the next, at the end its length gives when
+/// its `7777` is there, and otherwise at the next `GRIB` found after its
+/// start, which the finding says. A field the build does not decode, such
+/// as a packing it has no decoder for, gives no finding: the file broke no
+/// rule. Bytes before, between or after the messages are a finding each.
+///
+/// The same checks as the session's, and the same caps: no message or field
+/// is read here that a session would not read.
+///
+/// # Errors
+///
+/// Never, today: `bytes` is in memory and the reader's refusals are
+/// findings. A later source that can fail to read is why this is a
+/// `Result`.
+#[cfg(feature = "grib2")]
+pub fn validate_grib2(bytes: Vec<u8>) -> Result<Vec<Finding>, Error> {
+    let found = fieldglass_grib2::Grib2Reader::validate(bytes)?;
+    Ok(fieldglass_core::capped(found)
+        .iter()
+        .map(Finding::from)
+        .collect())
 }
 
 /// Every rule this build's readers can cite in a [`Finding`], by
@@ -271,15 +332,18 @@ impl Finding {
 /// whose reader reports no findings yet has no rules here.
 #[must_use]
 pub fn rules() -> Vec<Rule> {
-    let groups: &[&[&fieldglass_core::Rule]] = &[
-        #[cfg(feature = "geotiff")]
-        fieldglass_geotiff::RULES,
-    ];
-    let mut out: Vec<Rule> = groups
-        .iter()
-        .flat_map(|g| g.iter())
-        .map(|r| Rule::from(*r))
-        .collect();
+    let mut out: Vec<Rule> = statics().map(Rule::from).collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
+}
+
+/// Every rule this build's readers can cite, as the readers' statics.
+fn statics() -> impl Iterator<Item = &'static fieldglass_core::Rule> {
+    let groups: [&'static [&'static fieldglass_core::Rule]; _] = [
+        #[cfg(feature = "geotiff")]
+        fieldglass_geotiff::RULES,
+        #[cfg(feature = "grib2")]
+        fieldglass_grib2::RULES,
+    ];
+    groups.into_iter().flat_map(|g| g.iter().copied())
 }

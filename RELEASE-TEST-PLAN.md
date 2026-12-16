@@ -2174,6 +2174,14 @@ the reader's own cursor, not by Tab (section 31).
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
+  the extension does not call `findings()` or `validate_grib2` yet, and a
+  refused file shows the same error as before, now with a `rule` key the
+  extension does not read. `crates/fieldglass-grib2/tests/validator.rs`
+  checks every rule against a committed fixture and eccodes' `grib_dump -O`,
+  and the conformance case `grib2_rule/0/decode` holds both hosts to the
+  thrown error's `rule`.
+
 - **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
   extension never shows this error's text, since it asks `addressing` first.
   The conformance suite records each case's `called` and `instead` and both

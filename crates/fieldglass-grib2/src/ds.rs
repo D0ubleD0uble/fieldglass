@@ -44,19 +44,22 @@ pub(crate) fn parse_data_section_body(
         return Err(FieldglassError::Parse(format!(
             "expected DS (section {DS_SECTION_NUMBER}), got section {}",
             header.number
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_ORDER));
     }
     let len = header.length as usize;
     if len < SECTION_HEADER_LEN {
         return Err(FieldglassError::Parse(format!(
             "DS section length {len} is below the {SECTION_HEADER_LEN}-byte header minimum"
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     if bytes.len() < len {
         return Err(FieldglassError::Parse(format!(
             "DS declares length {len} but only {} bytes available",
             bytes.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     Ok(&bytes[SECTION_HEADER_LEN..len])
 }
@@ -174,7 +177,8 @@ fn decode_simple_packing(
         return Err(FieldglassError::Parse(format!(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
-        )));
+        ))
+        .breaking(&crate::rules::BITMAP_LENGTH));
     }
 
     let present_count = match bitmap {
@@ -206,7 +210,8 @@ fn decode_simple_packing(
     if stored_count < present_count {
         return Err(FieldglassError::Parse(format!(
             "DS holds {stored_count} values but {present_count} are required"
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     let decoded = unpack_simple(ds_payload, t.bits_per_value, &scaling, present_count)?;
@@ -449,11 +454,11 @@ fn check_complex_code_tables(
     let Some(first) = refusals.next() else {
         return Ok(());
     };
-    if matches!(first, FieldglassError::Parse(_)) {
+    if matches!(first.kind(), FieldglassError::Parse(_)) {
         return Err(first);
     }
     Err(refusals
-        .find(|e| matches!(e, FieldglassError::Parse(_)))
+        .find(|e| matches!(e.kind(), FieldglassError::Parse(_)))
         .unwrap_or(first))
 }
 
@@ -468,7 +473,8 @@ fn check_bitmap_present_count(
         Some(b) if b.len() != expected_count => Err(FieldglassError::Parse(format!(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
-        ))),
+        ))
+        .breaking(&crate::rules::BITMAP_LENGTH)),
         Some(b) => Ok(count_present(b)),
         None => Ok(expected_count),
     }
@@ -582,7 +588,8 @@ fn check_complex_groups(
             "complex packing: §7 holds {} bytes, but the descriptors of {num_groups} groups \
              end at byte {data_at}",
             ds_payload.len()
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     };
 
     // The kernel's three tables (`u32` references, `u64` widths, `usize`
@@ -617,7 +624,8 @@ fn check_complex_groups(
         return Err(FieldglassError::Parse(format!(
             "complex packing: group lengths sum to {} but {present_count} values are required",
             needs.points
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
     let held = (data.len() as u64).saturating_mul(8);
     if needs.offset_bits > held {
@@ -625,7 +633,8 @@ fn check_complex_groups(
             "complex packing: the groups' offsets need {} bits but §7 holds {held} after \
              the group descriptors",
             needs.offset_bits
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
     Ok(())
 }
@@ -648,7 +657,8 @@ fn decode_ieee_packing(
         return Err(FieldglassError::Parse(format!(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
-        )));
+        ))
+        .breaking(&crate::rules::BITMAP_LENGTH));
     }
 
     let width = match t.precision {
@@ -674,7 +684,8 @@ fn decode_ieee_packing(
     if stored_count < present_count {
         return Err(FieldglassError::Parse(format!(
             "DS holds {stored_count} IEEE values but {present_count} are required"
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     let mut decoded = Vec::with_capacity(present_count);
@@ -749,7 +760,8 @@ fn decode_png_packing(
     if pixels != present_count as u64 {
         return Err(FieldglassError::Parse(format!(
             "PNG packing: image holds {pixels} pixels but {present_count} values are required"
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     let buf_size = reader.output_buffer_size().ok_or_else(|| {
@@ -783,7 +795,8 @@ fn decode_png_packing(
             "PNG packing: decoded {} bytes for {present_count} values at {bytes_per_value} \
              bytes each",
             data.len()
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     // The inflate above ran to its end; a cancel during it stops here.
@@ -820,7 +833,8 @@ fn check_png_buffer(buf_size: usize, ds_len: usize) -> Result<(), FieldglassErro
         return Err(FieldglassError::Parse(format!(
             "PNG packing: the image needs {buf_size} decoded bytes but §7 holds {ds_len} \
              bytes, which inflate to at most {most}"
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
     Ok(())
 }
@@ -920,7 +934,8 @@ fn decode_ccsds_packing(
             "CCSDS packing: §7 holds {} bytes, which code at most {most} values, \
              but {present_count} are present",
             ds_payload.len()
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     // `present_count` is capped upstream (`MAX_FIELD_POINTS`), so this
@@ -938,7 +953,8 @@ fn decode_ccsds_packing(
         return Err(FieldglassError::Parse(format!(
             "CCSDS packing: decoded {} of {present_count} values",
             sink.out.len()
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     interleave_with_bitmap(sink.out, bitmap, expected_count)
@@ -2060,7 +2076,7 @@ fn decode_second_order(
     if total_decoded != present_count {
         return Err(FieldglassError::Parse(format!(
             "second-order packing: group lengths + SPD reconstruct {total_decoded} values but {present_count} are required"
-        )));
+        )).breaking(&crate::rules::DATA_VALUES));
     }
 
     // Block 4: second-order packed offsets, group by group, after the SPD
@@ -2857,7 +2873,7 @@ mod tests {
 
     /// `err` is the damage variant, `Parse`, and its text holds each of `needles`.
     fn assert_damaged(err: FieldglassError, needles: &[&str]) {
-        match err {
+        match err.kind() {
             FieldglassError::Parse(msg) => {
                 for needle in needles {
                     assert!(msg.contains(needle), "{needle:?} in {msg:?}");
@@ -2870,7 +2886,7 @@ mod tests {
     /// `err` is the not-read variant, `UnsupportedSection`, and its text holds
     /// each of `needles`.
     fn assert_unread(err: FieldglassError, needles: &[&str]) {
-        match err {
+        match err.kind() {
             FieldglassError::UnsupportedSection(msg) => {
                 for needle in needles {
                     assert!(msg.contains(needle), "{needle:?} in {msg:?}");
@@ -3118,7 +3134,10 @@ mod tests {
         ]);
         let err = decode_values(&payload, DataRepresentationTemplate::Complex(t), None, 1)
             .expect_err("must reject oversized width");
-        assert!(matches!(err, FieldglassError::Parse(_)), "got: {err:?}");
+        assert!(
+            matches!(err.kind(), FieldglassError::Parse(_)),
+            "got: {err:?}"
+        );
         assert!(
             err.to_string().contains("group 0 of 4294967296 bits"),
             "got: {err}"
@@ -3370,7 +3389,7 @@ mod tests {
                 "octets {octets}: {err:?}"
             );
             assert_eq!(
-                matches!(err, FieldglassError::Parse(_)),
+                matches!(err.kind(), FieldglassError::Parse(_)),
                 !unsupported,
                 "octets {octets}: {err:?}"
             );
@@ -3812,7 +3831,7 @@ mod tests {
         let err = decode_values(&AEC_U16[..20], aec_template(12, 16, 2, 0.0, 0), None, 73)
             .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::Parse(_)),
+            matches!(err.kind(), FieldglassError::Parse(_)),
             "expected Parse, got: {err:?}"
         );
         assert!(err.to_string().contains("CCSDS packing"), "got: {err}");
@@ -3828,7 +3847,7 @@ mod tests {
         let err =
             decode_values(&AEC_U16[..20], template.clone(), None, 16_385).expect_err("must reject");
         assert!(
-            matches!(&err, FieldglassError::Parse(m)
+            matches!(err.kind(), FieldglassError::Parse(m)
                 if m.contains("§7 holds 20 bytes, which code at most 16384 values, but 16385")),
             "got: {err:?}"
         );
@@ -3858,7 +3877,7 @@ mod tests {
         for template in [odd_block, long_rsi, restricted] {
             let err = decode_values(&AEC_U16, template, None, 73).expect_err("must reject");
             assert!(
-                matches!(err, FieldglassError::Parse(_)),
+                matches!(err.kind(), FieldglassError::Parse(_)),
                 "expected Parse, got: {err:?}"
             );
         }
@@ -3925,7 +3944,10 @@ mod tests {
         for bits in [33, 64] {
             let err = decode_values(&[], ccsds_template(0.0, 0, 0, bits), None, 4)
                 .expect_err("must reject");
-            assert!(matches!(err, FieldglassError::Parse(_)), "got: {err:?}");
+            assert!(
+                matches!(err.kind(), FieldglassError::Parse(_)),
+                "got: {err:?}"
+            );
             assert!(
                 err.to_string().contains("exceeds the 32 bits"),
                 "got: {err}"
@@ -3947,7 +3969,7 @@ mod tests {
         )
         .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::Parse(_)),
+            matches!(err.kind(), FieldglassError::Parse(_)),
             "expected Parse, got: {err:?}"
         );
         assert!(err.to_string().contains("CCSDS packing"), "got: {err}");
@@ -4010,7 +4032,7 @@ mod tests {
         )
         .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::Parse(_)),
+            matches!(err.kind(), FieldglassError::Parse(_)),
             "expected Parse, got: {err:?}"
         );
         assert!(err.to_string().contains("JPEG 2000 packing"), "got: {err}");
@@ -4028,7 +4050,7 @@ mod tests {
         let err = decode_values(codestream, jpeg2000_template(0.0, 0, 0, 8), None, 8)
             .expect_err("must reject");
         assert!(
-            matches!(err, FieldglassError::Parse(_)),
+            matches!(err.kind(), FieldglassError::Parse(_)),
             "expected Parse, got: {err:?}"
         );
         assert!(
@@ -4345,7 +4367,7 @@ mod reduced_jpeg2000_tests {
             let err = decode_jpeg2000_packing(&payload, &template, None, 1).expect_err("not SOC");
             // Not the codestream 5.40 carries, so damage at every level (#1061).
             assert!(
-                matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
+                matches!(err.kind(), FieldglassError::Parse(m) if m.contains("SOC")),
                 "{err:?}"
             );
             for reduction in [0u8, 1, 5] {
@@ -4353,7 +4375,7 @@ mod reduced_jpeg2000_tests {
                     .expect_err("not SOC");
                 // Not a level refusal: no level of this §7 decodes.
                 assert!(
-                    matches!(&err, FieldglassError::Parse(m) if m.contains("SOC")),
+                    matches!(err.kind(), FieldglassError::Parse(m) if m.contains("SOC")),
                     "reduction {reduction}: {err:?}"
                 );
             }
@@ -4946,7 +4968,7 @@ mod reduced_jpeg2000_tests {
         let err = decode_jpeg2000_level(&payload[..27_070], &template, 1, ni, nj, false)
             .expect_err("a packet of reduction 1 is missing");
         assert!(
-            matches!(&err, FieldglassError::Parse(m) if m.contains("not complete at resolution reduction 1")),
+            matches!(err.kind(), FieldglassError::Parse(m) if m.contains("not complete at resolution reduction 1")),
             "{err:?}"
         );
         assert_eq!(

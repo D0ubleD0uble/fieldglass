@@ -702,12 +702,21 @@
                 "variable": null
               },
               "description": "Where in the file, as far as the reader and the session know.\nEmpty when read from an error written before it existed."
+            },
+            "rule": {
+              "default": null,
+              "description": "The [`id`](crate::Rule::id) of the rule the check that refused\nenforces, to look up in [`rules`](crate::rules); `null` when the\ncheck names none (ADR-0022). Today a GRIB2 reader's refusals name\none (#2004). A `Box<String>`, one pointer wide, which keeps\n[`Error`] within clippy's 128-byte `result_large_err` limit\nwhere a `String` would not.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "code",
             "detail",
-            "location"
+            "location",
+            "rule"
           ],
           "type": "object"
         },

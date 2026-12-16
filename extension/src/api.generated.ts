@@ -814,6 +814,15 @@ export type ApiError =
      * Empty when read from an error written before it existed.
      */
     location: ErrorLocation;
+    /**
+     * The `id` of the rule the check that refused
+     * enforces, to look up in `rules`; `null` when the
+     * check names none (ADR-0022). Today a GRIB2 reader's refusals name
+     * one (#2004). A `Box<String>`, one pointer wide, which keeps
+     * `ApiError` within clippy's 128-byte `result_large_err` limit
+     * where a `String` would not.
+     */
+    rule: string | null;
   }
   /**
    * A message index outside `0..count()`.

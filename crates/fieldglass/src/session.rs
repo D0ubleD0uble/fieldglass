@@ -4230,10 +4230,13 @@ impl Session {
     ///
     /// Today that is a GeoTIFF's problems (`fieldglass_geotiff::Problem`):
     /// a tag ignored or repaired, an IFD chain ended, byte counts computed,
-    /// entries or GeoKeys out of order. Every other format returns an empty
-    /// list until its reader reports findings, which ADR-0022 schedules
-    /// format by format, starting with GRIB2 (#2004); an empty list does not
-    /// yet mean the file broke no rule.
+    /// entries or GeoKeys out of order; and a GRIB2 file's repairs: bytes
+    /// outside any message, a stale count of values, a template number its
+    /// code table reserves (#2004), including those met decoding a field so
+    /// far. Every other format returns an empty list until its reader reports
+    /// findings, which ADR-0022 schedules format by format; an empty list
+    /// does not yet mean the file broke no rule. A GRIB2 file's refusals are
+    /// `validate_grib2`'s (not linked: it is behind the `grib2` feature).
     ///
     /// In the order the reader met them, and at most
     /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of one rule:
@@ -4245,7 +4248,10 @@ impl Session {
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => Vec::new(),
             #[cfg(feature = "grib2")]
-            Reader::Grib2(_) => Vec::new(),
+            Reader::Grib2(r) => fieldglass_core::capped(r.findings())
+                .iter()
+                .map(crate::Finding::from)
+                .collect(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => findings_of(a.source.as_ref()),
         }

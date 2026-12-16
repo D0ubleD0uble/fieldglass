@@ -897,6 +897,9 @@ pub struct GridDefinitionSection {
     /// This is the raw list. Read it through [`Self::points_per_row`], which
     /// answers only where the list really is a per-row point count.
     pub row_widths: Vec<u32>,
+    /// Where the section starts in the file, for a finding about it; 0 until
+    /// the message walk sets it.
+    pub(crate) section_offset: u64,
     /// A fingerprint of every octet the section declares after its 5-octet
     /// header: the grid as the file states it, whether or not it builds.
     ///
@@ -1784,7 +1787,8 @@ pub(crate) fn parse_grid_definition_with_header(
         return Err(FieldglassError::Parse(format!(
             "expected GDS (section {GDS_SECTION_NUMBER}), got section {}",
             header.number
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_ORDER));
     }
     let len = header.length as usize;
     // The shortest possible §3 has 14 fixed octets (header through template
@@ -1793,13 +1797,15 @@ pub(crate) fn parse_grid_definition_with_header(
     if len < 14 {
         return Err(FieldglassError::Parse(format!(
             "GDS section length {len} is below the 14-byte minimum"
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     if bytes.len() < len {
         return Err(FieldglassError::Parse(format!(
             "GDS declares length {len} but only {} bytes available",
             bytes.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
 
     let source = bytes[5];
@@ -1851,6 +1857,7 @@ pub(crate) fn parse_grid_definition_with_header(
         template_number,
         template,
         row_widths,
+        section_offset: 0,
         fingerprint: GridFingerprint::of(&bytes[5..len]),
     })
 }
@@ -1885,7 +1892,8 @@ fn parse_template_3_0(p: &[u8]) -> Result<LatLonTemplate, FieldglassError> {
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.0 needs {TEMPLATE_3_0_LEN} bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     Ok(LatLonTemplate {
         shape_of_earth: p[0],
@@ -1910,7 +1918,8 @@ fn parse_template_3_1(p: &[u8]) -> Result<RotatedLatLonTemplate, FieldglassError
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.1 needs 70 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let base = parse_template_3_0(p)?;
     Ok(RotatedLatLonTemplate {
@@ -1939,7 +1948,8 @@ fn parse_template_3_10(p: &[u8]) -> Result<MercatorTemplate, FieldglassError> {
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.10 needs 58 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     Ok(MercatorTemplate {
         shape_of_earth: p[0],
@@ -1971,7 +1981,8 @@ fn parse_template_3_140(p: &[u8]) -> Result<LambertAzimuthalTemplate, Fieldglass
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.140 needs 50 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let (major, minor) = resolve_earth_shape(p);
     Ok(LambertAzimuthalTemplate {
@@ -2004,7 +2015,8 @@ fn parse_template_3_12(p: &[u8]) -> Result<TransverseMercatorTemplate, Fieldglas
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.12 needs 70 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let (major, minor) = resolve_earth_shape(p);
     Ok(TransverseMercatorTemplate {
@@ -2039,7 +2051,8 @@ fn parse_template_3_20(p: &[u8]) -> Result<PolarStereographicTemplate, Fieldglas
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.20 needs 51 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let projection_centre = p[49];
     Ok(PolarStereographicTemplate {
@@ -2071,7 +2084,8 @@ fn parse_template_3_50(p: &[u8]) -> Result<SphericalHarmonicTemplate, Fieldglass
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.50 needs 14 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     Ok(SphericalHarmonicTemplate {
         j: u32::from_be_bytes([p[0], p[1], p[2], p[3]]),
@@ -2092,7 +2106,8 @@ fn parse_template_3_bf(p: &[u8]) -> Result<BiFourierTemplate, FieldglassError> {
         return Err(FieldglassError::Parse(format!(
             "GDS bi-Fourier template needs 10 bytes of payload for its bf head, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     Ok(BiFourierTemplate {
         spectral_type: p[0],
@@ -2107,7 +2122,8 @@ fn parse_template_3_90(p: &[u8]) -> Result<SpaceViewTemplate, FieldglassError> {
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.90 needs 66 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let (r_eq, r_pol) = resolve_earth_shape(p);
     Ok(SpaceViewTemplate {
@@ -2139,7 +2155,8 @@ fn parse_template_3_30(p: &[u8]) -> Result<LambertTemplate, FieldglassError> {
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.30 needs 67 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     Ok(LambertTemplate {
         shape_of_earth: p[0],
@@ -2231,7 +2248,8 @@ fn parse_template_3_40(
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.40 needs {TEMPLATE_3_40_LEN} bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let is_reduced = optional_list_octet_size > 0;
     let nj = u32::from_be_bytes([p[20], p[21], p[22], p[23]]);
@@ -2272,7 +2290,8 @@ fn parse_template_3_101(
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.101 needs {TEMPLATE_3_101_LEN} bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let mut uuid_of_h_grid = [0; 16];
     uuid_of_h_grid.copy_from_slice(&p[5..21]);
@@ -2293,7 +2312,8 @@ fn parse_template_3_150(p: &[u8], tables: Tables) -> Result<HealpixTemplate, Fie
         return Err(FieldglassError::Parse(format!(
             "GDS template 3.150 needs 28 bytes of payload, got {}",
             p.len()
-        )));
+        ))
+        .breaking(&crate::rules::SECTION_LENGTH));
     }
     let nside = u32::from_be_bytes([p[17], p[18], p[19], p[20]]);
     if nside == 0 {
@@ -3203,6 +3223,7 @@ mod tests {
             template_number: 40,
             template: GridTemplate::Gaussian(template),
             row_widths: Vec::new(),
+            section_offset: 0,
             fingerprint: GridFingerprint::EMPTY,
         };
         assert_eq!(gds.points_per_row(), None, "no rows, no PL list");

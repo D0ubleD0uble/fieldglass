@@ -1400,6 +1400,20 @@ pub fn cases() -> Vec<Case> {
         }
     }
 
+    // A GRIB2 field whose bitmap is shorter than its grid (#2004): `decode`
+    // refuses it as `decode`, and the error's `rule` names the rule its
+    // check enforces, `grib2.bitmap.length`. A host that dropped the key is
+    // red here.
+    out.push(Case {
+        id: "grib2_rule/0/decode".to_string(),
+        fixture: format!("{G2}validator/bitmap_short.grib2"),
+        op: Op::Decode,
+        args: Args {
+            dtype: Some(Dtype::Auto),
+            ..Args::default()
+        },
+    });
+
     let latlon = format!("{G2}regular_latlon_surface.grib2");
     // The range a render and a palette report (#1156), off the automatic
     // default: both ends inside the data, so cells clamp at each end and the

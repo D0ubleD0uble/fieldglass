@@ -691,6 +691,7 @@ impl Session {
                 Error::Decode {
                     detail,
                     location,
+                    rule,
                     cause,
                 } => {
                     let culprits: Vec<String> = coordinate_chunks
@@ -721,6 +722,7 @@ impl Session {
                         Error::Decode {
                             detail,
                             location,
+                            rule,
                             cause,
                         }
                     } else {
