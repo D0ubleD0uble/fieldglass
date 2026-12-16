@@ -1084,3 +1084,43 @@ fn a_reduced_grid_counts_no_data_against_its_widened_raster() {
         assert_eq!(count(&memo), expected, "{name}: off the kept plan");
     }
 }
+
+#[cfg(feature = "grib1")]
+#[test]
+fn a_canceled_domain_is_not_kept() {
+    // A canceled warp stops partway with a short mask (#1527). The count
+    // fails as canceled rather than keep that mask as the domain, which every
+    // later count with the same key would read and undercount (#2167).
+    use fieldglass_core::cancel::{self, CancelFlag};
+    let session = Session::open(REDUCED_GG.to_vec()).expect("the fixture opens");
+    let field = session
+        .decode(0, &DecodeOptions::default())
+        .expect("message 0 decodes");
+    let source = field.source();
+    let geometry = Arc::new(field.georef.geometry.clone());
+    let placed = on(&field, &geometry);
+    let o = options("mollweide");
+    let full = vec![Some(0.0); field.mask.len()];
+    let everywhere = project(&source, &full, &o).expect("a fresh warp").mask;
+    let zeros = vec![0u8; everywhere.len()];
+    let domain_size = off_mask_on_domain(&everywhere, &zeros);
+    assert!(domain_size > 0, "the grid paints");
+
+    let memo = WarpMemo::new();
+    let flag = CancelFlag::new();
+    flag.cancel();
+    let r = cancel::scope(&flag, || {
+        memo.no_data_pixels(&geometry, &placed, &o, &zeros)
+    });
+    assert!(
+        matches!(r, Err(fieldglass::Error::Canceled)),
+        "a canceled count fails as canceled: {r:?}"
+    );
+    assert_eq!(
+        memo.no_data_pixels(&geometry, &placed, &o, &zeros)
+            .expect("counts")
+            .expect("a warp counts"),
+        domain_size,
+        "the next count makes the whole domain"
+    );
+}
