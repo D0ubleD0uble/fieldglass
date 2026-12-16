@@ -2337,7 +2337,12 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   View and Save View refuse after a canceled recolor, projection change or
   slice step, after a failed render, after a range refused over a canceled
   recolor, and after a range refused with nothing failed before, and that
-  all three go through once the range is fixed.
+  all three go through once the range is fixed. It also presses Copy View
+  and Save View while a recolor is being drawn: they wait, refuse when the
+  recolor is canceled or never answered, and describe the finished picture
+  when it lands, and on a field with no cells they refuse as Export PNG
+  does (#2168). `canceled-overlays.test.ts` toggles "only" after a cancel
+  that kept the isolines and checks that nothing is asked for (#2169).
 
 ## Recording the outcome
 

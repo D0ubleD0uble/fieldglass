@@ -193,6 +193,8 @@ export interface PageState {
   exportStatus: string;
   /** Whether any of the export line's text is drawn past its box or the page (#1529). */
   exportStatusClipped: boolean;
+  /** Whether the export line is styled as a refusal or failure (#2168). */
+  exportStatusFailed: boolean;
   /** The refused color range shown under the min/max fields (#1155), `null`
    *  while none is on screen. */
   rangeNote: string | null;
@@ -1283,6 +1285,7 @@ const DRIVER = `
         overlayStatus: byId('overlay-status').textContent,
         exportStatus: byId('export-status').textContent,
         exportStatusClipped: clipped(byId('export-status')),
+        exportStatusFailed: byId('export-status').classList.contains('failed'),
         rangeNote: byId('range-note') && byId('range-note').getClientRects().length > 0
           ? byId('range-note').textContent : null,
         logBox: byId('scale-log')

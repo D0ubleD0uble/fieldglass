@@ -375,6 +375,8 @@ export interface ExportPngDoneReply {
  *  status line. */
 export interface ViewDoneReply {
   type: "viewDone";
+  /** The request answered, so a failure is said of the button pressed. */
+  request: "copyView" | "saveView";
   outcome: ViewOutcome;
 }
 
