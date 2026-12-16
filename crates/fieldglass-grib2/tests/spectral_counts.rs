@@ -64,6 +64,21 @@ fn repair_found(r: &Grib2Reader, note: &str) {
     assert_eq!(repairs.len(), 1, "{found:#?}");
     assert_eq!(repairs[0].action(), ReaderAction::Repaired);
     assert_eq!(repairs[0].message(), note);
+    // At the count that disagrees, when §5's or §3's does: four octets,
+    // and the count they state.
+    if repairs[0].byte_length().is_some() {
+        assert!(
+            matches!(repairs[0].location().section, Some(3 | 5)),
+            "{note}"
+        );
+        assert_eq!(repairs[0].byte_length(), Some(4));
+        assert!(note.contains(&format!("declares {}", repairs[0].found().expect("found"))));
+    } else {
+        assert!(
+            !note.contains("data points where") && !note.contains(" values where"),
+            "{note}"
+        );
+    }
 }
 
 #[test]
@@ -173,6 +188,13 @@ fn the_t383_fixture_says_its_stale_section_5_count() {
     assert_eq!(coefficients.coefficients.len(), 147_840);
     assert_eq!(coefficients.counts_disagree.as_deref(), Some(note));
     repair_found(&r, note);
+    let found = r.findings();
+    let f = found
+        .iter()
+        .find(|f| f.rule().id() == "grib2.data.count")
+        .expect("the repair");
+    assert_eq!(f.location().section, Some(5));
+    assert_eq!(f.found(), Some("4160"));
 }
 
 #[test]

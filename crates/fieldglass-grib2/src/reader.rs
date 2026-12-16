@@ -1452,9 +1452,24 @@ impl<S: ByteSource> Grib2Reader<S> {
         // are repaired, and said so once per entry (#2004).
         if let Some(note) = &coefficients.counts_disagree {
             let held = (u64::from(sh.j) + 1) * (u64::from(sh.j) + 2);
-            let mut place = FieldglassErrorLocation::section(DRS_SECTION_NUMBER, msg.drs_offset);
+            // At the count that disagrees: §5's number of values (octets
+            // 6-9), else §3's number of data points (octets 7-10). Where
+            // only 5.51's `TS` or §7's length disagrees, at §5 as a whole.
+            let section_5 = u64::from(msg.drs.num_data_points);
+            let section_3 = u64::from(msg.gds.num_data_points);
+            let at = if section_5 != held {
+                Some((DRS_SECTION_NUMBER, msg.drs_offset + 5, section_5))
+            } else if section_3 != held {
+                Some((GDS_SECTION_NUMBER, msg.gds.section_offset + 6, section_3))
+            } else {
+                None
+            };
+            let mut place = match at {
+                Some((section, offset, _)) => FieldglassErrorLocation::section(section, offset),
+                None => FieldglassErrorLocation::section(DRS_SECTION_NUMBER, msg.drs_offset),
+            };
             place.fill_from(&msg.entry_location());
-            let finding = Finding::new(
+            let mut finding = Finding::new(
                 &rules::DATA_COUNT,
                 ReaderAction::Repaired,
                 place,
@@ -1462,6 +1477,9 @@ impl<S: ByteSource> Grib2Reader<S> {
             )
             .with_expected(held.to_string())
             .with_used(held.to_string());
+            if let Some((_, _, stated)) = at {
+                finding = finding.with_byte_length(4).with_found(stated.to_string());
+            }
             self.store()
                 .push_once(&rules::DATA_COUNT, message_index, || finding);
         }

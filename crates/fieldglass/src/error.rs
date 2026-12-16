@@ -56,12 +56,11 @@ pub enum Error {
         /// Empty when read from an error written before it existed.
         #[serde(default)]
         location: ErrorLocation,
-        /// The [`id`](crate::Rule::id) of the rule the check that refused
-        /// enforces, to look up in [`rules`](crate::rules); `null` when the
-        /// check names none (ADR-0022). Today a GRIB2 reader's refusals name
-        /// one (#2004). A `Box<String>`, one pointer wide, which keeps
-        /// [`Error`] within clippy's 128-byte `result_large_err` limit
-        /// where a `String` would not.
+        /// The [`id`](crate::Rule::id) of the rule this refusal cites, to
+        /// look up in [`rules`](crate::rules); `null` when it cites none
+        /// (ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).
+        // Boxed, one pointer wide, so `Error` stays within clippy's
+        // 128-byte `result_large_err` limit where a `String` would not.
         #[serde(default)]
         rule: Option<Box<String>>,
         /// The reader's error itself, for

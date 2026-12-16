@@ -184,7 +184,8 @@ pub(crate) fn earth_shape_repair(template_number: u16, p: &[u8]) -> Option<Earth
             offset: 15,
             octets: 5,
             message: format!(
-                "shape of the Earth 1 takes its radius from octets 16-20, which code it                  missing; the reader uses the {}",
+                "shape of the Earth 1 takes its radius from octets 16-20, which code it \
+                 missing; the reader uses the {}",
                 both("WMO mean sphere")
             ),
             found: "missing".to_string(),
@@ -200,7 +201,9 @@ pub(crate) fn earth_shape_repair(template_number: u16, p: &[u8]) -> Option<Earth
                 offset: 20,
                 octets: 10,
                 message: format!(
-                    "shape of the Earth {shape} takes its axes from octets 21-30, which                      code {which} missing; the reader uses WGS 84's in its place, axes of                      {major} m and {minor} m"
+                    "shape of the Earth {shape} takes its axes from octets 21-30, which code \
+                     {which} missing; the reader uses WGS 84's in its place, axes of \
+                     {major} m and {minor} m"
                 ),
                 found: format!("{which} missing"),
                 used: format!("{major} m, {minor} m"),
@@ -218,7 +221,8 @@ pub(crate) fn earth_shape_repair(template_number: u16, p: &[u8]) -> Option<Earth
                 offset: 14,
                 octets: 1,
                 message: format!(
-                    "shape of the Earth {v} is {what} in Code Table 3.2; the reader uses                      the {}",
+                    "shape of the Earth {v} is {what} in Code Table 3.2; the reader uses \
+                     the {}",
                     both("WMO mean sphere")
                 ),
                 found: v.to_string(),
@@ -3100,6 +3104,11 @@ mod tests {
     #[test]
     fn an_earth_shape_read_in_place_of_what_it_states_is_a_repair() {
         let r = earth_shape_repair(30, &earth_group(1, None, None, None)).expect("radius missing");
+        assert_eq!(
+            r.message,
+            "shape of the Earth 1 takes its radius from octets 16-20, which code it missing; \
+             the reader uses the WMO mean sphere of 6371229 m"
+        );
         assert_eq!((r.offset, r.octets), (15, 5));
         assert_eq!(r.used, "6371229 m");
         assert!(
@@ -3113,6 +3122,12 @@ mod tests {
         assert_eq!((r.offset, r.octets), (20, 10));
         assert_eq!(r.found, "the minor axis missing");
         assert_eq!(r.used, "6378137 m, 6356752.314 m");
+        assert_eq!(
+            r.message,
+            "shape of the Earth 7 takes its axes from octets 21-30, which code the minor axis \
+             missing; the reader uses WGS 84's in its place, axes of 6378137 m and \
+             6356752.314 m"
+        );
 
         let r = earth_shape_repair(12, &earth_group(3, None, None, Some(6_356)))
             .expect("major axis missing");
@@ -3131,6 +3146,13 @@ mod tests {
             assert_eq!(r.found, shape.to_string());
             assert!(r.message.contains(what), "{}", r.message);
             assert_eq!(r.used, "6371229 m");
+            assert_eq!(
+                r.message,
+                format!(
+                    "shape of the Earth {shape} is {what} in Code Table 3.2; the reader uses \
+                     the WMO mean sphere of 6371229 m"
+                )
+            );
         }
 
         // Read as stated: a fixed shape, a stated radius or axes, and a
