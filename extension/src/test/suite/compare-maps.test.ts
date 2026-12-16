@@ -15,6 +15,7 @@ import * as vscode from "vscode";
 
 import { COMPARE_MODES, OWN_FIELDS } from "../../panel-commands";
 import { FieldglassEditorProvider } from "../../provider";
+import { loadNative } from "../../native";
 import { classicNetcdf, isType, type Msg, openReal, provider, type RealPanel, waitUntil } from "./real-panel";
 
 const NI = 4;
@@ -25,15 +26,18 @@ const A = (k: number) => 280 + k;
  *  cell is a wrong value. */
 const B = (k: number) => (k * k) % 7 + 0.5;
 
-/** A classic NetCDF file of one variable `t` on `nj` latitudes from 10
- *  degrees north and 4 longitudes from 0, 10 degrees apart. */
-function oneField(values: (k: number) => number, nj = NJ): Buffer {
+/** A classic NetCDF file of one variable `t` in `units` on `nj` latitudes
+ *  from 10 degrees north and 4 longitudes from 0, 10 degrees apart, and a
+ *  second variable `u` on the same grid when `u` is given. */
+function oneField(values: (k: number) => number, nj = NJ, units = "K", u?: (k: number) => number): Buffer {
+  const cells = (f: (k: number) => number) => Array.from({ length: nj * NI }, (_, k) => f(k));
   return classicNetcdf(
     [["lat", nj], ["lon", NI]],
     [
       { name: "lat", dims: ["lat"], attrs: { units: "degrees_north" }, values: Array.from({ length: nj }, (_, k) => 10 + 10 * k) },
       { name: "lon", dims: ["lon"], attrs: { units: "degrees_east" }, values: Array.from({ length: NI }, (_, k) => 10 * k) },
-      { name: "t", dims: ["lat", "lon"], attrs: { units: "K" }, values: Array.from({ length: nj * NI }, (_, k) => values(k)) },
+      { name: "t", dims: ["lat", "lon"], attrs: { units }, values: cells(values) },
+      ...(u ? [{ name: "u", dims: ["lat", "lon"], attrs: { units }, values: cells(u) }] : []),
     ],
   );
 }
@@ -275,7 +279,7 @@ suite("Compare With… another open map (#1070)", function () {
     await a.drive([{ id: "picker-projection", value: "equirectangular" }]);
     await a.waitSent((m) => isType("gridReady")(m) && m.options?.projection === "equirectangular", drawnA, "A on Equirectangular");
     // B is behind A in A's column: moved beside, its page loads again, and
-    // the camera passed at once reaches a page not yet listening.
+    // draws A's camera all the same.
     const sentB = b.sent.length;
     const asked = await compare(a, b, "sideBySide");
     assert.strictEqual(asked.result, true);
@@ -285,5 +289,162 @@ suite("Compare With… another open map (#1070)", function () {
       "B drawn on A's projection",
     );
     assert.ok(drawn);
+  });
+
+  /** Side by side `a` and `b`, both drawn on Equirectangular. */
+  async function beside(a: RealPanel, b: RealPanel): Promise<void> {
+    const asked = await compare(a, b, "sideBySide");
+    assert.strictEqual(asked.result, true);
+    await settled(b);
+    const drawnA = a.sent.length;
+    const drawnB = b.sent.length;
+    await a.drive([{ id: "picker-projection", value: "equirectangular" }]);
+    const onEquirect = (m: Msg) => isType("gridReady")(m) && m.options?.projection === "equirectangular";
+    await a.waitSent(onEquirect, drawnA, "A on Equirectangular");
+    await b.waitSent(onEquirect, drawnB, "B on Equirectangular");
+  }
+
+  const renders = (panel: RealPanel) => panel.received.filter(isType("rerenderRequest")).length;
+  const lastWindow = (panel: RealPanel) => {
+    const m = [...panel.received].reverse().find(isType("rerenderRequest"))!;
+    return [m.boundsLatMin, m.boundsLatMax, m.boundsLonMin, m.boundsLonMax];
+  };
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("two maps zoomed at once side by side settle on one window, and stop asking", async () => {
+    const a = await map("a5.nc", oneField(A));
+    const b = await map("b5.nc", oneField(B));
+    await beside(a, b);
+    await Promise.all([a.wheel([0.3, 0.3], -300), b.wheel([0.7, 0.7], -300)]);
+    await pause(3000);
+    const [ra, rb] = [renders(a), renders(b)];
+    await pause(2000);
+    assert.deepStrictEqual([renders(a) - ra, renders(b) - rb], [0, 0], "no render asked once settled");
+    await latestDrawn(a, "A settled");
+    await latestDrawn(b, "B settled");
+    assert.deepStrictEqual(lastWindow(b), lastWindow(a), "the same window");
+    assert.ok(lastWindow(a).every((v) => typeof v === "number"), "a window");
+
+    // The render B asks for to draw A's zoom says it draws what it was told.
+    const fromB = b.received.length;
+    await a.wheel([0.5, 0.5], -200);
+    const told = await waitUntil(
+      () => b.received.slice(fromB).find(isType("rerenderRequest")),
+      "B's render of A's zoom",
+    );
+    assert.strictEqual(told.linked, true);
+    await latestDrawn(a, "A zoomed");
+    await latestDrawn(b, "B zoomed");
+    // A render drawn as told is never passed back, even when it draws
+    // another window than the one told, as a map that cannot draw it would.
+    const sentA = a.sent.length;
+    const last = [...b.received].reverse().find(isType("rerenderRequest"))!;
+    await b.sendAsPage({ ...last, seq: last.seq + 1_000_000, boundsLatMin: last.boundsLatMin + 1, linked: true });
+    await pause(1500);
+    assert.ok(!a.sent.slice(sentA).some(isType("linkedCamera")), "nothing passed to A");
+  });
+
+  test("a camera the map beside missed while hidden is drawn when it is shown again", async () => {
+    const a = await map("a6.nc", oneField(A));
+    const b = await map("b6.nc", oneField(B));
+    const asked = await compare(a, b, "sideBySide");
+    assert.strictEqual(asked.result, true);
+    await settled(b);
+    // The camera never reaches B's page, as when B is hidden.
+    const held = b.hold(isType("linkedCamera"));
+    const drawnA = a.sent.length;
+    await a.drive([{ id: "picker-projection", value: "equirectangular" }]);
+    await a.waitSent((m) => isType("gridReady")(m) && m.options?.projection === "equirectangular", drawnA, "A on Equirectangular");
+    await waitUntil(() => (held.held.length > 0 ? true : undefined), "the camera posted to B");
+    held.held.splice(0);
+    await held.release();
+    const sentB = b.sent.length;
+    await b.hideShow();
+    await b.waitSent(
+      (m) => isType("gridReady")(m) && m.options?.projection === "equirectangular",
+      sentB,
+      "B drawn on A's projection once shown",
+    );
+  });
+
+  test("a difference survives its page being hidden and shown", async () => {
+    const a = await map("a7.nc", oneField(A));
+    const b = await map("b7.nc", oneField(B));
+    const from = a.sent.length;
+    assert.strictEqual((await compare(a, b, "difference")).result, true);
+    await a.waitSent((m) => isType("gridReady")(m) && !!m.compare, from, "the difference drawn");
+    // B in front hides A; A in front again loads its page again.
+    await focused(b);
+    const shown = a.sent.length;
+    await focused(a);
+    const again = await a.waitSent(DRAWN, shown, "A drawn again");
+    assert.strictEqual(again.type, "gridReady");
+    assert.ok(again.compare && typeof again.compare.view === "string", "still the difference");
+    assert.strictEqual(again.options.colormap, "balance");
+  });
+
+  test("a difference names units that differ, and a map that draws a difference itself", async () => {
+    const a = await map("a8.nc", oneField(A));
+    const b = await map("b8.nc", oneField(B));
+    const c = await map("c8.nc", oneField(B, NJ, "degC"));
+    // B draws B − C, in kelvin minus degrees Celsius.
+    let from = b.sent.length;
+    assert.strictEqual((await compare(b, c, "difference")).result, true);
+    const bc = await b.waitSent((m) => isType("gridReady")(m) && !!m.compare, from, "B − C drawn");
+    assert.ok(bc.compare.caption.endsWith("units differ: K vs degC"), bc.compare.caption);
+    // A − B subtracts B's own field, not the difference B shows.
+    from = a.sent.length;
+    assert.strictEqual((await compare(a, b, "difference")).result, true);
+    const ab = await a.waitSent((m) => isType("gridReady")(m) && !!m.compare, from, "A − B drawn");
+    assert.ok(ab.compare.caption.endsWith(`${nameOf(b)} · B's own field`), ab.compare.caption);
+    assert.ok(!ab.compare.caption.includes("units differ"), ab.compare.caption);
+  });
+
+  test("a map taken away side by side tells the map it was beside", async () => {
+    const a = await map("a9.nc", oneField(A));
+    const b = await map("b9.nc", oneField(B));
+    const c = await map("c9.nc", oneField(B));
+    assert.strictEqual((await compare(a, b, "sideBySide")).result, true);
+    const taken = await compare(c, b, "sideBySide");
+    assert.strictEqual(taken.result, true);
+    assert.deepStrictEqual(taken.info, [
+      `Fieldglass: ${nameOf(a)} is no longer side by side with ${nameOf(b)}, which is now beside ${nameOf(c)}.`,
+    ]);
+  });
+
+  test("a click on a difference reads the field B was drawn with, until it is drawn again", async () => {
+    const U = (k: number) => 100 + 3 * k;
+    const bytes = oneField(B, NJ, "K", U);
+    const a = await map("a10.nc", oneField(A));
+    const b = await map("b10.nc", bytes);
+    // Beside A, so both pages stay loaded, then A − B.
+    assert.strictEqual((await compare(a, b, "sideBySide")).result, true);
+    await settled(b);
+    const from = a.sent.length;
+    assert.strictEqual((await compare(a, b, "difference")).result, true);
+    await a.waitSent((m) => isType("gridReady")(m) && !!m.compare, from, "A − B(t) drawn");
+    // B moves to `u`, and A's redraw is kept back.
+    const follow = a.hold(isType("compareFollow"));
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const u = native.open(bytes).variables().find((v) => v.name === "u")!.index;
+    const sentB = b.sent.length;
+    await b.drive([{ id: "slice-variable", value: u }]);
+    await b.waitSent(isType("gridReady"), sentB, "B drawn on u");
+    await waitUntil(() => (follow.held.length > 0 ? true : undefined), "A told B moved");
+    const probe = async () => {
+      const sent = a.sent.length;
+      await a.probe(0.5, 0.5);
+      return (await a.waitSent(isType("probeResult"), sent, "the probe")).result;
+    };
+    const before = await probe();
+    let k = before.gridJ * NI + before.gridI;
+    assert.strictEqual(before.value, A(k) - B(k), "the picture on screen: A − t");
+    const redrawn = a.sent.length;
+    await follow.release();
+    await a.waitSent((m) => isType("gridReady")(m) && !!m.compare, redrawn, "A − B(u) drawn");
+    const after = await probe();
+    k = after.gridJ * NI + after.gridI;
+    assert.strictEqual(after.value, A(k) - U(k), "the new picture: A − u");
   });
 });

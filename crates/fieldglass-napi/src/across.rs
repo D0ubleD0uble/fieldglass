@@ -242,11 +242,28 @@ mod tests {
         json!({ "variable": variable, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0, 0, 0] })
     }
 
-    /// ERSST opened twice, as two files, and `sst` and `ssta` as this host
-    /// numbers them.
+    /// ERSST with `ssta` read twice as large: its `scale_factor`, 1.0 in the
+    /// fixture and the last one the file states, written as 2.0. Another
+    /// file on the same grid, whose `ssta` is not the fixture's.
+    fn doubled() -> Vec<u8> {
+        let mut bytes = ERSST.to_vec();
+        let name = b"scale_factor";
+        let at = bytes
+            .windows(name.len())
+            .rposition(|w| w == name)
+            .expect("ssta has a scale_factor");
+        // The name fills its 12 bytes; then the type, the count and the value.
+        let value = at + name.len() + 8;
+        assert_eq!(&bytes[value..value + 4], &1.0f32.to_be_bytes());
+        bytes[value..value + 4].copy_from_slice(&2.0f32.to_be_bytes());
+        bytes
+    }
+
+    /// ERSST as file A, its copy with `ssta` doubled as file B, and `sst`
+    /// and `ssta` as this host numbers them.
     fn two_files() -> (Handle, Handle, serde_json::Value, serde_json::Value) {
         let a = Handle::from_vec(ERSST.to_vec()).expect("opens");
-        let b = Handle::from_vec(ERSST.to_vec()).expect("opens");
+        let b = Handle::from_vec(doubled()).expect("opens");
         let variables = a.variables().expect("lists");
         let index = |name: &str| {
             variables
@@ -265,34 +282,50 @@ mod tests {
 
     #[test]
     fn two_files_combine_as_one_file_combines_two_fields() {
+        // B's `sst` is A's, and its `ssta` is not: the pair across the two
+        // files is B's own pair, and not A's.
         let (a, b, sst, ssta) = two_files();
         let target = json!({ "a": sst, "b": ssta, "op": "a_minus_b" });
         for projection in ["source", "equirectangular"] {
             let across = a
                 .render_grid_with(Some(&b), target.clone(), opts(projection))
                 .expect("draws");
-            let within = a
+            let within = b
+                .render_grid(target.clone(), opts(projection))
+                .expect("draws");
+            let of_a = a
                 .render_grid(target.clone(), opts(projection))
                 .expect("draws");
             assert_eq!(&across.rgba[..], &within.rgba[..], "{projection}");
             assert_eq!(across.used(), within.used(), "{projection}");
+            assert_ne!(
+                &across.rgba[..],
+                &of_a.rgba[..],
+                "{projection}: B is read from B"
+            );
         }
         let contours = a
             .project_contours_with(Some(&b), target.clone(), opts("source"), None)
             .expect("contours");
-        let within = a
+        let within = b
+            .project_contours(target.clone(), opts("source"), None)
+            .expect("contours");
+        let of_a = a
             .project_contours(target.clone(), opts("source"), None)
             .expect("contours");
         assert!(!contours.xy.is_empty());
         assert_eq!(&contours.xy[..], &within.xy[..]);
         assert_eq!(&contours.seg_lengths[..], &within.seg_lengths[..]);
+        assert_ne!(&contours.xy[..], &of_a.xy[..], "B is read from B");
         let zonal = a
             .zonal_mean_with(Some(&b), target.clone())
             .expect("averages");
-        let within = a.zonal_mean(target).expect("averages");
+        let within = b.zonal_mean(target.clone()).expect("averages");
+        let of_a = a.zonal_mean(target).expect("averages");
         assert_eq!(zonal.mask, within.mask);
         let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(&zonal.values), bits(&within.values));
+        assert_ne!(bits(&zonal.values), bits(&of_a.values), "B is read from B");
         assert_eq!(zonal.variable.as_deref(), Some("sst"));
     }
 
@@ -307,12 +340,18 @@ mod tests {
                 .expect("probes")
                 .expect("on the raster")
         };
+        let ssta_a = ssta.clone();
         let (of_a, of_b) = (read(&a, sst), read(&b, ssta));
         let across = a
             .probe_pixel_with(Some(&b), target, opts("source"), px, py)
             .expect("probes")
             .expect("on the raster");
         let (va, vb) = (of_a.value.expect("sea"), of_b.value.expect("sea"));
+        // B's `ssta` there is twice A's, and not zero: a `b` read from A
+        // would read another value.
+        let ssta_of_a = read(&a, ssta_a).value.expect("sea");
+        assert_ne!(vb, ssta_of_a);
+        assert_eq!(vb, 2.0 * ssta_of_a);
         assert_eq!(across.value, Some(va - vb));
         assert_eq!((across.grid_i, across.grid_j), (of_a.grid_i, of_a.grid_j));
         // Both operands are reported, and both have a value there.

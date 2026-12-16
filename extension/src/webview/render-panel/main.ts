@@ -578,6 +578,10 @@ let crossCompare: CrossRider | null = null;
   }
 }
 
+// The next render asked for draws a camera the map beside this one was
+// moved to (#1070).
+let linkedRender = false;
+
 // A change the host asked for (#1070) while the page waited for its
 // first answer, which drops a render asked for then: asked for once
 // that answer is in.
@@ -2990,11 +2994,15 @@ function postRerender(forPlayback?: boolean | Event) {
   const options = currentOptions(true);
   const rider: Rider = Object.assign({}, sliceFields(), compareRequest());
   const seq = newAsk(options, rider);
+  // The camera the map beside this one was moved to (#1070), which the
+  // host does not pass back to it.
+  const linked = linkedRender;
+  linkedRender = false;
   // Any render posted after a step reads the stepped slice, so it answers
   // the step too when the step's own send was replaced (a cross-section
   // holds only the latest send while its Y axis is read).
   if (animation && animation.awaiting && (forPlayback || animation.seq === null)) animation.seq = seq;
-  vscode.postMessage(Object.assign({ type: 'rerenderRequest', seq }, options, rider));
+  vscode.postMessage(Object.assign({ type: 'rerenderRequest', seq }, options, rider, linked ? { linked: true } : {}));
   // A render is on its way over the picture on screen, so the page
   // saves that picture until it is answered (#1427): hidden before a
   // refusal arrives, it still has a picture to come back to. Not per
@@ -4549,6 +4557,7 @@ function probeAt(fx: number, fy: number, linked: boolean) {
 // (#1070): this one does the same. A value that is not one is left as
 // it is.
 function applyLinkedCamera(c: Record<string, unknown>) {
+  linkedRender = true;
   const setPick = (id: string, v: unknown) => {
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
     if (!el || (typeof v !== 'string' && typeof v !== 'number')) return;
@@ -6318,6 +6327,9 @@ function snapshotState() {
       // Only while a pick is on its way, so a page written for any
       // other reason finds no such key.
       focusAfterPick: pickFocusPending ? true : undefined,
+      // A difference with another map (#1070), kept while the page is
+      // hidden, which loads it again.
+      compareWith: crossCompare || undefined,
     },
   };
   keptSaved = keptToSave();

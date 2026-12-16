@@ -472,7 +472,7 @@ export interface PanelSubject {
   field(req: FieldRequest): RequestedField;
   /** The field the panel shows now, which another map compares with, and
    *  how a list names it (#1070); `null` while none is drawn. */
-  drawn?(): { field: GridField; label: string } | null;
+  drawn?(): { field: GridField; label: string; units: string | null } | null;
   /** What a list of maps names this one by: its file's name (#1070). */
   mapName?(): string;
   /** The arrows of a u/v pair. A GRIB panel's only. */

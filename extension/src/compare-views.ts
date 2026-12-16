@@ -33,7 +33,7 @@ export interface MapView {
   handle(): Handle | undefined;
   /** The field the panel shows now, and how a list names it; `null` while
    *  it shows none. */
-  drawn(): { field: GridField; label: string } | null;
+  drawn(): { field: GridField; label: string; units: string | null } | null;
 }
 
 /** What a page sends, and is told back, for a difference with another map:
@@ -124,13 +124,20 @@ export class CompareViews {
   private readonly ids = new Map<vscode.WebviewPanel, string>();
   /** Each side-by-side map's partner, both ways. */
   private readonly partners = new Map<vscode.WebviewPanel, vscode.WebviewPanel>();
-  /** The camera last passed between a pair, kept for both: one asked for
-   *  again is not passed back. */
-  private readonly passed = new Map<vscode.WebviewPanel, string>();
+  /** The camera a side-by-side pair shares, one object held for both: the
+   *  last one the user moved either map to. A map that draws another as
+   *  told, because a move of its own crossed the one it was told of, is
+   *  told it again, once per camera; a page loaded again is told it
+   *  whenever it asks for another. */
+  private readonly shared = new Map<vscode.WebviewPanel, SharedCamera>();
   /** The camera each map last asked for. */
   private readonly cameras = new Map<vscode.WebviewPanel, Camera>();
   /** The map each map draws a difference with, as its last render asked. */
   private readonly differencing = new Map<vscode.WebviewPanel, string>();
+  /** The field of the other map each difference was last drawn with: a
+   *  click or the contours read the picture on screen, not a field the
+   *  other map moved to since, until the difference is drawn again. */
+  private readonly pinned = new Map<vscode.WebviewPanel, { view: string; b: GridField; fileB: Handle; echo: CrossRider }>();
   /** The field each map showed when the maps differencing with it were last
    *  told, so they redraw only when it changes. */
   private readonly followed = new Map<vscode.WebviewPanel, string>();
@@ -205,10 +212,17 @@ export class CompareViews {
     if (refused !== null) return `${other.name()} can't be compared with this map: ${refused}`;
     this.stop(panel);
     if (mode === "difference") {
-      post(panel, { type: "compareWith", rider: { op: DIFFERENCE_OP, view: id, caption: this.caption(DIFFERENCE_OP, other) } });
+      post(panel, { type: "compareWith", rider: { op: DIFFERENCE_OP, view: id, caption: this.caption(DIFFERENCE_OP, own, other, id) } });
       return null;
     }
-    this.unlink(other.panel);
+    // A third map beside the other one loses it, and is told.
+    const third = this.partners.get(other.panel);
+    if (this.unlink(other.panel) && third) {
+      const was = this.viewOf(third)?.name() ?? "A map";
+      void vscode.window.showInformationMessage(
+        `Fieldglass: ${was} is no longer side by side with ${other.name()}, which is now beside ${own.name()}.`,
+      );
+    }
     this.partners.set(panel, other.panel);
     this.partners.set(other.panel, panel);
     // Beside the map asking, unless it is on screen beside it already.
@@ -218,7 +232,7 @@ export class CompareViews {
       other.panel.reveal(other.panel.viewColumn, true);
     }
     const camera = this.cameras.get(panel);
-    if (camera) this.pass(panel, other.panel, camera);
+    if (camera) this.share(other.panel, camera);
     return null;
   }
 
@@ -227,6 +241,7 @@ export class CompareViews {
   stop(panel: vscode.WebviewPanel): boolean {
     const linked = this.unlink(panel);
     const differencing = this.differencing.delete(panel);
+    this.pinned.delete(panel);
     if (differencing) post(panel, { type: "compareEnded", reason: null });
     return linked || differencing;
   }
@@ -236,15 +251,17 @@ export class CompareViews {
     if (!other) return false;
     this.partners.delete(panel);
     this.partners.delete(other);
-    this.passed.delete(panel);
-    this.passed.delete(other);
+    this.shared.delete(panel);
+    this.shared.delete(other);
     return true;
   }
 
   /** The Compare rider of a request from `panel`, when it names another map:
-   *  that map's field and file now. A string says why it can't be drawn;
+   *  that map's field and file. A render reads them now, and anything else
+   *  the request reads, a click or the contours, reads the ones the picture
+   *  on screen was drawn with. A string says why it can't be drawn;
    *  `undefined` is a rider of the page's own file, or none. */
-  rider(panel: vscode.WebviewPanel, req: unknown): CrossCompare | string | undefined {
+  rider(panel: vscode.WebviewPanel, req: unknown, render = false): CrossCompare | string | undefined {
     const c = (req as { compare?: { op?: unknown; view?: unknown } } | null)?.compare;
     if (!c || typeof c.view !== "string") return undefined;
     if (c.op !== DIFFERENCE_OP) return `Fieldglass draws a difference with another map as A − B, not ${String(c.op)}.`;
@@ -259,11 +276,16 @@ export class CompareViews {
       }
       return COMPARED_MAP_CLOSED;
     }
+    const pin = this.pinned.get(panel);
+    if (!render && pin && pin.view === c.view) return { op, b: pin.b, fileB: pin.fileB, echo: pin.echo };
     const b = other.drawn();
     const fileB = other.handle();
     if (!b) return `Nothing is drawn on ${other.name()} to compare with.`;
     if (!fileB) return `The file of ${other.name()} can no longer be read.`;
-    return { op, b: b.field, fileB, echo: { op, view: c.view, caption: this.caption(op, other) } };
+    const own = this.viewOf(panel);
+    const echo = { op, view: c.view, caption: own ? this.caption(op, own, other, c.view) : this.opLabel(op) };
+    if (render) this.pinned.set(panel, { view: c.view, b: b.field, fileB, echo });
+    return { op, b: b.field, fileB, echo };
   }
 
   /** What `panel`'s page asked for, once its panel admitted it: the camera
@@ -273,13 +295,31 @@ export class CompareViews {
     if (m.type === "ready" || m.type === "rerenderRequest") {
       const c = m.compare as { view?: unknown } | null | undefined;
       if (c && typeof c.view === "string") this.differencing.set(panel, c.view);
-      else this.differencing.delete(panel);
+      else {
+        this.differencing.delete(panel);
+        this.pinned.delete(panel);
+      }
       const camera = cameraOf(m);
       this.cameras.set(panel, camera);
-      // Only a change on this page: a page loaded again asks for what it
-      // had, which the partner has already.
       const other = this.partners.get(panel);
-      if (other && m.type === "rerenderRequest") this.pass(panel, other, camera);
+      if (!other) return;
+      const pair = this.shared.get(panel);
+      const key = keyOf(camera);
+      if (m.type === "rerenderRequest" && m.linked !== true) {
+        // The user moved this map, or changed something else on it.
+        if (!pair || pair.key !== key) this.share(other, camera);
+        return;
+      }
+      // A page loaded again, or one drawing the camera it was told: one
+      // that asks for another is told the pair's again. A map is never
+      // told a camera it asked for as told, so the two can't pass one back
+      // and forth.
+      if (!pair || pair.key === key) return;
+      if (m.type === "ready") post(panel, { type: "linkedCamera", camera: pair.camera });
+      else if (!pair.resent.has(panel)) {
+        pair.resent.add(panel);
+        post(panel, { type: "linkedCamera", camera: pair.camera });
+      }
       return;
     }
     if (m.type === "probeRequest" && m.linked !== true) {
@@ -305,13 +345,16 @@ export class CompareViews {
     }
   }
 
-  /** Pass `camera`, asked for on `from`, to its partner `to`, unless it is
-   *  the one last passed between them. */
-  private pass(from: vscode.WebviewPanel, to: vscode.WebviewPanel, camera: Camera): void {
-    const key = JSON.stringify(camera);
-    if (this.passed.get(from) === key) return;
-    this.passed.set(from, key);
-    this.passed.set(to, key);
+  /** `camera` is now the one `to` and its partner share: `to` is told it,
+   *  unless it asked for it last. */
+  private share(to: vscode.WebviewPanel, camera: Camera): void {
+    const from = this.partners.get(to);
+    if (!from) return;
+    const pair: SharedCamera = { key: keyOf(camera), camera, resent: new Set() };
+    this.shared.set(to, pair);
+    this.shared.set(from, pair);
+    const known = this.cameras.get(to);
+    if (known && keyOf(known) === pair.key) return;
     post(to, { type: "linkedCamera", camera });
   }
 
@@ -319,6 +362,7 @@ export class CompareViews {
    *  own field again, and the user is told why. */
   private ended(panel: vscode.WebviewPanel, reason: string): void {
     this.differencing.delete(panel);
+    this.pinned.delete(panel);
     post(panel, { type: "compareEnded", reason });
     void vscode.window.showInformationMessage(`Fieldglass: ${reason}`);
   }
@@ -330,6 +374,7 @@ export class CompareViews {
     this.ids.delete(panel);
     this.cameras.delete(panel);
     this.differencing.delete(panel);
+    this.pinned.delete(panel);
     this.followed.delete(panel);
     if (id === undefined) return;
     this.views.delete(id);
@@ -341,12 +386,46 @@ export class CompareViews {
     }
   }
 
-  /** How a page names a difference with `other`. */
-  private caption(op: CombineOp, other: MapView): string {
-    const label = other.drawn()?.label;
-    return `${this.opLabel(op)}, B: ${label ? `${label} in ` : ""}${other.name()}`;
+  /** How `own`'s page names a difference with `other`, the map `id`. */
+  private caption(op: CombineOp, own: MapView, other: MapView, id: string): string {
+    const a = own.drawn();
+    const b = other.drawn();
+    // A difference the other map draws is not what is subtracted: its
+    // field is.
+    const showsDifference = [...this.differencing.entries()].some(([p, with_]) => p === other.panel && with_ !== id);
+    return differenceCaption(this.opLabel(op), other.name(), a?.units ?? null, b, showsDifference);
   }
 }
+
+/** The camera a side-by-side pair shares, and the maps told it again. */
+interface SharedCamera {
+  key: string;
+  camera: Camera;
+  resent: Set<vscode.WebviewPanel>;
+}
+
+function keyOf(camera: Camera): string {
+  return JSON.stringify(camera);
+}
+
+/** How a difference names map B: the operation, B's field and file, that
+ *  it is B's own field when B shows a difference of its own, and the two
+ *  units when they differ, which a difference does not convert (#1070). */
+export function differenceCaption(
+  opLabel: string,
+  nameB: string,
+  unitsA: string | null,
+  b: { label: string; units: string | null } | null,
+  bShowsDifference: boolean,
+): string {
+  const parts = [`${opLabel}, B: ${b?.label ? `${b.label} in ` : ""}${nameB}`];
+  if (bShowsDifference) parts.push("B's own field");
+  const ua = unitsA?.trim() || null;
+  const ub = b?.units?.trim() || null;
+  if (ua !== ub) parts.push(`units differ: ${ua ?? "none"} vs ${ub ?? "none"}`);
+  return parts.join(" · ");
+}
+
 
 /** `text` as a sentence: a capital first, a full stop last. */
 function sentence(text: string): string {

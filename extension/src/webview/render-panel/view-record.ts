@@ -847,6 +847,15 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
   return record;
 }
 
+/** A difference with another map as a page saved it (#1070), or
+ *  `undefined` for anything else. */
+function crossRider(v: unknown): { op: string; view: string; caption: string } | undefined {
+  const c = v as { op?: unknown; view?: unknown; caption?: unknown } | null | undefined;
+  return c && typeof c.op === "string" && typeof c.view === "string" && typeof c.caption === "string"
+    ? { op: c.op, view: c.view, caption: c.caption }
+    : undefined;
+}
+
 /** A state saved before #1065, read into this version's groups. Its keys
  *  were the controls' own, at the top level. */
 function fromLegacy(s: Obj, variables?: readonly RecordVariable[]): ViewRecord {
@@ -920,6 +929,7 @@ function fromLegacy(s: Obj, variables?: readonly RecordVariable[]): ViewRecord {
       pausedRange: Array.isArray(s.pausedRange) ? (s.pausedRange as number[]) : undefined,
       pausedPage: typeof s.pausedPage === "number" ? s.pausedPage : undefined,
       focusAfterPick: bool(s.focusAfterPick),
+      compareWith: crossRider(s.compareWith),
     }),
   };
   // The slice was held by position, with the variable's name beside it

@@ -555,13 +555,16 @@ export class FieldglassEditorProvider
   );
 
   /** A request's Compare rider: a difference with another open map (#1070),
-   *  or why it can't be drawn, or the page's own, as `own` reads it. */
+   *  or why it can't be drawn, or the page's own, as `own` reads it.
+   *  `render`: the request draws the map, and reads the other map's field
+   *  now; any other reads the one the picture was drawn with. */
   private riderOf<C>(
     panel: vscode.WebviewPanel,
     req: unknown,
     own: (req: unknown) => C | undefined,
+    render = false,
   ): C | CrossCompare | string | undefined {
-    return this.compareViews.rider(panel, req) ?? own(req);
+    return this.compareViews.rider(panel, req, render) ?? own(req);
   }
 
   /** The commands that run on the active map panel (#1062). */
@@ -2628,11 +2631,11 @@ export class FieldglassEditorProvider
         if (viewer && req.type === "ready" && choosing && !picking && gate.handle) {
           const again = restoredMessage(listed, req.restoring);
           if (again !== undefined && moveTo(again, seqOf(req)) === null) {
-            return paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare), seqOf(req), signal, viewer);
+            return paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare, true), seqOf(req), signal, viewer);
           }
         }
         return refuse(seqOf(req)) ??
-          paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare), seqOf(req), signal, viewer);
+          paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare, true), seqOf(req), signal, viewer);
       },
       // Every other request would read a message nobody chose.
       withheld: () => (picking ? MESSAGE_GONE : choosing ? PICK_FROM_LIST : null),
@@ -2653,7 +2656,9 @@ export class FieldglassEditorProvider
         };
       },
       // The message on screen, which another map compares with (#1070).
-      drawn: () => (drawnMessage ? { field: drawnMessage.index, label: gribFieldLabel(drawnMessage) } : null),
+      drawn: () => (drawnMessage
+        ? { field: drawnMessage.index, label: gribFieldLabel(drawnMessage), units: drawnMessage.units ?? null }
+        : null),
       mapName: () => source,
       vectors: projectVectors,
       pick: (req) => pick(req.messageIndex),
@@ -3251,7 +3256,7 @@ export class FieldglassEditorProvider
     const lastDrawn: LastDrawn = {};
     // The slice the last render drew, and how a list names it, which another
     // map compares with (#1070). `null` while none is drawn.
-    let drawnSlice: { field: SliceRequest; label: string } | null = null;
+    let drawnSlice: { field: SliceRequest; label: string; units: string | null } | null = null;
     const write = () => {
       panel.webview.html = renderImagePanelHtml(
         panel.webview,
@@ -3434,6 +3439,7 @@ export class FieldglassEditorProvider
         drawnSlice = {
           field: sliceOf(spec),
           label: [renderedVar(spec).name, composeSliceNote(held ?? [], null)].filter((x) => !!x).join(" · "),
+          units: renderedVar(spec).units ?? null,
         };
         return {
           ...ask,
@@ -3627,7 +3633,7 @@ export class FieldglassEditorProvider
         // `ready` carries the webview's (state-restored) selections and slice,
         // exactly like a rerenderRequest, so a remount repaints what the user
         // had; a fresh panel sends its defaults.
-        return paint(resolveRerenderOptions(req), spec, this.riderOf(panel, req, resolveNetcdfCompare), seqOf(req), signal);
+        return paint(resolveRerenderOptions(req), spec, this.riderOf(panel, req, resolveNetcdfCompare, true), seqOf(req), signal);
       },
       withheld: () => null,
       // A difference map's contours, probe and zonal mean are the combined

@@ -2073,9 +2073,9 @@ it saved as `ersst-copy.nc` in the same folder, and
       *Difference (A − B)*: the map redraws in Balance, centered on 0, and the
       status line names the copy. Click a point: the readout is the `sst` value
       there minus the `ssta` value, which you can check by clicking the same
-      point on the copy. Draw `sst` on the copy: the first map redraws near 0
-      everywhere. Close the copy: the first map shows `sst` alone again, with a
-      notification saying why.
+      point on the copy. Draw `sst` on the copy: the first map redraws as
+      exactly 0 on every sea cell, and a click reads 0. Close the copy: the
+      first map shows `sst` alone again, with a notification saying why.
 - [ ] **priority** **Side by side.** Open the copy again and draw `ssta`. On
       the first map run *Compare With…*, pick the copy, then *Side by Side*:
       the copy opens beside it, and the focus stays on the first map. Pick
@@ -2083,6 +2083,11 @@ it saved as `ersst-copy.nc` in the same folder, and
       other follows each time, to the same window. Click a point on either map:
       both readouts show the same grid cell. Failure looks like the two windows
       drifting apart, or one map redrawing over and over.
+- [ ] **Both at once.** Zoom both maps with the wheel at the same moment: they
+      settle on one window within a second or two, and stop redrawing. Failure
+      looks like either map redrawing again and again.
+- [ ] **Hidden and shown.** Draw the difference again, click the copy's tab and
+      then the first map's: the first map still draws the difference.
 - [ ] **Stop Comparing.** Run *Compare With…* and pick *Stop Comparing*: a
       zoom on one map no longer moves the other.
 
