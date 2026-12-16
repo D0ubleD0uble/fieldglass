@@ -4768,8 +4768,9 @@ fn local_cell_step_on(geometry: &GridGeometry, dims: (u32, u32), gi: i64, gj: i6
 /// [`has_forward_map`] leaves it out, but the projection does place its
 /// pixels, and a readout that names the cell under the pointer should say
 /// where it is in every projection the grid is drawn in. A pixel whose line of
-/// sight misses the Earth is `None`, as for any family.
-#[cfg(feature = "render")]
+/// sight misses the Earth is `None`, as for any family. A field summary
+/// places its extremes by it too.
+#[cfg(any(feature = "render", feature = "analysis"))]
 fn probe_geolocation(geometry: &GridGeometry) -> Option<ForwardAt<'_>> {
     match geometry {
         GridGeometry::Geostationary(_) => Some(geometry.forward_at()),
@@ -5164,6 +5165,147 @@ pub fn label_csv(csv: String, truncation: Option<&crate::SpectralTruncation>) ->
         ),
         None => csv,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Field summary
+// ---------------------------------------------------------------------------
+
+/// A field's values in brief (#1059): how many grid points have one, the
+/// smallest, the mean and the largest, and where the two extremes are. What
+/// a host says of a map to a reader who cannot see it.
+///
+/// Only a point with a finite value counts, as for the color range. A reduced
+/// grid counts the points its file holds, not the repeats its widened raster
+/// carries (#244).
+#[cfg(feature = "analysis")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct FieldSummary {
+    /// Grid points with a value. Never zero: a field with none has no summary.
+    pub count: u64,
+    /// The smallest value.
+    pub min: f64,
+    /// The mean of the values, each grid point weighted alike. Not an area
+    /// mean: on a lat/lon grid the rows near a pole count as much as the
+    /// equator's.
+    pub mean: f64,
+    /// The largest value.
+    pub max: f64,
+    /// The first grid point holding [`min`](Self::min), in the order the
+    /// values are stored.
+    pub min_at: SummaryPoint,
+    /// How many grid points hold [`min`](Self::min).
+    pub min_count: u64,
+    /// The first grid point holding [`max`](Self::max), in the order the
+    /// values are stored.
+    pub max_at: SummaryPoint,
+    /// How many grid points hold [`max`](Self::max).
+    pub max_count: u64,
+}
+
+/// One grid point of a [`FieldSummary`]: its cell, and where it is on the
+/// Earth when the grid places it.
+#[cfg(feature = "analysis")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct SummaryPoint {
+    /// The column, as a pixel probe names it.
+    pub grid_i: u32,
+    /// The row, as a pixel probe names it.
+    pub grid_j: u32,
+    /// Latitude in degrees, `None` when the grid does not place the point:
+    /// a grid with no coordinates, or a space view's point past the limb.
+    pub lat: Option<f64>,
+    /// Longitude in degrees in `[-180, 180)`, `None` exactly when
+    /// [`lat`](Self::lat) is.
+    pub lon: Option<f64>,
+}
+
+/// [`FieldSummary`] of `values` on `source`'s grid, `None` when no grid point
+/// has a finite value, or when `values` does not hold one entry per cell of
+/// the `ni × nj` grid.
+///
+/// A point is placed as a pixel probe places its cell: by the grid's forward
+/// map, a space view's included, and a reduced grid's point at the longitude
+/// the file gives it.
+#[cfg(feature = "analysis")]
+#[must_use]
+pub fn field_summary(source: &Source<'_>, values: &[Option<f64>]) -> Option<FieldSummary> {
+    let ni = source.ni as usize;
+    let nj = source.nj as usize;
+    if ni == 0 || ni.checked_mul(nj) != Some(values.len()) {
+        return None;
+    }
+    let reduced = source.points_per_row.filter(|pl| pl.len() == nj);
+    // Whether cell `k` is one of the file's own points, and its value if so.
+    let own = |k: usize, v: Option<f64>| -> Option<f64> {
+        let v = v.filter(|v| v.is_finite())?;
+        match reduced {
+            Some(pl) => {
+                let len = *pl.get(k / ni)? as usize;
+                reduced_source_point(k % ni, len, ni).map(|_| v)
+            }
+            None => Some(v),
+        }
+    };
+    let mut count = 0u64;
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_k, mut max_k) = (0usize, 0usize);
+    let (mut min_count, mut max_count) = (0u64, 0u64);
+    for (k, &v) in values.iter().enumerate() {
+        let Some(v) = own(k, v) else { continue };
+        count += 1;
+        if v < min {
+            (min, min_k, min_count) = (v, k, 1);
+        } else if v == min {
+            min_count += 1;
+        }
+        if v > max {
+            (max, max_k, max_count) = (v, k, 1);
+        } else if v == max {
+            max_count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    // Each value divided by the count before it is added, so a field of
+    // values near f64::MAX does not sum to infinity.
+    let n = count as f64;
+    let sum: f64 = values
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &v)| own(k, v))
+        .map(|v| v / n)
+        .sum();
+    // Rounding can carry a constant field's mean a hair past its value.
+    let mean = sum.clamp(min, max);
+    let place = source.placed().ok().and_then(probe_geolocation);
+    let point = |k: usize| {
+        let (i, j) = (k % ni, k / ni);
+        let at = place.as_ref().and_then(|f| match reduced {
+            Some(pl) => reduced_point(f, pl, ni, i, j),
+            // `i` and `j` are below the `u32` grid dimensions.
+            None => f(i as u32, j as u32),
+        });
+        SummaryPoint {
+            grid_i: i as u32,
+            grid_j: j as u32,
+            lat: at.map(|(lat, _)| lat),
+            lon: at.map(|(_, lon)| normalize_lon(lon)),
+        }
+    };
+    Some(FieldSummary {
+        count,
+        min,
+        mean,
+        max,
+        min_at: point(min_k),
+        min_count,
+        max_at: point(max_k),
+        max_count,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -8280,5 +8422,149 @@ mod domain_mask_tests {
         memo.no_data_pixels(&geometry, &src, &window, &[])
             .expect("parses");
         assert_eq!(made(&memo), 3);
+    }
+}
+
+#[cfg(all(test, feature = "analysis"))]
+mod field_summary_tests {
+    use super::*;
+    use fieldglass_core::LatLonParams;
+
+    /// 3 columns 10° apart from 0°E, 2 rows from 40°N to 30°N.
+    fn grid() -> GridGeometry {
+        GridGeometry::LatLon(LatLonParams {
+            ni: 3,
+            nj: 2,
+            lat_first: 40.0,
+            lon_first: 0.0,
+            lat_last: 30.0,
+            lon_last: 20.0,
+        })
+    }
+
+    fn on(geometry: Result<&GridGeometry, Error>, ni: u32, nj: u32) -> Source<'_> {
+        Source {
+            geometry,
+            ni,
+            nj,
+            scan: Scan::north_down(),
+            family: "latlon",
+            points_per_row: None,
+        }
+    }
+
+    fn point(grid_i: u32, grid_j: u32, lat: Option<f64>, lon: Option<f64>) -> SummaryPoint {
+        SummaryPoint {
+            grid_i,
+            grid_j,
+            lat,
+            lon,
+        }
+    }
+
+    #[test]
+    fn names_the_extremes_where_they_are_and_the_mean() {
+        let g = grid();
+        // Row 0: 2, 8, 5. Row 1: 1, 9, 5.
+        let values = [2.0, 8.0, 5.0, 1.0, 9.0, 5.0].map(Some);
+        let s = field_summary(&on(Ok(&g), 3, 2), &values).expect("a summary");
+        assert_eq!((s.count, s.min, s.max), (6, 1.0, 9.0));
+        assert!((s.mean - 5.0).abs() < 1e-12, "{}", s.mean);
+        assert_eq!((s.min_count, s.max_count), (1, 1));
+        assert_eq!(s.min_at, point(0, 1, Some(30.0), Some(0.0)));
+        assert_eq!(s.max_at, point(1, 1, Some(30.0), Some(10.0)));
+    }
+
+    #[test]
+    fn counts_only_finite_values_and_names_the_first_of_a_tie() {
+        let g = grid();
+        let values = [
+            None,
+            Some(f64::NAN),
+            Some(4.0),
+            Some(f64::INFINITY),
+            Some(4.0),
+            Some(-1.0),
+        ];
+        let s = field_summary(&on(Ok(&g), 3, 2), &values).expect("a summary");
+        assert_eq!((s.count, s.min, s.max), (3, -1.0, 4.0));
+        assert!((s.mean - 7.0 / 3.0).abs() < 1e-12, "{}", s.mean);
+        // The first 4 in storage order.
+        assert_eq!((s.max_count, s.max_at.grid_i, s.max_at.grid_j), (2, 2, 0));
+        assert_eq!((s.min_count, s.min_at.grid_i, s.min_at.grid_j), (1, 2, 1));
+    }
+
+    #[test]
+    fn a_constant_field_is_its_value_everywhere() {
+        let g = grid();
+        let s = field_summary(&on(Ok(&g), 3, 2), &[Some(0.1); 6]).expect("a summary");
+        assert_eq!((s.min, s.mean, s.max), (0.1, 0.1, 0.1));
+        assert_eq!((s.min_count, s.max_count), (6, 6));
+    }
+
+    #[test]
+    fn values_near_the_largest_double_keep_a_finite_mean() {
+        let g = grid();
+        let s = field_summary(&on(Ok(&g), 3, 2), &[Some(f64::MAX); 6]).expect("a summary");
+        assert_eq!(s.mean, f64::MAX);
+        let both = [
+            f64::MAX,
+            -f64::MAX,
+            f64::MAX,
+            -f64::MAX,
+            f64::MAX,
+            -f64::MAX,
+        ]
+        .map(Some);
+        let s = field_summary(&on(Ok(&g), 3, 2), &both).expect("a summary");
+        assert!(s.mean.is_finite() && s.mean.abs() < 1e300, "{}", s.mean);
+    }
+
+    #[test]
+    fn nothing_to_summarize_is_none() {
+        let g = grid();
+        assert_eq!(field_summary(&on(Ok(&g), 3, 2), &[None; 6]), None);
+        assert_eq!(field_summary(&on(Ok(&g), 3, 2), &[Some(f64::NAN); 6]), None);
+        // Not one value per cell.
+        assert_eq!(field_summary(&on(Ok(&g), 3, 2), &[Some(1.0); 5]), None);
+        assert_eq!(field_summary(&on(Ok(&g), 3, 2), &[Some(1.0); 7]), None);
+        assert_eq!(field_summary(&on(Ok(&g), 0, 0), &[]), None);
+    }
+
+    #[test]
+    fn an_unplaced_grid_still_names_its_cells() {
+        let values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0].map(Some);
+        let unplaced = on(Err(Error::unsupported("not placed")), 3, 2);
+        let s = field_summary(&unplaced, &values).expect("a summary");
+        assert_eq!(s.max_at, point(2, 1, None, None));
+    }
+
+    /// A reduced row's widened repeats are not points of the file (#244):
+    /// the count and the mean are over the file's own, and an extreme sits at
+    /// the longitude the file gives its point.
+    #[test]
+    fn a_reduced_grid_counts_its_own_points() {
+        let g = GridGeometry::LatLon(LatLonParams {
+            ni: 4,
+            nj: 2,
+            lat_first: 45.0,
+            lon_first: 0.0,
+            lat_last: -45.0,
+            lon_last: 270.0,
+        });
+        let pl = [4, 2];
+        // Row 1 holds 2 points widened to 4 columns as (a, b, b, a): columns
+        // 0 and 1 are the file's, at 0° and 180°.
+        let values = [1.0, 2.0, 3.0, 4.0, 10.0, 0.0, 0.0, 10.0].map(Some);
+        let source = Source {
+            points_per_row: Some(&pl),
+            ..on(Ok(&g), 4, 2)
+        };
+        let s = field_summary(&source, &values).expect("a summary");
+        assert_eq!(s.count, 6);
+        assert!((s.mean - 20.0 / 6.0).abs() < 1e-12, "{}", s.mean);
+        assert_eq!((s.max_count, s.min_count), (1, 1));
+        assert_eq!(s.max_at, point(0, 1, Some(-45.0), Some(0.0)));
+        assert_eq!(s.min_at, point(1, 1, Some(-45.0), Some(-180.0)));
     }
 }
