@@ -2338,6 +2338,18 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   slice step, after a failed render, after a range refused over a canceled
   recolor, and after a range refused with nothing failed before, and that
   all three go through once the range is fixed.
+- **#2167, the No data swatch on a reduced grid with no kept plan.** The
+  count failed only when no kept warp plan served it: a warp over the plan
+  budget, which in the extension means a bilinear warp past about 11
+  megapixels. A reduced grid with masked cells drawn that large can't be told
+  apart by eye from one drawn off a plan. `tests/warp_is_memoized.rs`
+  `a_reduced_grid_counts_no_data_against_its_widened_raster` holds the count
+  on the N32 reduced Gaussian fixture to a fresh projection, before a draw,
+  over the budget and off a kept plan, and for a box target the caller sized.
+  The addon test `a_reduced_grid_over_the_plan_budget_counts_its_no_data`
+  renders the masked reduced 10° lat/lon fixture over the budget and checks
+  its `maskedPixels` and RGBA against a draw off a kept plan. Section 33's
+  swatch checks cover the ordinary path.
 
 ## Recording the outcome
 
