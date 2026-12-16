@@ -6,10 +6,14 @@ import {
   IMPORT_COLOR_TABLE_COMMAND,
   importColorTableFile,
   importedColorTable,
+  importedColorTables,
   importedPickerColormaps,
+  removeImportedColorTables,
   useColorTableStore,
   type PickerColormap,
 } from "./color-tables";
+import { PanelCommandRunner } from "./panel-commands";
+import { csvWarnBytes, defaultColormap } from "./settings";
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
@@ -435,6 +439,10 @@ export class FieldglassEditorProvider
    *  Fieldglass for a folder of GeoTIFFs names this view type in
    *  `workbench.editorAssociations`. */
   public static readonly viewTypeTiff = "fieldglass.viewer.tiff";
+  /** `.h5`, `.hdf5` and `.he5`, offered under Open With and never the
+   *  default (owner decision 3 on #1062), so the H5Web extension, which
+   *  claims them, stays their default. */
+  public static readonly viewTypeHdf5 = "fieldglass.viewer.hdf5";
 
   public static register(context: vscode.ExtensionContext): {
     provider: FieldglassEditorProvider;
@@ -451,6 +459,7 @@ export class FieldglassEditorProvider
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewType, provider, opts),
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeAny, provider, opts),
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeTiff, provider, opts),
+        vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeHdf5, provider, opts),
         // Render panels come back after a window reload with the view they
         // saved (#1065). The editor needs none: VS Code opens a custom
         // editor again itself, with its page's saved state.
@@ -473,12 +482,23 @@ export class FieldglassEditorProvider
             ? provider.openZarrStoresFromExplorer(folder, selected)
             : provider.promptOpenZarrStore(),
         ),
-        // "Open in Fieldglass" on a TIFF in the Explorer (owner decision 2
-        // on #1975): TIFF is offered at `option` priority, so without this a
-        // GeoTIFF is opened in Fieldglass only through Open With.
+        // "Open in Fieldglass" on a file in the Explorer (#1980, #1062):
+        // TIFF and HDF5 are offered at `option` priority, so without this
+        // they open in Fieldglass only through Open With; and a GRIB or
+        // NetCDF file another editor has taken opens here too.
         vscode.commands.registerCommand(FieldglassEditorProvider.openInFieldglassCommand, (clicked?: unknown, selected?: unknown) =>
-          provider.openTiffsFromExplorer(clicked, selected),
+          provider.openFilesFromExplorer(clicked, selected),
         ),
+        // List and delete imported color tables (#1062).
+        vscode.commands.registerCommand(FieldglassEditorProvider.manageColorTablesCommand, () =>
+          provider.manageColorTables(),
+        ),
+        // A command for every action a map panel offers (#1062).
+        ...provider.panelCommands.register(),
+        // The folders in the workspace that are Zarr stores, which the
+        // Explorer offers Open Zarr Store on whatever they are named
+        // (#1062).
+        ...watchZarrStoreFolders(),
         // Import a color palette table (#236). A command for the same reason
         // as the one above: it acts on no document.
         vscode.commands.registerCommand(IMPORT_COLOR_TABLE_COMMAND, () =>
@@ -505,10 +525,18 @@ export class FieldglassEditorProvider
    *  disagree — `extension.test.ts` asserts they match. */
   public static readonly openStoreCommand = "fieldglass.openZarrStore";
 
-  /** The Explorer's "Open in Fieldglass" on a `.tif` or `.tiff` file (#1980).
-   *  Kept here beside the view type it opens with, and checked against
-   *  `package.json` by `geotiff.test.ts`. */
+  /** The Explorer's "Open in Fieldglass" on a file Fieldglass reads by its
+   *  name (#1980, #1062). Kept here beside the view types it opens with,
+   *  and checked against `package.json` by `geotiff.test.ts` and
+   *  `commands.test.ts`. */
   public static readonly openInFieldglassCommand = "fieldglass.openInFieldglass";
+
+  /** Manage Color Tables… (#1062). Checked against `package.json` by
+   *  `commands.test.ts`. */
+  public static readonly manageColorTablesCommand = "fieldglass.manageColorTables";
+
+  /** The commands that run on the active map panel (#1062). */
+  public readonly panelCommands = new PanelCommandRunner(() => this._renderPanelKinds.keys());
 
   /** Open View… (#1528): a saved `.fgview.json`, or a PNG's view. Checked
    *  against `package.json` by `view-file.test.ts`. */
@@ -519,19 +547,22 @@ export class FieldglassEditorProvider
   public static readonly chooseGridFileCommand = "fieldglass.chooseGridFile";
   public static readonly forgetGridFilesCommand = "fieldglass.forgetGridFiles";
 
-  /** Open the TIFF the Explorer menu was used on with the TIFF view type, or
-   *  each TIFF in the selection when the clicked file is one of several
-   *  selected (#1980), as "Open Zarr Store" does for folders (#2063).
+  /** Open the file the Explorer menu was used on in Fieldglass, or each
+   *  file in the selection when the clicked file is one of several selected
+   *  (#1980), as "Open Zarr Store" does for folders (#2063). Each opens with
+   *  the view type its name is registered for (`openWithViewType`): a
+   *  TIFF with the TIFF one (#1980), an HDF5 file with the HDF5 one, and a
+   *  GRIB, NetCDF or zipped Zarr file with the viewer's own (#1062).
    *
-   *  Anything in the selection that is not named `.tif` or `.tiff`, or is a
+   *  Anything in the selection that is not named as one of those, or is a
    *  folder, is skipped, and one message names what was. Called with no
    *  file at all, which the menu never does, it says so rather than doing
    *  nothing.
    */
-  public async openTiffsFromExplorer(clicked: unknown, selected: unknown): Promise<void> {
+  public async openFilesFromExplorer(clicked: unknown, selected: unknown): Promise<void> {
     if (!(clicked instanceof vscode.Uri)) {
       await reportProblem("warning", {
-        summary: "Fieldglass: Open in Fieldglass needs a file. Right-click a .tif or .tiff file in the Explorer.",
+        summary: `Fieldglass: Open in Fieldglass needs a file. Right-click ${EXPLORER_FILES_PHRASE} in the Explorer.`,
         details: "The command was run without a file, which only the Explorer menu passes it.",
       });
       return;
@@ -542,22 +573,23 @@ export class FieldglassEditorProvider
     const skipped: string[] = [];
     for (const uri of uris) {
       const name = uri.scheme === "file" ? uri.fsPath : uri.toString();
-      if (!isTiffName(uri)) {
-        skipped.push(`${name} (not named .tif or .tiff)`);
+      const viewType = openWithViewType(uri);
+      if (viewType === undefined) {
+        skipped.push(`${name} (not named as ${EXPLORER_FILES_PHRASE})`);
         continue;
       }
       if (await isFolder(uri)) {
         skipped.push(`${name} (a folder)`);
         continue;
       }
-      await vscode.commands.executeCommand("vscode.openWith", uri, FieldglassEditorProvider.viewTypeTiff);
+      await vscode.commands.executeCommand("vscode.openWith", uri, viewType);
     }
     if (skipped.length === 0) return;
     await reportProblem("warning", {
       summary:
         skipped.length === 1
-          ? "Fieldglass: skipped 1 item, which is not a TIFF file. Details has which."
-          : `Fieldglass: skipped ${skipped.length} items, which are not TIFF files. Details has which.`,
+          ? "Fieldglass: skipped 1 item, which is not a file Fieldglass opens. Details has which."
+          : `Fieldglass: skipped ${skipped.length} items, which are not files Fieldglass opens. Details has which.`,
       details: skipped.join("\n"),
     });
   }
@@ -695,6 +727,47 @@ export class FieldglassEditorProvider
     if (uri) await this.importColorTable(uri);
   }
 
+  /** Manage Color Tables… (#1062): list the imported color tables, and
+   *  delete the ones picked once the user confirms. Every open render panel
+   *  is rebuilt, so its picker no longer offers them. Resolves to how many
+   *  were deleted. */
+  public async manageColorTables(): Promise<number> {
+    const tables = importedColorTables();
+    if (tables.length === 0) {
+      const importOne = "Import Color Table…";
+      const chosen = await vscode.window.showInformationMessage(
+        "Fieldglass: no color tables are imported. Import Color Table… adds one from a GMT .cpt file.",
+        importOne,
+      );
+      if (chosen === importOne) await vscode.commands.executeCommand(IMPORT_COLOR_TABLE_COMMAND);
+      return 0;
+    }
+    const picked = await vscode.window.showQuickPick(
+      tables.map((t) => ({ label: t.label, description: `${t.stops.length} colors`, name: t.name })),
+      {
+        canPickMany: true,
+        title: "Imported Color Tables",
+        placeHolder: "Pick the color tables to delete. A map drawn in one is drawn in another colormap.",
+      },
+    );
+    if (!picked || picked.length === 0) return 0;
+    const confirm = "Delete";
+    const answer = await vscode.window.showWarningMessage(
+      picked.length === 1
+        ? `Delete the imported color table "${picked[0].label}"?`
+        : `Delete ${picked.length} imported color tables?`,
+      { modal: true, detail: picked.map((p) => p.label).join("\n") },
+      confirm,
+    );
+    if (answer !== confirm) return 0;
+    const deleted = await removeImportedColorTables(picked.map((p) => p.name));
+    for (const rebuild of this._renderPanelBuilders.values()) rebuild();
+    void vscode.window.showInformationMessage(
+      deleted === 1 ? "Fieldglass: deleted 1 color table." : `Fieldglass: deleted ${deleted} color tables.`,
+    );
+    return deleted;
+  }
+
   /** Import the color table at `uri`, then rebuild every open render panel so
    *  its picker offers it. Resolves to whether the file was imported. */
   public async importColorTable(uri: vscode.Uri): Promise<boolean> {
@@ -728,6 +801,8 @@ export class FieldglassEditorProvider
   ): void {
     build();
     this._renderPanelKinds.set(panel, kind);
+    // Its page answers the commands run on it (#1062).
+    this.panelCommands.listen(panel);
     this._renderPanelBuilders.set(panel, build);
     this._renderPanelGates.set(panel, gate);
     if (document) this._renderPanelDocs.set(panel, document.toString());
@@ -1465,14 +1540,14 @@ export class FieldglassEditorProvider
     current: () => boolean,
   ): Promise<void> {
     // Guard a large export: writing tens of megabytes is slow and easy to do
-    // by accident on a big grid, so confirm above ~50 MB. `csv` already holds
-    // the UTF-8 bytes (from napi), so this is the exact write size — no scan or
+    // by accident on a big grid, so confirm above the size the user set,
+    // 50 MB unless they set another (#1062). `csv` already holds the UTF-8
+    // bytes (from napi), so this is the exact write size — no scan or
     // re-encode of a JS string (#341).
     const bytes = csv.length;
-    const SIZE_LIMIT = 50 * 1024 * 1024;
-    if (bytes > SIZE_LIMIT) {
+    if (bytes > csvWarnBytes()) {
       const proceed = await vscode.window.showWarningMessage(
-        `The exported CSV is about ${Math.round(bytes / (1024 * 1024))} MB. Export anyway?`,
+        `The exported CSV is ${csvSizeText(bytes)}. Export anyway?`,
         { modal: true },
         "Export"
       );
@@ -2038,6 +2113,9 @@ export class FieldglassEditorProvider
     const key = document.uri.toString();
     const docHandle = () => this._handlesByDoc.get(key);
     const viewer = opts.viewer === true;
+    // The user's default colormap as the panel opens (#1062): a later
+    // change of the setting recolors no map already drawn.
+    const settingColormap = configuredColormap();
     // The messages the page's numbers refer to: the file as it was when the
     // page was written.
     let listed: MessageListing[] = listMessages(handle);
@@ -2405,7 +2483,7 @@ export class FieldglassEditorProvider
       try {
         const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
         const paletteNote = paletteNoteFor(drawnWith, palette);
-        drawnWith = withPaletteDefault(drawnWith, palette);
+        drawnWith = withSettingColormap(withPaletteDefault(drawnWith, palette), settingColormap);
         // A difference map combines this message (A) with the chosen message
         // (B); otherwise a plain single-field render. Both return the same
         // paint-ready RGBA, so the panel displays them identically.
@@ -3015,6 +3093,9 @@ export class FieldglassEditorProvider
     } = {},
   ): { panel: vscode.WebviewPanel; field: ViewerField } | undefined {
     let variables = listVariablesOf(handle);
+    // The user's default colormap as the panel opens (#1062), as a GRIB
+    // panel's.
+    const settingColormap = configuredColormap();
     // An unreadable variable is in the list, for the picker to show, but a
     // render never starts on one (#1136).
     const startOn =
@@ -3284,7 +3365,7 @@ export class FieldglassEditorProvider
         // in its own (#1972).
         const palette = paletteDefaultOf(loadNative(), slicePaletteSubject(renderedVar(spec), compare));
         const paletteNote = paletteNoteFor(options, palette);
-        options = withPaletteDefault(options, palette);
+        options = withSettingColormap(withPaletteDefault(options, palette), settingColormap);
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
         // single-slice render. Both return the same paint-ready RGBA.
@@ -4309,11 +4390,99 @@ export function resolveViewSource(source: string, viewFile: vscode.Uri): string 
   return localFile(uri).toString();
 }
 
-/** Whether `uri` is named as a TIFF, `.tif` or `.tiff` in any case: the
- *  names the TIFF view type is registered for, and the Explorer menu's
- *  `resourceExtname` pattern (#1980). */
-function isTiffName(uri: vscode.Uri): boolean {
-  return /\.tiff?$/i.test(uri.path);
+/** The files the Explorer offers "Open in Fieldglass" on, as its
+ *  messages name them. */
+const EXPLORER_FILES_PHRASE = "a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file";
+
+/** The view type "Open in Fieldglass" opens `uri` with, by its name, as
+ *  `package.json` registers them (#1980, #1062): the TIFF one for `.tif`
+ *  and `.tiff`, the HDF5 one for `.h5`, `.hdf5` and `.he5`, and the
+ *  viewer's own for every name it claims. `undefined` for any other name.
+ *  Any case, as the Explorer menu's patterns take. */
+export function openWithViewType(uri: vscode.Uri): string | undefined {
+  const name = uri.path.slice(uri.path.lastIndexOf("/") + 1);
+  if (/\.tiff?$/i.test(name)) return FieldglassEditorProvider.viewTypeTiff;
+  if (/\.(h5|hdf5|he5)$/i.test(name)) return FieldglassEditorProvider.viewTypeHdf5;
+  if (/\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf)$/i.test(name) || /\.zarr\.zip$/i.test(name)) {
+    return FieldglassEditorProvider.viewType;
+  }
+  return undefined;
+}
+
+/** A CSV's size as the export's question says it. */
+export function csvSizeText(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return mb < 1 ? "under 1 MB" : `about ${Math.round(mb)} MB`;
+}
+
+/** The colormap a map is drawn in when neither the user nor the field
+ *  chose one (#1062): `fieldglass.colormap.default`, or `undefined` for
+ *  the renderer's own default. */
+function configuredColormap(): string | undefined {
+  const native = loadNative();
+  return defaultColormap(knownColormaps(), native?.colormaps()[0]?.name);
+}
+
+/** `options` with `colormap` filled in where no colormap or imported table
+ *  is named, after a field's own default (#1972) has had its say. */
+export function withSettingColormap(options: RenderOptions, colormap: string | undefined): RenderOptions {
+  if (colormap === undefined || options.colormap !== undefined || options.colormapTable !== undefined) return options;
+  return { ...options, colormap };
+}
+
+/** The setting name the Explorer menu's Open Zarr Store reads for the
+ *  folders in the workspace that are stores. */
+export const ZARR_STORE_FOLDERS_KEY = "fieldglass.zarrStoreFolders";
+
+/** The files whose folder is a Zarr store: a v3 node's metadata, and a v2
+ *  group's or array's. */
+const ZARR_METADATA_GLOB = "**/{zarr.json,.zgroup,.zarray}";
+
+/** How many metadata files the search reads, so a workspace of many stores
+ *  costs a bounded search. A store past it is still offered when its folder
+ *  is named `.zarr`, and Open Zarr Store… opens any. */
+const MAX_STORE_FOLDERS = 5000;
+
+/** The folders that hold the metadata files `found`, once each, as the
+ *  Explorer's `resourcePath` names them: a local file's `fsPath`, and any
+ *  other's path. */
+export function zarrStoreFolderPaths(found: readonly vscode.Uri[]): string[] {
+  return [...new Set(found.map((u) => path.dirname(u.scheme === "file" ? u.fsPath : u.path)))];
+}
+
+/** Keep {@link ZARR_STORE_FOLDERS_KEY} set to the paths of the workspace's
+ *  folders that hold Zarr metadata, as the Explorer names them in
+ *  `resourcePath` (a local file's `fsPath`, a remote one's path), so the
+ *  Explorer offers Open Zarr Store on a store whatever it is named
+ *  (#1062). Searched again as metadata files come and go. */
+function watchZarrStoreFolders(): vscode.Disposable[] {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const refresh = async () => {
+    let paths: string[] = [];
+    try {
+      const found = await vscode.workspace.findFiles(ZARR_METADATA_GLOB, undefined, MAX_STORE_FOLDERS);
+      paths = zarrStoreFolderPaths(found);
+    } catch (err) {
+      console.error("[Fieldglass] listing the workspace's Zarr stores failed:", err);
+    }
+    await vscode.commands.executeCommand("setContext", ZARR_STORE_FOLDERS_KEY, paths);
+  };
+  const later = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void refresh();
+    }, 500);
+  };
+  void refresh();
+  const watcher = vscode.workspace.createFileSystemWatcher(ZARR_METADATA_GLOB, false, true, false);
+  return [
+    watcher,
+    watcher.onDidCreate(later),
+    watcher.onDidDelete(later),
+    vscode.workspace.onDidChangeWorkspaceFolders(later),
+    { dispose: () => timer && clearTimeout(timer) },
+  ];
 }
 
 /** Whether `uri` is a folder. A selection in the Explorer can hold a folder
