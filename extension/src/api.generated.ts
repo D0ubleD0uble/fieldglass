@@ -774,8 +774,19 @@ export type Dtype =
  * An element picked across reports: its descriptor, and which occurrence
  * of it in each report.
  *
- * See the rank rule in `ReportEntry::Element`. A report that doesn't
+ * The rank counts, from 1 and within one report, the entries of this
+ * element descriptor that carry a value, in the order the report reads
+ * them. Not counted: an element that only defines a new reference value
+ * under operator 2 03, a delayed replication factor, an element skipped
+ * through 2 06, and 2 05's characters. Each repetition of a delayed
+ * repetition (0 31 011, 0 31 012) is counted. So a SYNOP's temperatures
+ * at two heights are ranks 1 and 2 of 0 12 101. A report that doesn't
  * reach the rank has no value for the key.
+ *
+ * eccodes' `#rank#key` differs in two ways: it ranks by key name, which a
+ * few descriptors share (0 05 001 and 0 05 002 are both `latitude`), and
+ * in an uncompressed message of several subsets its rank runs on across
+ * the subsets.
  */
 export interface ElementKey {
   /**
@@ -4570,7 +4581,7 @@ export type ReportEntry =
      */
     name: string | null;
     /**
-     * The unit, as the table spells it: `K`, `m/s`, `CODE TABLE`,
+     * The unit, as the table spells it: `K`, `m/s`, `Code table`,
      * `CCITT IA5`. `null` where `name` is.
      */
     unit: string | null;

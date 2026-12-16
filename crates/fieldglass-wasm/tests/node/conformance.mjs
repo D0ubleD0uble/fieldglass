@@ -828,7 +828,12 @@ if (wrongAddressingCases !== wantWrongAddressing) {
 }
 
 // Every `bufr/` case reached a build that reads BUFR, and none reached one that
-// does not.
+// does not. The full entry, the one build with `openStore`, has to read it, so a
+// full build that lost BUFR fails here rather than skipping all 45.
+if (typeof wasm.openStore === 'function' && !READS_BUFR) {
+  failures += 1;
+  console.error('FAIL bufr: this is the full entry (it has openStore), and it reads no BUFR');
+}
 {
   const bufrReached = suite.cases.filter((c) => c.id.startsWith('bufr/') && comparable(c)).length;
   const want = READS_BUFR ? BUFR_CASES : 0;

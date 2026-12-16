@@ -515,9 +515,8 @@ fn read<'s>(subset: &'s Subset, key: &ElementKey) -> Read<'s> {
     );
     let position = match (lat, lon) {
         (Some(Value::Number(lat)), Some(Value::Number(lon)))
-            if lat.is_finite()
-                && lon.is_finite()
-                && (-90.0..=90.0).contains(lat)
+            // A range holds no NaN and no infinity, so this is finite too.
+            if (-90.0..=90.0).contains(lat)
                 && (-180.0..=360.0).contains(lon) =>
         {
             Some((*lat, *lon))

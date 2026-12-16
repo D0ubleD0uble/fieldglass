@@ -666,7 +666,7 @@
     },
     "ElementKey": {
       "additionalProperties": false,
-      "description": "An element picked across reports: its descriptor, and which occurrence\nof it in each report.\n\nSee the rank rule in [`ReportEntry::Element`]. A report that doesn't\nreach the rank has no value for the key.",
+      "description": "An element picked across reports: its descriptor, and which occurrence\nof it in each report.\n\nThe rank counts, from 1 and within one report, the entries of this\nelement descriptor that carry a value, in the order the report reads\nthem. Not counted: an element that only defines a new reference value\nunder operator 2 03, a delayed replication factor, an element skipped\nthrough 2 06, and 2 05's characters. Each repetition of a delayed\nrepetition (0 31 011, 0 31 012) is counted. So a SYNOP's temperatures\nat two heights are ranks 1 and 2 of 0 12 101. A report that doesn't\nreach the rank has no value for the key.\n\neccodes' `#rank#key` differs in two ways: it ranks by key name, which a\nfew descriptors share (0 05 001 and 0 05 002 are both `latitude`), and\nin an uncompressed message of several subsets its rank runs on across\nthe subsets.",
       "properties": {
         "descriptor": {
           "description": "The element descriptor as its FXXYYY number: 12101 for 0 12 101.",
@@ -4676,7 +4676,7 @@
               ]
             },
             "unit": {
-              "description": "The unit, as the table spells it: `K`, `m/s`, `CODE TABLE`,\n`CCITT IA5`. `null` where `name` is.",
+              "description": "The unit, as the table spells it: `K`, `m/s`, `Code table`,\n`CCITT IA5`. `null` where `name` is.",
               "type": [
                 "string",
                 "null"

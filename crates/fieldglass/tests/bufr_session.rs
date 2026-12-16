@@ -797,3 +797,85 @@ fn a_feature_call_on_a_message_stream_is_refused_by_name() {
         }
     }
 }
+
+/// An edition 4 message of `reports`, each a latitude (0 05 001), a longitude
+/// (0 06 001) and an air temperature (0 12 101), uncompressed, on master table
+/// version 13: built here rather than taken from a producer, since no real file
+/// puts a report past the pole or past 360 degrees east.
+fn placed_reports(reports: &[(f64, f64, f64)]) -> Vec<u8> {
+    let mut bits: Vec<bool> = Vec::new();
+    let mut put = |value: u64, width: u32| {
+        for i in (0..width).rev() {
+            bits.push(value >> i & 1 == 1);
+        }
+    };
+    for &(lat, lon, t) in reports {
+        put(((lat * 1e5).round() + 9_000_000.0) as u64, 25);
+        put(((lon * 1e5).round() + 18_000_000.0) as u64, 26);
+        put((t * 100.0).round() as u64, 16);
+    }
+    let mut data: Vec<u8> = bits
+        .chunks(8)
+        .map(|byte| {
+            byte.iter()
+                .enumerate()
+                .fold(0, |b, (i, &on)| b | u8::from(on) << (7 - i))
+        })
+        .collect();
+    if data.len() % 2 == 1 {
+        data.push(0);
+    }
+    let len3 = |n: usize| [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+    let section1 = [
+        0, 0, 22, 0, 0, 98, 0, 0, 0, 0, 0, 0, 0, 13, 0, 0x07, 0xe8, 1, 1, 0, 0, 0,
+    ];
+    let count = reports.len();
+    let mut section3 = vec![0, 0, 0, 0, (count >> 8) as u8, count as u8, 0x80];
+    section3.extend([0x05, 0x01, 0x06, 0x01, 0x0c, 0x65]);
+    let n = section3.len();
+    section3[..3].copy_from_slice(&len3(n));
+    let mut section4 = vec![0, 0, 0, 0];
+    section4.extend(&data);
+    let n = section4.len();
+    section4[..3].copy_from_slice(&len3(n));
+    let total = 8 + section1.len() + section3.len() + section4.len() + 4;
+    let mut out = b"BUFR".to_vec();
+    out.extend(len3(total));
+    out.push(4);
+    out.extend(section1);
+    out.extend(section3);
+    out.extend(section4);
+    out.extend(b"7777");
+    out
+}
+
+/// A report has a position when its latitude is within -90 to 90 and its
+/// longitude within -180 to 360, so a longitude east of 180 is drawn, and one
+/// past either range is counted in `positionless` rather than drawn.
+#[test]
+fn a_position_past_the_pole_or_past_360_is_no_position() {
+    let bytes = placed_reports(&[
+        (10.0, 20.0, 280.0),
+        (91.0, 20.0, 281.0),
+        (-10.0, 200.0, 282.0),
+        (10.0, 361.0, 283.0),
+        (-90.0, -180.0, 284.0),
+    ]);
+    let session = Session::open(bytes).unwrap();
+    assert_eq!(session.feature_types().unwrap(), vec![FeatureType::Point]);
+    let points = session
+        .points(&PointsRequest::new(ElementKey::new(12101, 1)))
+        .unwrap();
+    assert_eq!(points.subset, vec![0, 2, 4]);
+    assert_eq!(points.lat, vec![10.0, -10.0, -90.0]);
+    assert_eq!(points.lon, vec![20.0, 200.0, -180.0]);
+    let values = as_f64(&points.values);
+    assert!(
+        values
+            .iter()
+            .zip([280.0, 282.0, 284.0])
+            .all(|(found, expected)| (found - expected).abs() < 1e-3),
+        "{values:?}"
+    );
+    assert_eq!(points.positionless, 2);
+}
