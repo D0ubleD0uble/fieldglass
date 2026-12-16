@@ -18,7 +18,8 @@ use fieldglass_core::bytes::ObjectSource;
     feature = "grib1",
     feature = "grib2",
     feature = "netcdf",
-    feature = "geotiff"
+    feature = "geotiff",
+    feature = "bufr"
 ))]
 use fieldglass_core::bytes::read_head;
 #[cfg(any(feature = "grib1", feature = "grib2"))]
@@ -669,6 +670,10 @@ enum Reader {
     /// rules over that seam, so a second container needs no second copy of them.
     #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
     Arrays(Box<Arrays>),
+    /// A BUFR file's messages, read as reports and the features they
+    /// describe rather than as fields (#1997, ADR-0020).
+    #[cfg(feature = "bufr")]
+    Bufr(Box<fieldglass_bufr::BufrReader<Bytes>>),
 }
 
 /// Written rather than derived: the bytes behind a message reader are a
@@ -691,6 +696,11 @@ impl std::fmt::Debug for Reader {
                 .finish(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Self::Arrays(a) => f.debug_struct("Arrays").field("format", &a.format).finish(),
+            #[cfg(feature = "bufr")]
+            Self::Bufr(r) => f
+                .debug_struct("Bufr")
+                .field("messages", &r.message_count())
+                .finish(),
         }
     }
 }
@@ -1041,7 +1051,18 @@ fn is_a_value(v: f64) -> bool {
 /// written twice (#662). A second copy would be a second place for "what counts
 /// as a value" to be decided, and the two would drift the first time one of
 /// them learned something.
+// A build with BUFR alone decodes no field.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(
+    not(any(
+        feature = "grib1",
+        feature = "grib2",
+        feature = "netcdf",
+        feature = "zarr",
+        feature = "geotiff"
+    )),
+    allow(dead_code)
+)]
 fn build_field(
     raw: &[Option<f64>],
     ni: u32,
@@ -1086,7 +1107,8 @@ fn build_field(
     feature = "grib1",
     feature = "grib2",
     feature = "netcdf",
-    feature = "geotiff"
+    feature = "geotiff",
+    feature = "bufr"
 ))]
 const DETECT_PREFIX: usize = 8;
 
@@ -1102,7 +1124,8 @@ const DETECT_PREFIX: usize = 8;
     feature = "grib1",
     feature = "grib2",
     feature = "netcdf",
-    feature = "geotiff"
+    feature = "geotiff",
+    feature = "bufr"
 ))]
 fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
     let head = read_head(source, 0, DETECT_PREFIX)?;
@@ -3160,7 +3183,8 @@ impl Session {
             feature = "grib1",
             feature = "grib2",
             feature = "netcdf",
-            feature = "geotiff"
+            feature = "geotiff",
+            feature = "bufr"
         )),
         allow(unused_variables, unreachable_code)
     )]
@@ -3221,9 +3245,16 @@ impl Session {
                         .to_string(),
                 });
             }
+            // Every message listed from sections 0 to 3 here; the data is
+            // read when a report or the points ask for it (#1997).
+            #[cfg(feature = "bufr")]
+            CoreFormat::Bufr => {
+                Reader::Bufr(Box::new(fieldglass_bufr::BufrReader::from_source(source)?))
+            }
+            #[cfg(not(feature = "bufr"))]
             CoreFormat::Bufr => {
                 return Err(Error::UnsupportedFormat {
-                    detail: "BUFR; this build has no BUFR reader".to_string(),
+                    detail: "BUFR; this build was compiled without the `bufr` feature".to_string(),
                 });
             }
             // A Zarr store zipped into one file (#2066), read entry by entry
@@ -3320,7 +3351,8 @@ impl Session {
         feature = "grib1",
         feature = "grib2",
         feature = "netcdf",
-        feature = "geotiff"
+        feature = "geotiff",
+        feature = "bufr"
     ))]
     pub fn open_source<S: ByteSource + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
@@ -3432,12 +3464,15 @@ impl Session {
             Reader::Grib2(_) => SourceFormat::Grib2,
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => a.format.clone(),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => SourceFormat::Bufr,
         }
     }
 
-    /// How this container is addressed — messages, or variables and slices.
+    /// How this container is addressed: messages, variables and slices, or
+    /// reports and features.
     ///
-    /// Asked once on open. It says which half of this type applies, and a host
+    /// Asked once on open. It says which part of this type applies, and a host
     /// that ignores it meets [`Error::WrongAddressing`] from the first call.
     pub fn addressing(&self) -> Addressing {
         match self.reader {
@@ -3447,6 +3482,8 @@ impl Session {
             Reader::Grib2(_) => Addressing::Messages,
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => Addressing::Variables,
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Addressing::Features,
         }
     }
 
@@ -3464,6 +3501,9 @@ impl Session {
     /// [`MessageInfo::offset_bytes`] which message.
     ///
     /// An array dataset is addressed by variables and holds no entries: 0.
+    /// So is a BUFR file, addressed by features: its messages are reports,
+    /// not fields, so none is an entry here, and the number of them is the
+    /// length of `report_messages` (#1997).
     pub fn count(&self) -> u32 {
         let n = match &self.reader {
             #[cfg(feature = "grib1")]
@@ -3475,6 +3515,10 @@ impl Session {
             // thing being counted.
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => 0,
+            // Every index below `count` is a valid `message(i)`, which a BUFR
+            // message, holding no grid, can't answer (ADR-0020 decision 6).
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => 0,
         };
         // A file with more messages than a `u32` counts does not exist; the
         // saturating cast is here so the index type and the count type agree
@@ -3499,6 +3543,8 @@ impl Session {
             Reader::Grib2(r) => r.messages()[i].gds().dimensions(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => None,
         }
         // As `raster_without_geometry` reads them: a side of zero is no raster.
         .filter(|&(ni, nj)| ni > 0 && nj > 0)
@@ -3517,6 +3563,8 @@ impl Session {
             Reader::Grib2(r) => r.messages()[i].gds().points_per_row().map(<[u32]>::to_vec),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => None,
         }
     }
 
@@ -3531,6 +3579,8 @@ impl Session {
             Reader::Grib2(r) => r.synthesis_truncation(i).map(Into::into),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => None,
         }
     }
 
@@ -3576,6 +3626,8 @@ impl Session {
             }
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => ValueOrigin::Decoded,
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => ValueOrigin::Decoded,
         }
     }
 
@@ -3590,6 +3642,14 @@ impl Session {
     /// [`Error::WrongAddressing`] for a container of arrays, whose slices are
     /// all [`ValueOrigin::Decoded`]; [`Error::NoSuchMessage`] past the end.
     pub fn message_origin(&self, index: u32) -> Result<ValueOrigin, Error> {
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(
+                Addressing::Features,
+                "message_origin",
+                "report",
+            ));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
@@ -3671,6 +3731,14 @@ impl Session {
         // `count()` is zero, so the range check would answer "index 0 is
         // outside the 0 available" — which tells a caller its index was wrong
         // when its whole question was.
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(
+                Addressing::Features,
+                called,
+                "report_messages",
+            ));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(Addressing::Variables, called, "variables"));
@@ -3689,6 +3757,14 @@ impl Session {
                 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => {
                     return Err(wrong_addressing(Addressing::Variables, called, "variables"));
+                }
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => {
+                    return Err(wrong_addressing(
+                        Addressing::Features,
+                        called,
+                        "report_messages",
+                    ));
                 }
             })
         }
@@ -3725,6 +3801,10 @@ impl Session {
     /// [`decode`](Self::decode), before its error says which message.
     fn decode_message(&self, index: u32, options: &DecodeOptions) -> Result<Field, Error> {
         // Before the range check, for the reason `message` explains.
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(Addressing::Features, "decode", "report"));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
@@ -3752,6 +3832,10 @@ impl Session {
                         "decode_slice",
                     ));
                 }
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => {
+                    return Err(wrong_addressing(Addressing::Features, "decode", "report"));
+                }
             };
             let was_synthesized = synthesized.is_some();
             let (parameter, units) = match &self.reader {
@@ -3772,6 +3856,10 @@ impl Session {
                         "decode",
                         "decode_slice",
                     ));
+                }
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => {
+                    return Err(wrong_addressing(Addressing::Features, "decode", "report"));
                 }
             };
             // `declared` is the family name the message states, which survives the
@@ -3829,6 +3917,10 @@ impl Session {
                             "decode",
                             "decode_slice",
                         ));
+                    }
+                    #[cfg(feature = "bufr")]
+                    Reader::Bufr(_) => {
+                        return Err(wrong_addressing(Addressing::Features, "decode", "report"));
                     }
                 },
             };
@@ -3992,6 +4084,14 @@ impl Session {
     ) -> Result<DisplayField, Error> {
         // Before anything else, for the reason `decode` gives, and naming this
         // call rather than `decode`.
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(
+                Addressing::Features,
+                "decode_display",
+                "report",
+            ));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
@@ -4044,6 +4144,12 @@ impl Session {
                 Addressing::Variables,
                 "decode_display",
                 "decode_slice",
+            )),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "decode_display",
+                "report",
             )),
         }
     }
@@ -4127,6 +4233,8 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => dimensions_of(a.source.as_ref()),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Vec::new(),
         }
     }
 
@@ -4153,6 +4261,8 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => left_out_of(a.source.as_ref()),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Vec::new(),
         }
     }
 
@@ -4172,6 +4282,8 @@ impl Session {
             Reader::Grib2(_) => None,
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => a.source.global_attributes_not_read(),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => None,
         }
     }
 
@@ -4191,6 +4303,8 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undrawable_of(a.source.as_ref()),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Vec::new(),
         }
     }
 
@@ -4221,6 +4335,8 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => undecodable_of(a.source.as_ref()),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Vec::new(),
         }
     }
 
@@ -4248,6 +4364,8 @@ impl Session {
             Reader::Grib2(_) => Vec::new(),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => findings_of(a.source.as_ref()),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Vec::new(),
         }
     }
 
@@ -4275,6 +4393,8 @@ impl Session {
             }
             #[cfg(all(any(feature = "netcdf", feature = "geotiff"), not(feature = "zarr")))]
             Reader::Arrays(a) => variables_of(a.source.as_ref()),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Vec::new(),
         }
     }
 
@@ -4304,6 +4424,16 @@ impl Session {
     ///
     /// [`Error::NoSuchMessage`] when either index is past the end of the
     /// messages or the variables.
+    #[cfg_attr(
+        not(any(
+            feature = "grib1",
+            feature = "grib2",
+            feature = "netcdf",
+            feature = "zarr",
+            feature = "geotiff"
+        )),
+        allow(unused_variables)
+    )]
     pub fn vector_pairing(&self, u: u32, v: u32) -> Result<VectorPairing, Error> {
         match &self.reader {
             #[cfg(feature = "grib1")]
@@ -4312,6 +4442,12 @@ impl Session {
             Reader::Grib2(_) => self.message_vector_pairing(u, v),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => vector_pairing_of(a.source.as_ref(), u, v),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "vector_pairing",
+                "report_elements",
+            )),
         }
     }
 
@@ -4347,6 +4483,8 @@ impl Session {
             }
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(_) => None,
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => None,
         };
         Ok(name.filter(|n| !n.is_empty()))
     }
@@ -4376,6 +4514,16 @@ impl Session {
     ///
     /// [`Error::NoSuchMessage`] when either index is past the end of the
     /// messages or the variables.
+    #[cfg_attr(
+        not(any(
+            feature = "grib1",
+            feature = "grib2",
+            feature = "netcdf",
+            feature = "zarr",
+            feature = "geotiff"
+        )),
+        allow(unused_variables)
+    )]
     pub fn vector_mismatch(&self, u: u32, v: u32) -> Result<VectorMismatch, Error> {
         match &self.reader {
             #[cfg(feature = "grib1")]
@@ -4384,6 +4532,12 @@ impl Session {
             Reader::Grib2(_) => self.message_vector_mismatch(u, v),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => vector_mismatch_of(a.source.as_ref(), u, v),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "vector_mismatch",
+                "report_elements",
+            )),
         }
     }
 
@@ -4471,6 +4625,12 @@ impl Session {
                 "decode_slice",
                 "decode",
             )),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "decode_slice",
+                "report",
+            )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let slice = a.slice_cells(variable, y_dim, x_dim, slice_indices)?;
@@ -4542,6 +4702,12 @@ impl Session {
                 Addressing::Messages,
                 "decode_slice_cells",
                 "decode",
+            )),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "decode_slice_cells",
+                "report",
             )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
@@ -4623,6 +4789,12 @@ impl Session {
                         .with_hint(NO_AXES),
                 )
             }
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "decode_line",
+                "report",
+            )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
@@ -4685,6 +4857,12 @@ impl Session {
                         .with_hint(NO_AXES),
                 )
             }
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "decode_line_combined",
+                "report",
+            )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(arrays) => {
                 let source = arrays.source.as_ref();
@@ -4743,6 +4921,12 @@ impl Session {
                 Addressing::Messages,
                 "axis_values",
                 "message",
+            )),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "axis_values",
+                "report",
             )),
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
@@ -4815,6 +4999,12 @@ impl Session {
                 "place_slice",
                 "message",
             )),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "place_slice",
+                "report",
+            )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
                 let source = a.source.as_ref();
@@ -4884,6 +5074,14 @@ impl Session {
     /// message.
     fn place_message_unlocated(&self, index: u32) -> Result<Georef, Error> {
         // Before the range check, for the reason `message` explains.
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(
+                Addressing::Features,
+                "place_message",
+                "report",
+            ));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
@@ -4910,6 +5108,14 @@ impl Session {
                         Addressing::Variables,
                         "place_message",
                         "place_slice",
+                    ));
+                }
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => {
+                    return Err(wrong_addressing(
+                        Addressing::Features,
+                        "place_message",
+                        "report",
                     ));
                 }
             };
@@ -4967,6 +5173,12 @@ impl Session {
                     Addressing::Variables,
                     "place_message",
                     "place_slice",
+                )),
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => Err(wrong_addressing(
+                    Addressing::Features,
+                    "place_message",
+                    "report",
                 )),
             }
         }
@@ -5338,6 +5550,14 @@ impl Session {
         // Asked first, so a variable container is refused naming this call
         // rather than by `probe_full_detail`'s or `decode`'s refusal, which
         // name another (#2144).
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(
+                Addressing::Features,
+                "probe_message",
+                "report",
+            ));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
@@ -5479,6 +5699,14 @@ impl Session {
         lat: f64,
         lon: f64,
     ) -> Result<Option<FullDetail>, Error> {
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(wrong_addressing(
+                Addressing::Features,
+                "probe_full_detail",
+                "report",
+            ));
+        }
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
         if matches!(self.reader, Reader::Arrays(_)) {
             return Err(wrong_addressing(
@@ -5497,6 +5725,8 @@ impl Session {
                 Reader::Grib2(r) => r.synthesis_grid(i),
                 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => None,
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => None,
             };
             let (Some(grid), Some(truncation)) = (grid, self.message_truncation(i)) else {
                 // The decoded field holds the file's values already.
@@ -5524,6 +5754,8 @@ impl Session {
                 Reader::Grib2(r) => r.evaluate_spectral_point(i, lats[row], lons[col])?,
                 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
                 Reader::Arrays(_) => return Ok(None),
+                #[cfg(feature = "bufr")]
+                Reader::Bufr(_) => return Ok(None),
             };
             Ok(Some(FullDetail { value, truncation }))
         }
@@ -7914,6 +8146,17 @@ fn session_store<O: ObjectSource>(
     };
     store
 }
+
+// BUFR's reports and the point feature (#1997, ADR-0020). A child module, as
+// `window` is, so a build without `bufr` compiles what it did before.
+#[cfg(feature = "bufr")]
+mod features;
+#[cfg(feature = "bufr")]
+pub use features::{
+    ElementKey, ElementKind, FeatureType, PointFeatures, PointsRequest, Report, ReportElement,
+    ReportElements, ReportEntry, ReportMessage, ReportRefusal, ReportTime, ReportValue,
+    SkippedReports,
+};
 
 // Coordinates for GRIB2 §3.101 grids, which carry none (ADR-0019, #420).
 #[cfg(feature = "grib2")]

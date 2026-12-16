@@ -733,8 +733,20 @@ fn addressing_name(mode: &crate::Addressing) -> &'static str {
     match mode {
         crate::Addressing::Messages => "messages",
         crate::Addressing::Variables => "variables",
+        crate::Addressing::Features => "features",
     }
 }
+
+/// The calls a session addressed by features answers (#1997), as `Session`
+/// names them. A session of another mode refuses one of these, as `called`,
+/// in its Rust or its JavaScript name.
+const FEATURE_CALLS: [&str; 5] = [
+    "report_messages",
+    "report",
+    "report_elements",
+    "feature_types",
+    "points",
+];
 
 /// A `wrong_addressing` error's prose before any hint: what `called` asked
 /// about, and the call to make instead, in a session addressed by `mode`.
@@ -742,7 +754,13 @@ fn addressing_name(mode: &crate::Addressing) -> &'static str {
 /// The match names every mode with no catch-all, so a mode `Addressing`
 /// gains is worded here before this compiles.
 fn addressing_detail(mode: &crate::Addressing, called: &str, instead: Option<&str>) -> String {
+    let features = FEATURE_CALLS
+        .iter()
+        .any(|call| *call == called || javascript_name(call) == called);
     let other = match mode {
+        // A message or variable call asked of reports, which are neither.
+        crate::Addressing::Features => "messages or variables",
+        _ if features => "features",
         crate::Addressing::Messages => "variables",
         crate::Addressing::Variables => "messages",
     };
@@ -1266,10 +1284,27 @@ mod tests {
         // A mode this build does not know is left as it was, not worded as
         // another (#2144).
         let unknown: Error = serde_json::from_str(
-            r#"{"code":"wrong_addressing","expected":"features","detail":"`x_y` d","called":"x_y"}"#,
+            r#"{"code":"wrong_addressing","expected":"stations","detail":"`x_y` d","called":"x_y"}"#,
         )
         .unwrap();
         assert_eq!(unknown.clone().in_javascript(), unknown);
+
+        // Reports (#1997): a message call asked of them, and a report call
+        // asked of a message stream, each in the API called.
+        let js =
+            Error::wrong_addressing(Addressing::Features, "decode", Some("report")).in_javascript();
+        assert_eq!(
+            js.to_string(),
+            "this session is addressed by features: `decode` addresses messages or \
+             variables; call `report` instead"
+        );
+        let js = Error::wrong_addressing(Addressing::Messages, "report_messages", Some("message"))
+            .in_javascript();
+        assert_eq!(
+            js.to_string(),
+            "this session is addressed by messages: `reportMessages` addresses features; call \
+             `message` instead"
+        );
 
         // A name of one word, or of several, and every other error as it was.
         assert_eq!(javascript_name("variable"), "variable");

@@ -66,6 +66,7 @@ WASM_OUT = WASM_DIR / "api.generated.d.ts"
 WASM_FEATURE_OUT = {
     "fetchplan": WASM_DIR / "api.fetchplan.generated.d.ts",
     "zarr": WASM_DIR / "api.zarr.generated.d.ts",
+    "bufr": WASM_DIR / "api.bufr.generated.d.ts",
 }
 
 # The schema's list of root types by the feature a host needs to bind them, and
