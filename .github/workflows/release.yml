@@ -656,6 +656,13 @@ jobs:
     needs: [release-pins, package, smoke-native, smoke-vsix, electron-suite, release-notes, marketplace-token]
     if: vars.OPENVSX_PUBLISH == 'true'
     runs-on: ubuntu-24.04
+    # Open VSX's trusted publisher names this environment, so only this job
+    # can exchange an OIDC token for an Open VSX token. The environment
+    # deploys from `v*` tags only. This job also runs on a workflow_dispatch
+    # dry run, which has no tag and never publishes, so it takes the
+    # environment only on a tag: the environment would refuse a run from a
+    # branch.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'open-vsx' || '' }}
     permissions:
       contents: read
       # ovsx exchanges this OIDC token for a publishing token that lasts a few
