@@ -88,7 +88,7 @@ function reached(stops: string[], want: string): boolean {
 }
 
 /** The lines the page announces as they change. */
-const LIVE_LINES = ["status", "probe", "contour-status", "vector-status", "overlay-status", "export-status"];
+const LIVE_LINES = ["status-said", "probe", "contour-status", "vector-status", "overlay-status", "export-status"];
 
 suite("A keyboard and a screen reader reach everything (#1059)", function () {
   this.timeout(180_000);
@@ -201,6 +201,16 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
       const box = (state.walk ?? []).find((s) => s.at.startsWith("div.table-scroll"));
       assert.ok(box, `the table's box is a stop: ${stops.join(" ")}`);
       assert.match(box.name, /scrolls sideways$/);
+      // Widened while the box has the focus: it keeps the focus and its
+      // stop, rather than dropping the focus onto the page, until the
+      // focus leaves.
+      await page.theme({ focus: "div.table-scroll" });
+      const box2 = { box: "div.table-scroll" };
+      state = await page.theme({ bodyWidth: "4000px", dom: box2 });
+      assert.strictEqual(state.focused, "div", "the focus stays on the box");
+      assert.strictEqual(state.dom?.box?.attrs.tabindex, "0", "which stays a stop while it has the focus");
+      state = await page.theme({ blur: true, dom: box2 });
+      assert.strictEqual(state.dom?.box?.attrs.tabindex, undefined, "and gives the stop up once the focus leaves");
       // Wide again: it gives the stop up.
       state = await page.theme({ walk: true, bodyWidth: "" });
       state = await page.theme({ walk: true, bodyWidth: "4000px" });
@@ -243,14 +253,61 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
     try {
       await panel.waitSent(isType("gridReady"), 0, "the first render");
       const dom = Object.fromEntries(LIVE_LINES.map((id) => [id, `#${id}`]));
-      const state = await panel.theme({ dom: { ...dom, toolbar: '[role="toolbar"]', drawer: "#drawer-body" } });
+      const state = await panel.theme({ dom: { ...dom, status: "#status", toolbar: '[role="toolbar"]', drawer: "#drawer-body" } });
       for (const id of LIVE_LINES) {
         assert.strictEqual(state.dom[id]?.attrs["aria-live"], "polite", `#${id} is announced as it changes`);
       }
+      // The visible status line also says "Rendering…" and each frame of
+      // playback; a screen reader hears #status-said, its settled line.
+      assert.strictEqual(state.dom.status?.attrs["aria-live"], undefined, "#status itself is not read out on every change");
       assert.strictEqual(state.dom.toolbar, null, "no toolbar: the drawer's fields are each a Tab stop");
       assert.strictEqual(state.dom.drawer?.attrs.role, undefined);
     } finally {
       await opened.close();
+    }
+  });
+
+  test("a screen reader hears the settled status line once: never Rendering…, and not each frame of playback", async function () {
+    this.timeout(90_000);
+    const { panel, close } = await openAnimated();
+    try {
+      const heard = new Set<string>();
+      const look = async () => {
+        const state = await panel.drive([]);
+        if (state.toolbar.liveSaid) heard.add(state.toolbar.liveSaid);
+        return state;
+      };
+      // The first map, said once it has settled.
+      let state = await look();
+      for (const until = Date.now() + 10_000; state.toolbar.liveSaid !== state.status && Date.now() < until;) state = await look();
+      assert.strictEqual(state.toolbar.liveSaid, state.status, "the first map's line is said");
+      const before = state.toolbar.liveWrites;
+      // Play through three frames, each with a line of its own, slowly
+      // enough (one each two seconds) that each would settle on its own.
+      await panel.drive([{ id: "anim-speed", value: "0.5" }]);
+      const from = panel.sent.length;
+      await panel.drive([{ id: "anim-play", click: true }]);
+      const lines = new Set<string>();
+      for (const until = Date.now() + 20_000; panel.sent.slice(from).filter(isType("gridReady")).length < 3 && Date.now() < until;) {
+        state = await look();
+        lines.add(state.status);
+        assert.strictEqual(state.toolbar.liveWrites, before, `nothing is said while playing; status reads ${state.status}`);
+      }
+      assert.ok(panel.sent.slice(from).filter(isType("gridReady")).length >= 3, "three frames drawn");
+      assert.ok(lines.size > 1, `the frames' lines differ, so a line per frame would be heard: ${[...lines].join(" | ")}`);
+      // Paused: the line it stopped on is said, once.
+      await panel.drive([{ id: "anim-play", click: true }]);
+      for (const until = Date.now() + 10_000; Date.now() < until;) {
+        state = await look();
+        if (state.toolbar.liveSaid === state.status && state.toolbar.liveWrites > before) break;
+      }
+      await new Promise((r) => setTimeout(r, 1_500));
+      state = await look();
+      assert.strictEqual(state.toolbar.liveSaid, state.status, "the line playback stopped on is said");
+      assert.ok(state.toolbar.liveWrites <= before + 1, `said once, not ${state.toolbar.liveWrites - before} times`);
+      assert.ok(![...heard].some((t) => /Rendering/.test(t)), `"Rendering…" is never said: ${[...heard].join(" | ")}`);
+    } finally {
+      close();
     }
   });
 
@@ -283,6 +340,10 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
       assert.strictEqual(canvas.attrs.role, "img");
       assert.strictEqual(canvas.attrs["aria-label"], `Map of ${drawn.titleLine}`);
       assert.strictEqual(canvas.attrs["aria-describedby"], "map-summary");
+      // The summary is a sibling, not the canvas's content, which role="img"
+      // makes presentational; it is hidden from the eye.
+      assert.strictEqual(canvas.text, "", "nothing inside the canvas");
+      assert.match(state.dom.summary?.attrs.class ?? "", /\bvisually-hidden\b/);
       assert.strictEqual(
         state.dom.summary?.text,
         "Minimum 250.00 K at 10.00°N, 90.00°E. Mean 270.83 K, over 12 grid points weighted alike. "
@@ -334,6 +395,16 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
       const mean = present.reduce((a, v) => a + v, 0) / present.length;
       assert.ok(Math.abs(s.mean - mean) <= 1e-9 * Math.max(1, Math.abs(mean)), `${s.mean} against ${mean}`);
       assert.match(state.dom.summary?.text ?? "", /^Minimum .* at .*\. Mean .*, over [\d,]+ grid points weighted alike\. Maximum .* at .*\.$/);
+      assert.match(state.dom.summary?.text ?? "", / K at /, "a single field's figures carry its units");
+      // A difference is in neither field's units for certain, since it
+      // converts none: its figures are given bare.
+      const compared = panel.sent.length;
+      await panel.drive([{ id: "compare-op", value: "a_minus_b" }, { id: "compare-field-b", value: 0 }]);
+      await panel.waitSent((m: Msg) => m.type === "gridReady" && m.compare?.messageIndexB === 0, compared, "the difference");
+      state = await panel.theme({ dom: { summary: "#map-summary" } });
+      const diff = state.dom.summary?.text ?? "";
+      assert.match(diff, /^All [\d,]+ grid points with a value are \u2212?[\d.]+\.$/, "the difference is one value, given bare");
+      assert.doesNotMatch(diff, /\bK\b/, `no units on a difference: ${diff}`);
     } finally {
       await opened.close();
     }
@@ -363,7 +434,8 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
       "Minimum \u22123.25 at grid cell 1, 1. Mean 1.5, over 1,500 grid points weighted alike. "
         + "Maximum 12 at 3 grid points, the first at grid cell 7, 2.",
     );
-    assert.strictEqual(composeMapSummary(summary({ min: 0, max: 0, mean: 0, count: 1 }), "mm"), "Every one of its 1 grid point is 0.0000 mm.");
+    assert.strictEqual(composeMapSummary(summary({ min: 0, max: 0, mean: 0, count: 1 }), "mm"), "Its one grid point with a value is 0.0000 mm.");
+    assert.strictEqual(composeMapSummary(summary({ min: 2, max: 2, mean: 2, count: 1500 }), "K", true), "All 1,500 grid points with a value are 2 K.");
     assert.strictEqual(composeMapSummary(null, "K"), "No grid point has a value.");
     assert.strictEqual(composeMapLabel("2 m temperature"), "Map of 2 m temperature");
     assert.strictEqual(composeMapLabel("t", "A \u2212 B"), "Map of t, A \u2212 B");

@@ -41,6 +41,8 @@ export interface ThemeSpec {
   /** Set the page's width first, as a user narrowing the editor does, and
    *  wait two frames for the page to fit itself to it. */
   bodyWidth?: string;
+  /** Take the focus off whatever has it, after `bodyWidth` is set. */
+  blur?: boolean;
   /** Elements whose attributes and text to report, by a name for each. */
   dom?: Record<string, string>;
 }
@@ -130,6 +132,7 @@ export const THEME_PROBE_SCRIPT = `
         document.body.style.width = spec.bodyWidth;
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       }
+      if (spec.blur && document.activeElement instanceof HTMLElement) document.activeElement.blur();
       if (spec.focus) {
         const el = document.querySelector(spec.focus);
         if (!el) throw new Error('no ' + spec.focus);

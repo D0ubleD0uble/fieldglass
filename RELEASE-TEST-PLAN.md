@@ -2148,9 +2148,18 @@ ERSST `sst` map.
       degree_C at 16.00°S, 142.00°E.` Zoom in: it says the same. Failure looks
       like `canvas` or `graphic` with no name, or numbers that change with the
       zoom.
-- [ ] **Status lines are spoken.** Change the colormap: when the map is
-      drawn, the reader says the new status line without being moved there.
-      Failure looks like silence until you go and read it.
+- [ ] **Status lines are spoken.** Pick Equirectangular: when the map is
+      drawn, the reader says the new status line (its size and range) without
+      being moved there, once. It never says *Rendering…*. Failure looks like
+      silence until you go and read it, or the line said twice.
+- [ ] **Not every frame.** Draw `air` from
+      `B: samples/0.6.0/ncep_air_daily_2024.nc`, which has a time axis, and
+      press Play: the reader says each frame's step, and not each frame's
+      status line as well. Pause: it says the status line of the frame it
+      stopped on, once. Failure looks like two announcements per frame.
+- [ ] **The probe is read.** Click a point on the map (the one mouse step in
+      this section): the reader says the readout, the value and its place,
+      without being moved there. Failure looks like silence.
 - [ ] **Names.** Tab through the drawer with the reader on: every control is
       read with a name, none as `edit` or `button` alone. Failure looks like a
       control read with no name.

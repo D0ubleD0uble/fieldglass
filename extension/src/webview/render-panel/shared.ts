@@ -1953,8 +1953,11 @@ function summaryPlace(p: SummaryPoint): string {
  *  out over the whole field rather than the window shown. An extreme that
  *  several grid points share says how many, and names the first. The mean is
  *  said to weight each grid point alike, since on a lat/lon grid it is not
- *  an area mean. `null` is a field with no value anywhere. Numbers read as
- *  the probe reads them ({@link formatReading}, five figures). */
+ *  an area mean. `null` is a field with no value anywhere: the summary is
+ *  also `null` for a display grid, which no panel draws. Numbers read as
+ *  the probe reads them ({@link formatReading}, five figures). `units` is
+ *  empty for a field with none, and for a combined map, whose two fields'
+ *  units may differ and are not converted. */
 export function composeMapSummary(s: FieldSummary | null, units: string, whole?: boolean): string {
   if (!s) return "No grid point has a value.";
   const shownUnits = displayUnits(units);
@@ -1962,7 +1965,11 @@ export function composeMapSummary(s: FieldSummary | null, units: string, whole?:
   const count = (n: number) => n.toLocaleString("en-US") + (n === 1 ? " grid point" : " grid points");
   const where = (p: SummaryPoint, n: number) =>
     n > 1 ? "at " + count(n) + ", the first at " + summaryPlace(p) : "at " + summaryPlace(p);
-  if (s.min === s.max) return "Every one of its " + count(s.count) + " is " + value(s.min) + ".";
+  if (s.min === s.max) {
+    return s.count === 1
+      ? "Its one grid point with a value is " + value(s.min) + "."
+      : "All " + count(s.count) + " with a value are " + value(s.min) + ".";
+  }
   return "Minimum " + value(s.min) + " " + where(s.minAt, s.minCount) + ". "
     + "Mean " + value(s.mean) + ", over " + count(s.count) + " weighted alike. "
     + "Maximum " + value(s.max) + " " + where(s.maxAt, s.maxCount) + ".";

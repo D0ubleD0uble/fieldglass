@@ -712,7 +712,12 @@ function syncMapText() {
   const label = p
     ? composeMapLabel(p.titleLine, compareOpLabel(p), isCrossSectionOf(p.slice || null))
     : composeMapLabel(null);
-  const summary = p ? composeMapSummary(p.summary ?? null, p.parameterUnits, p.wholeNumbers === true) : '';
+  // A combined map's values are in neither field's units for certain: a
+  // difference does not convert them, and a ratio has none of its own.
+  // Its status line says how the two compare (#1070), so the summary
+  // gives its figures bare.
+  const units = p && p.compare ? '' : (p ? p.parameterUnits : '');
+  const summary = p ? composeMapSummary(p.summary ?? null, units, p.wholeNumbers === true) : '';
   if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
   if (text.textContent !== summary) text.textContent = summary;
 }
@@ -1738,6 +1743,9 @@ function stopAnimation() {
   clearTimeout(animation.timer);
   const held = animation.lock;
   animation = null;
+  // The line playback stopped on, unless a render is still coming.
+  clearTimeout(statusSayTimer);
+  statusSayTimer = setTimeout(sayStatus, STATUS_SETTLE_MS);
   if (held) {
     pausedRange = held;
     snapshotState();
@@ -1884,9 +1892,29 @@ function setupSlice() {
 // strings also name the tab, the PNG header and the export file.
 function keepDot(s: string) { return String(s).replace(/ (·|\u203a) /g, '\u00a0$1 '); }
 
-function setStatus(text: string) {
+// A settled line is passed on to #status-said, the line a screen reader
+// hears, once nothing has replaced it for STATUS_SETTLE_MS and playback
+// is not running (#1059). "Rendering…" and each frame's line are not:
+// a burst of wheel zooms, or playback, would otherwise be read out line
+// after line, and #anim-frame says each frame already. Playback stopping
+// passes on the line it stopped on.
+const STATUS_SETTLE_MS = 700;
+let statusSayTimer: ReturnType<typeof setTimeout> | undefined;
+let statusSettled = false;
+function setStatus(text: string, settled = false) {
   const el = document.getElementById('status');
   if (el) el.textContent = keepDot(text);
+  statusSettled = settled;
+  clearTimeout(statusSayTimer);
+  if (settled) statusSayTimer = setTimeout(sayStatus, STATUS_SETTLE_MS);
+}
+function sayStatus() {
+  if (animation || !statusSettled) return;
+  const el = document.getElementById('status');
+  const said = document.getElementById('status-said');
+  if (!el || !said) return;
+  const text = el.textContent || '';
+  if (said.textContent !== text) said.textContent = text;
 }
 
 // Contour projection failures show in their own line, not #status, so a
@@ -2474,6 +2502,7 @@ function blit(payload: GridReadyMessage) {
   setStatus(
     opText + payload.width + '×' + payload.height + ' · ' +
     composeRangeText(payload.usedMin, payload.usedMax, WHOLE),
+    true,
   );
   // The last export's outcome was said of the previous image.
   setExportStatus('');
@@ -2862,7 +2891,7 @@ function handleGridError(msg: GridErrorMessage): boolean {
   setStatus(msg.rangeRefusal
     ? 'Color range not drawn: see the range fields'
     : msg.canceled === true ? (lastPayload ? 'Canceled. The picture is the one drawn before.' : 'Canceled. Nothing is drawn.')
-    : msg.nothingToDraw === true || msg.choose === true ? err : 'Error: ' + err);
+    : msg.nothingToDraw === true || msg.choose === true ? err : 'Error: ' + err, true);
   applySliceAnswer(msg.sliceGrid, msg.handleGone === true);
   // A panel whose file cannot be read names no field either (#1350),
   // and shows none: a picture left on screen would be one the heading

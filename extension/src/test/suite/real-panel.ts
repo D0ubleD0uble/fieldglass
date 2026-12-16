@@ -584,6 +584,10 @@ export interface ToolbarLayout {
    *  any (#1059): a key the page cancels does not do what the browser
    *  would, such as Enter pressing a button. */
   keyPrevented: boolean | null;
+  /** How many times the status line a screen reader hears (`#status-said`)
+   *  has changed since the page loaded, and what it says now (#1059). */
+  liveWrites: number;
+  liveSaid: string | null;
   /** The focused control, when it is in the toolbar, and its id. */
   focused: Box | null;
   focusedId: string | null;
@@ -837,6 +841,12 @@ const DRIVER = `
     const plain = (t) => (t == null ? t : String(t).replace(/\\u00a0/g, ' '));
     let wheelPrevented = null;
     let keyPrevented = null;
+    // Each change to the status line a screen reader hears (#1059).
+    let liveWrites = 0;
+    document.addEventListener('DOMContentLoaded', () => {
+      const said = byId('status-said');
+      if (said) new MutationObserver(() => { liveWrites++; }).observe(said, { childList: true, characterData: true, subtree: true });
+    });
     const labelOf = (id) => (byId(id) ? byId(id).closest('label') : null);
     // Each control a grid can rule out, by the element a user would see go.
     const CONTROLS = {
@@ -1124,6 +1134,8 @@ const DRIVER = `
           : [],
         wheelPrevented,
         keyPrevented,
+        liveWrites,
+        liveSaid: byId('status-said') ? plain(byId('status-said').textContent) : null,
         focusedId: document.activeElement ? document.activeElement.id || null : null,
         focused: document.activeElement && document.activeElement !== document.body && bar.contains(document.activeElement)
           ? boxOf(document.activeElement) : null,

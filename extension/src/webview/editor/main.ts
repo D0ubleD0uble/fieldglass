@@ -137,6 +137,9 @@ const editable = DATA.editable;
     for (const wrap of wraps) {
       const wide = wrap.scrollWidth > wrap.clientWidth;
       if (wide === wrap.hasAttribute('tabindex')) continue;
+      // A box holding the focus keeps its stop until the focus leaves,
+      // so a widened editor does not drop the focus onto the page.
+      if (!wide && document.activeElement === wrap) continue;
       if (wide) {
         wrap.tabIndex = 0;
         wrap.setAttribute('role', 'region');
@@ -153,6 +156,7 @@ const editable = DATA.editable;
     const watch = new ResizeObserver(fit);
     for (const wrap of wraps) watch.observe(wrap);
   }
+  for (const wrap of wraps) wrap.addEventListener('blur', fit);
   window.addEventListener('resize', fit);
   if (document.fonts) document.fonts.ready.then(fit);
 })();
