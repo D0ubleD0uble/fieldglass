@@ -3315,7 +3315,7 @@ impl Session {
     /// any failure of the source, of the scan, of the NetCDF header and
     /// metadata walk, or of a zipped store's central directory and walk.
     ///
-    /// [ADR-0006]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0006-one-umbrella-crate-and-host-bindings-over-it.md
+    /// [ADR-0006]: https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0006-one-umbrella-crate-and-host-bindings-over-it.md
     #[cfg(any(
         feature = "grib1",
         feature = "grib2",
