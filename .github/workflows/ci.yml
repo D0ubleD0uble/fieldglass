@@ -109,9 +109,10 @@ jobs:
   # runs, not from the event, and re-running this one job after adding the
   # label picks it up.
   #
-  # Pull requests only. A merge group has no labels to read, and this is not
-  # a required check, so the queue does not wait for it; the pull request's
-  # own run decided it before the pull request could join the queue.
+  # Pull requests only. A merge group has no labels to read. This is a
+  # required check (since 2026-12-16): the pull request's own run must pass
+  # before it can join the queue, and in the merge group the job is skipped,
+  # which GitHub counts as passing.
   changelog-required:
     name: CHANGELOG entry for shipped changes
     if: github.event_name == 'pull_request'
