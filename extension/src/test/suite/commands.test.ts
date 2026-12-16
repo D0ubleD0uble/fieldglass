@@ -606,6 +606,7 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
         viewColumn: vscode.ViewColumn.One,
         reveal: () => undefined,
         onDidDispose: (f: () => void) => (disposed.push(f), { dispose: () => undefined }),
+        onDidChangeViewState: () => ({ dispose: () => undefined }),
         webview: {
           postMessage: async (m: Msg) => (posted.push(m), true),
           onDidReceiveMessage: (f: Listener) => (heard.push(f), { dispose: () => undefined }),

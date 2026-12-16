@@ -2169,6 +2169,46 @@ ERSST `sst` map.
 itself are mouse-only until #1066. A disabled control's reason is reached by
 the reader's own cursor, not by Tab (section 31).
 
+
+## 38. Get Started, the sample file, and a file Fieldglass can't read (#1069)
+
+`extension/src/test/suite/onboarding.test.ts` holds the walkthrough's three
+steps against the commands VS Code has registered, opens the sample with the
+walkthrough's command, probes it and steps it a month on, and writes the page
+for an unknown file, an empty file and a file opened while the reader fails.
+What no test sees is the Welcome page itself: the pictures in each theme, the
+buttons running beside the map, and the real Open With picker.
+
+**`F: extension/samples/ersst_v5_2023_sst.nc`** (opened by the walkthrough),
+and any text file renamed `notes.grib2`.
+
+- [ ] **priority** **The walkthrough is there, and only when asked.** Install
+      the VSIX into a fresh profile: no notification asks you to take a tour.
+      Run *Welcome: Open Walkthrough…* and pick *Get Started with Fieldglass*:
+      three steps, *Open the sample file*, *Probe a value and step through
+      time*, *Export the map*, each with one button.
+- [ ] **priority** **Open Sample File.** Press it: the sample opens beside the
+      walkthrough on its map, sea surface temperature for January 2023, with
+      `sst` listed beside it. The step is ticked.
+- [ ] **Step Forward.** Click the map: the readout gives a value in °C. Go
+      back to the walkthrough and press the second step's *Step Forward*: the
+      map comes to the front if it was hidden, moves to April, and the step is
+      ticked. Do it once more with the window narrowed until the walkthrough
+      and the map share one group. Failure looks like a notification that the
+      command works on a map Fieldglass draws.
+- [ ] **Export Map.** Press the third step's button: the Export list opens on
+      the sample's map, and the step is ticked. If you bound a key to
+      *Fieldglass: Export…*, the button's tip names it.
+- [ ] **The pictures follow the theme.** Look at each step's picture in Dark
+      Modern, Light Modern, and both high contrast themes: the frame, text and
+      lists are drawn in the theme's colors, and nothing is unreadable. The
+      map's own colors stay the same in every theme.
+- [ ] **A file Fieldglass can't read.** Open `notes.grib2`: the page says
+      Fieldglass doesn't recognize its format, gives *Detected format:
+      Unknown* and its size, lists the formats Fieldglass reads, and shows its
+      first bytes. Press *Open With…*: VS Code's own list of editors opens for
+      the file. Pick *Text Editor*: the file opens as text.
+
 ---
 
 ## No manual check

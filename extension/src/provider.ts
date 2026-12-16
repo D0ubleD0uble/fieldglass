@@ -52,6 +52,8 @@ import {
 export { refreshedP1Value } from "./webview/editor/shared";
 import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from "./problems";
 import { STORE_SCHEMES } from "./store-schemes";
+import { supportedFormatsHtml } from "./formats";
+import { OPEN_SAMPLE_COMMAND, openSample } from "./onboarding";
 import {
   loadNative,
   nativeBinaryName,
@@ -355,6 +357,16 @@ interface ChooseGridFileMessage {
   type: "chooseGridFile";
 }
 
+/** The Open With… button on the page of a file Fieldglass can't read
+ *  (#1069). */
+interface OpenWithMessage {
+  type: "openWith";
+}
+
+/** VS Code's Reopen Editor With…, which lists the editors for the active
+ *  editor's file and reopens it in the one picked. */
+export const REOPEN_WITH_COMMAND = "workbench.action.reopenWithEditor";
+
 /** A message from the editor page, with the number the page was written
  *  under (#1217). Untrusted, as everything from a webview is. */
 type WebviewMessage = (
@@ -362,6 +374,7 @@ type WebviewMessage = (
   | ReadyMessage
   | OpenInNewPanelMessage
   | ChooseGridFileMessage
+  | OpenWithMessage
 ) & { page?: unknown };
 
 /** The most of a page's saved view a panel opened from it is written with,
@@ -531,6 +544,10 @@ export class FieldglassEditorProvider
         ),
         vscode.commands.registerCommand(FieldglassEditorProvider.forgetGridFilesCommand, () =>
           provider.forgetGridFiles(),
+        ),
+        // Open Sample File, the Get Started walkthrough's first step (#1069).
+        vscode.commands.registerCommand(OPEN_SAMPLE_COMMAND, () =>
+          openSample(context.extensionUri, FieldglassEditorProvider.viewType),
         ),
       ],
     };
@@ -1009,7 +1026,7 @@ export class FieldglassEditorProvider
    *  runs (`reloadDocument`), so this only opens the file's handles again. */
   private writeEditorPage(document: FieldglassDocument, panel: vscode.WebviewPanel): void {
     const viewing = this._viewers.has(panel);
-    const native = loadNative();
+    const native = this.loadReader();
     const header = document.bytes.slice(0, 32);
     // The whole buffer, not `header`: an HDF5 file may put its signature after
     // a userblock, up to 16 KiB in (#936), and detection reads no further than
@@ -1076,8 +1093,15 @@ export class FieldglassEditorProvider
       contents,
       zipRefusal,
       this.gridsNeeded(document, messages),
+      { size: document.bytes.length, readerMissing: !native },
     );
   }
+
+  /** The file reader, the native addon, for the editor's page: `loadNative`,
+   *  which tells the user once when the addon won't load. A test puts a
+   *  loader that fails in its place, to see the page a user gets then
+   *  (#1069). */
+  public loadReader: () => FieldglassNative | undefined = loadNative;
 
   async saveCustomDocument(
     document: FieldglassDocument,
@@ -1411,6 +1435,12 @@ export class FieldglassEditorProvider
         return;
       case "chooseGridFile":
         void this.chooseGridFiles(document);
+        return;
+      case "openWith":
+        // The page of a file Fieldglass can't read offers the other editors
+        // (#1069). VS Code's Reopen Editor With… acts on the active editor,
+        // which is this one: its button was just pressed.
+        void vscode.commands.executeCommand(REOPEN_WITH_COMMAND);
         return;
     }
   }
@@ -6314,6 +6344,50 @@ export function nothingListed(format: string): string {
   return "Nothing to list in this file.";
 }
 
+/** What the editor's page says of the file it was written for, beyond its
+ *  contents (#1069). */
+export interface OpenedFile {
+  /** The file's size in bytes; not shown when absent. */
+  size?: number;
+  /** The file reader, the native addon, failed to load, so nothing about
+   *  the file could be read. */
+  readerMissing?: boolean;
+}
+
+/** The page's line for a file it can't read because the file reader did
+ *  not load (#1069). The notification `nativeNotLoaded` writes says the same
+ *  once per window; this stays on each page it stopped. */
+export const READER_MISSING_TEXT =
+  "Fieldglass couldn't load its file reader, so it can't open this file or any other. " +
+  "The fault is the extension's, not this file's. Reinstalling the extension may fix this; if it doesn't, " +
+  "the notification's Details has the error to report.";
+
+/** The page's line for a file whose first bytes are no format Fieldglass
+ *  reads (#1069). */
+export const UNRECOGNIZED_TEXT = "Fieldglass doesn't recognize this file's format from its first bytes.";
+
+/** A file's size for the page: `146,344 bytes`, or `1.2 MiB (1,234,567
+ *  bytes)` once it is a KiB or more. */
+export function fileSizeText(bytes: number): string {
+  const exact = `${bytes.toLocaleString("en-US")} ${bytes === 1 ? "byte" : "bytes"}`;
+  return bytes < 1024 ? exact : `${formatByteSize(bytes)} (${exact})`;
+}
+
+/** The part of the editor's page for a file it shows nothing of (#1069):
+ *  the format detected and the file's size, the formats Fieldglass reads,
+ *  and Open With… for another editor. `detected` is the format's name, or
+ *  `null` when nothing could check it. */
+export function cantShowHtml(detected: string | null, size: number | undefined): string {
+  const format = detected ?? "not checked, since the file reader didn't load";
+  const sized = size === undefined ? "" : ` Size: ${escapeHtml(fileSizeText(size))}.`;
+  return `<section class="cant-show" aria-labelledby="cant-show-heading">
+    <p class="detected">Detected format: ${escapeHtml(format)}.${sized}</p>
+    <h2 id="cant-show-heading">Formats Fieldglass reads</h2>
+    ${supportedFormatsHtml()}
+    <p><button type="button" class="open-with">Open With…</button> Choose another editor for this file.</p>
+  </section>`;
+}
+
 /** A GRIB render panel's tab (#1038): the message's number and short name,
  *  and the file. The short name comes from a decoded (untrusted) file. VS
  *  Code renders panel titles as plain text, so there's no XSS, but control
@@ -6554,18 +6628,28 @@ export function renderHtml(
   zipRefusal?: string,
   // The ICON grids the file's fields wait for (#1987).
   gridsNeeded: readonly GridNeeded[] = [],
+  // The file's size, and whether the file reader failed to load, for the
+  // page of a file Fieldglass can't show (#1069).
+  opened: OpenedFile = {},
 ): string {
+  const readerMissing = opened.readerMissing === true;
   // FORMAT_LABELS is a closed Record<string, string>; `format` originates
   // from native detect_bytes which returns one of a fixed set of tokens.
   // eslint-disable-next-line security/detect-object-injection
-  const label = FORMAT_LABELS[format] ?? "Unknown";
+  const label = readerMissing ? "Not read" : FORMAT_LABELS[format] ?? "Unknown";
   const filename = path.basename(filePath);
-  const isKnown = format !== "unknown" && format !== "zip";
+  const isKnown = !readerMissing && format !== "unknown" && format !== "zip";
   const cspNonce = nonce();
 
   let bodyContent = "";
 
-  if (messages && messages.length > 0) {
+  if (readerMissing) {
+    // Nothing about the file is known: the reader that would say is missing
+    // (#1069). That is the extension's fault, not the file's, so the page
+    // says so rather than showing the file as one it doesn't recognize.
+    bodyContent = `<div class="status reader-missing">${escapeHtml(READER_MISSING_TEXT)}</div>
+    ${cantShowHtml(null, opened.size)}`;
+  } else if (messages && messages.length > 0) {
     // A field with nothing to report is `null` (#574); the check is nullish
     // anyway, so it holds for `undefined` too — a grid-less message (e.g.
     // GRIB1 spectral) has no bounds.
@@ -6664,7 +6748,11 @@ export function renderHtml(
       ? `<div class="status">Fieldglass can't read a Zarr store from this ZIP archive.</div>`
         + (zipRefusal ? `<div class="status">${escapeHtml(zipRefusal)}</div>` : "")
       : "";
-    bodyContent = `${refusal}
+    const unrecognized = format === "zip"
+      ? ""
+      : `<div class="status">${escapeHtml(UNRECOGNIZED_TEXT)}</div>`;
+    bodyContent = `${refusal}${unrecognized}
+    ${cantShowHtml(label, opened.size)}
     <div class="header-dump">
       <div class="dump-label">First ${headerBytes.length} bytes</div>
       <code class="hex">${hex}</code>
@@ -6673,7 +6761,9 @@ export function renderHtml(
   } else {
     // "Messages" is GRIB's word. A NetCDF file whose metadata could not be
     // read, or an empty file, has none of them to be missing (#1053).
-    bodyContent = `<div class="status">${escapeHtml(nothingListed(format))}</div>`;
+    const nothing = opened.size === 0 ? "This file is empty." : nothingListed(format);
+    bodyContent = `<div class="status">${escapeHtml(nothing)}</div>
+    ${cantShowHtml(label, opened.size)}`;
   }
 
   // Webview Content-Security-Policy. The CSP IS the security boundary that
@@ -6855,6 +6945,14 @@ ${codiconStyles(webview)}
     .render-na { color: var(--vscode-descriptionForeground); font-size: 0.85rem; }
     .render-legend { font-size: 0.75rem; color: var(--vscode-descriptionForeground); }
     .grid-needed { margin: 0.5rem 0 1rem; max-width: 60em; }
+    .cant-show { margin-top: 1rem; max-width: 60em; }
+    .cant-show h2 { margin-top: 1rem; }
+    .cant-show p { margin: 0.4rem 0; }
+    .cant-show ul.formats { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
+    .cant-show ul.formats li { margin: 0.15rem 0; }
+    .cant-show .format-name { font-weight: 600; }
+    .cant-show .endings { font-family: var(--vscode-editor-font-family, monospace); font-size: 0.85rem; color: var(--vscode-descriptionForeground); }
+    .cant-show .format-note { color: var(--vscode-descriptionForeground); }
     .grid-needed p { margin: 0 0 0.5rem; }
     .grid-needed code { overflow-wrap: anywhere; }
   </style>

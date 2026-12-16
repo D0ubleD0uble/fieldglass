@@ -110,6 +110,23 @@ const FOCUSING: readonly PanelAction[] = ["copyImage", "compare"];
  *  wait on one that never will, such as a page closed meanwhile. */
 const ANSWER_MS = 10_000;
 
+/** The argument the Get Started walkthrough's buttons pass a map command
+ *  (#1069): run on the map last used when no map is the active editor. The
+ *  walkthrough is the active editor when its button is pressed, and the map
+ *  it opened is beside it, so without this the command would find no map. */
+export interface RecentMapArg {
+  recentMap: true;
+}
+
+/** Whether a command was passed {@link RecentMapArg}. */
+export function asksRecentMap(arg: unknown): boolean {
+  return typeof arg === "object" && arg !== null && (arg as { recentMap?: unknown }).recentMap === true;
+}
+
+/** How long a command passed {@link RecentMapArg} waits for the map it
+ *  brought forward to become the active editor. */
+const REVEAL_MS = 2_000;
+
 /** What a command says when there is no map to run it on. */
 export function noMapText(title: string): string {
   return `Fieldglass: ${title} works on a map Fieldglass draws. Open a file in Fieldglass, or click its tab, first.`;
@@ -120,6 +137,8 @@ export class PanelCommandRunner {
   private nextId = 1;
   private readonly waiting = new Map<number, { panel: vscode.WebviewPanel; answer: (a: CommandAnswer | "closed" | undefined) => void }>();
   private readonly heard = new WeakSet<vscode.WebviewPanel>();
+  /** The map panel last active, for a command passed {@link RecentMapArg}. */
+  private recent: vscode.WebviewPanel | undefined;
 
   /** `maps` lists every open map panel. `views` are the open maps Compare
    *  With… offers beside the page's own fields (#1070); none offers only
@@ -133,6 +152,10 @@ export class PanelCommandRunner {
   listen(panel: vscode.WebviewPanel): void {
     if (this.heard.has(panel)) return;
     this.heard.add(panel);
+    if (panel.active) this.recent = panel;
+    const viewState = panel.onDidChangeViewState((e) => {
+      if (e.webviewPanel.active) this.recent = panel;
+    });
     const listening = panel.webview.onDidReceiveMessage((m: unknown) => {
       const msg = m as { type?: unknown; id?: unknown } | null;
       if (!msg || msg.type !== "commandDone" || typeof msg.id !== "number") return;
@@ -149,6 +172,8 @@ export class PanelCommandRunner {
     });
     panel.onDidDispose(() => {
       listening.dispose();
+      viewState.dispose();
+      if (this.recent === panel) this.recent = undefined;
       for (const [id, asked] of this.waiting) {
         if (asked.panel !== panel) continue;
         this.waiting.delete(id);
@@ -163,15 +188,48 @@ export class PanelCommandRunner {
     return undefined;
   }
 
-  /** Ask the active map's page to run `action`, and resolve to its answer.
-   *  `undefined`, with the user told why, when there is no active map or
-   *  its page did not answer. */
-  async ask(title: string, action: PanelAction, extra: Record<string, unknown> = {}): Promise<CommandAnswer | undefined> {
-    const panel = this.active();
-    if (!panel) {
+  /** The map a command runs on: the active one; or, when `recentMap` and no
+   *  map is active, the one last active, brought forward with the focus, so
+   *  it is the active editor for the rest of the command. `undefined`, with
+   *  the user told why, when there is none. */
+  private async target(title: string, recentMap: boolean): Promise<vscode.WebviewPanel | undefined> {
+    const active = this.active();
+    if (active) return active;
+    const open = [...this.maps()];
+    const recent = recentMap ? (this.recent && open.includes(this.recent) ? this.recent : open[open.length - 1]) : undefined;
+    if (!recent) {
       void vscode.window.showInformationMessage(noMapText(title));
       return undefined;
     }
+    recent.reveal(recent.viewColumn, false);
+    if (!recent.active) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(done, REVEAL_MS);
+        const watching = recent.onDidChangeViewState((e) => {
+          if (e.webviewPanel.active) done();
+        });
+        function done(): void {
+          clearTimeout(timer);
+          watching.dispose();
+          resolve();
+        }
+      });
+    }
+    return recent;
+  }
+
+  /** Ask the active map's page to run `action`, and resolve to its answer.
+   *  `undefined`, with the user told why, when there is no active map or
+   *  its page did not answer. */
+  async ask(
+    title: string,
+    action: PanelAction,
+    extra: Record<string, unknown> = {},
+    // Run on the map last used when none is active (#1069).
+    recentMap = false,
+  ): Promise<CommandAnswer | undefined> {
+    const panel = await this.target(title, recentMap);
+    if (!panel) return undefined;
     // The page writes to the clipboard, and moves the focus to a control,
     // only once it has the focus itself, which a command run from the
     // palette or the title bar has taken from it.
@@ -221,7 +279,9 @@ export class PanelCommandRunner {
       ].includes(c.command),
     );
     return [
-      ...simple.map((c) => vscode.commands.registerCommand(c.command, async () => (await this.ask(c.title, c.action)) !== undefined)),
+      ...simple.map((c) =>
+        vscode.commands.registerCommand(c.command, async (arg?: unknown) => (await this.ask(c.title, c.action, {}, asksRecentMap(arg))) !== undefined),
+      ),
       vscode.commands.registerCommand("fieldglass.exportImage", (background?: unknown) =>
         this.exportImage(byCommand.get("fieldglass.exportImage")!.title, background),
       ),
@@ -234,16 +294,15 @@ export class PanelCommandRunner {
       vscode.commands.registerCommand("fieldglass.compareWith", () =>
         this.compareWith(byCommand.get("fieldglass.compareWith")!.title),
       ),
-      vscode.commands.registerCommand(EXPORT_COMMAND, () => this.exportMenu()),
+      vscode.commands.registerCommand(EXPORT_COMMAND, (arg?: unknown) => this.exportMenu(asksRecentMap(arg))),
     ];
   }
 
-  /** Export…: pick an export, then run its command. */
-  private async exportMenu(): Promise<boolean> {
-    if (!this.active()) {
-      void vscode.window.showInformationMessage(noMapText("Export…"));
-      return false;
-    }
+  /** Export…: pick an export, then run its command, which runs on the map
+   *  now active. With `recentMap`, the map last used is brought forward
+   *  first when none is active (#1069). */
+  private async exportMenu(recentMap = false): Promise<boolean> {
+    if (!(await this.target("Export…", recentMap))) return false;
     const picked = await vscode.window.showQuickPick(
       EXPORT_MENU.map((e) => ({ label: e.label, detail: e.detail, command: e.command })),
       { title: "Export", placeHolder: "What to export from this map" },

@@ -121,10 +121,12 @@ fn every_crate_notice_is_in_its_published_package() {
 #[cfg(not(target_family = "wasm"))]
 const NATURAL_EARTH_CREDIT: &str = "Natural Earth 1:110m coastline, border, lake and river layers";
 
-/// Files in `extension/media/` that are this project's own, not third-party
-/// data. Anything else there must be named in the extension's NOTICE.
+/// Files and folders in `extension/media/` that are this project's own, not
+/// third-party data. Anything else there must be named in the extension's
+/// NOTICE. `walkthrough/` holds the Get Started walkthrough's pictures, drawn
+/// for it (#1069).
 #[cfg(not(target_family = "wasm"))]
-const OWN_MEDIA: &[&str] = &["screenshot.png"];
+const OWN_MEDIA: &[&str] = &["screenshot.png", "walkthrough"];
 
 /// Every data file the extension bundles in `media/` is named in its NOTICE,
 /// so a new layer can't ship uncredited.
@@ -162,7 +164,7 @@ fn the_extension_notice_names_every_bundled_media_file() {
     }
     for own in OWN_MEDIA {
         assert!(
-            media.join(own).is_file(),
+            media.join(own).exists(),
             "OWN_MEDIA lists {own}, which is gone"
         );
     }
