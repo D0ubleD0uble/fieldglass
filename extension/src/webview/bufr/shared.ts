@@ -242,11 +242,12 @@ export function drawable(e: Pick<ReportElement, "kind">): boolean {
 }
 
 /** The picker's label for an element: name, unit, key and how many reports
- *  carry it. */
+ *  have a value for it, as `reportElements` counts them. */
 export function elementLabel(e: ReportElement): string {
   const unit = displayUnits(e.unit);
   const name = e.name ?? "unnamed";
-  return `${name}${unit ? ` (${unit})` : ""} · ${keyText(e.element)} · ${e.reports.toLocaleString("en-US")} ${e.reports === 1 ? "report" : "reports"}`;
+  const count = `${e.reports.toLocaleString("en-US")} ${e.reports === 1 ? "report" : "reports"} with a value`;
+  return `${name}${unit ? ` (${unit})` : ""} · ${keyText(e.element)} · ${count}`;
 }
 
 /** The element the map starts on: the first numeric element of Table B
@@ -272,10 +273,13 @@ export interface MapPoint {
 }
 
 /** The text a screen reader is given for the map (#2184's voice): how many
- *  stations are drawn, and the smallest and largest value with where they
- *  are, the station's position and its message and subset. An extreme
- *  several stations share says how many, and names the first. */
-export function pointsSummary(points: readonly MapPoint[], unit: string | null): string {
+ *  stations there are, how many of them `offView` leaves outside the view,
+ *  and the smallest and largest value with where they are, the station's
+ *  position and its message and subset. An extreme several stations share
+ *  says how many, and names the first. The extremes are the stations'
+ *  values, which the color bar spans too: the page sets no range of its
+ *  own. */
+export function pointsSummary(points: readonly MapPoint[], unit: string | null, offView = 0): string {
   const n = points.length;
   if (n === 0) return "No report with this element has a position, so nothing is drawn.";
   const stations = (k: number) => k.toLocaleString("en-US") + (k === 1 ? " station" : " stations");
@@ -284,7 +288,10 @@ export function pointsSummary(points: readonly MapPoint[], unit: string | null):
   const place = (p: MapPoint) => `${formatLatLon(p.lat, p.lon)} (message ${p.message}, subset ${p.subset})`;
   const valued = points.filter((p) => p.value != null) as Array<MapPoint & { value: number }>;
   const without = n - valued.length;
-  const lead = `${stations(n)} drawn` + (without > 0 ? `, ${without.toLocaleString("en-US")} with no value.` : ".");
+  const extras: string[] = [];
+  if (offView > 0) extras.push(`${offView.toLocaleString("en-US")} outside this view`);
+  if (without > 0) extras.push(`${without.toLocaleString("en-US")} with no value`);
+  const lead = stations(n) + (extras.length > 0 ? `, ${extras.join(" and ")}.` : ".");
   if (valued.length === 0) return `${lead} No station has a value.`;
   let min = valued[0];
   let max = valued[0];
@@ -316,7 +323,8 @@ export function pointLine(p: MapPoint, unit: string | null): string {
 export function leftOutText(positionless: number, skipped: readonly string[]): string {
   const parts: string[] = [];
   if (positionless > 0) {
-    parts.push(`${positionless.toLocaleString("en-US")} ${positionless === 1 ? "report has" : "reports have"} no position, so ${positionless === 1 ? "it isn't" : "they aren't"} drawn.`);
+    const reports = positionless === 1 ? "report with this element has" : "reports with this element have";
+    parts.push(`${positionless.toLocaleString("en-US")} ${reports} no position, so ${positionless === 1 ? "it isn't" : "they aren't"} drawn.`);
   }
   if (skipped.length > 0) {
     parts.push(`${skipped.length} ${skipped.length === 1 ? "message was" : "messages were"} not drawn: ${skipped.join("; ")}.`);

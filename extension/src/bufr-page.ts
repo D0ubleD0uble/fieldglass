@@ -72,7 +72,23 @@ interface DrawRequest {
 interface Open {
   handle: Handle;
   page: number;
+  /** The elements read so far, by key, most recent last: an element's
+   *  points are read once per open file, and a projection, colormap or
+   *  layer change draws them again from here. A new file, or the same file
+   *  changed, is a new `Open`. */
+  read: Map<string, ReadElement>;
 }
+
+/** An element read at every report, ready to draw. */
+interface ReadElement {
+  points: MapPoints;
+  /** What the page is sent with every drawing of it. */
+  columns: Record<string, unknown>;
+}
+
+/** How many elements a page keeps read. Each holds a few numbers a report,
+ *  so a file of 100,000 reports keeps a few megabytes an element. */
+const READ_KEPT = 4;
 
 /** Whether the user left an overlay setting at its default: the station map
  *  then draws coastlines and borders, since stations on an empty canvas
@@ -137,7 +153,7 @@ export class BufrPages {
     };
     try {
       const handle = native.open(bytes);
-      this.open.set(panel, { handle, page });
+      this.open.set(panel, { handle, page, read: new Map() });
       data.messages = BufrReader.messages(handle);
       const elements = BufrReader.elements(handle);
       data.elements = elements.elements.filter(drawable);
@@ -187,7 +203,7 @@ export class BufrPages {
       const ask = drawRequest(m, known);
       if (!ask) return;
       try {
-        post({ type: "drawn", ...this.draw(native, open.handle, ask) });
+        post({ type: "drawn", ...this.draw(native, open, ask) });
       } catch (err) {
         post({ type: "drawn", element: ask.element, error: refusedText(err) });
       }
@@ -195,12 +211,8 @@ export class BufrPages {
   }
 
   /** Read the element `ask` names at every report and draw it. */
-  private draw(native: FieldglassNative, handle: Handle, ask: DrawRequest): Record<string, unknown> {
-    const p = BufrReader.points(handle, ask.element);
-    const n = p.lat.length;
-    const values = new Float64Array(n);
-    for (let i = 0; i < n; i++) values[i] = p.mask[i] === 1 ? p.values.data[i] : NaN;
-    const points: MapPoints = { lat: Float64Array.from(p.lat), lon: Float64Array.from(p.lon), values };
+  private draw(native: FieldglassNative, open: Open, ask: DrawRequest): Record<string, unknown> {
+    const { points, columns } = readElement(open, ask.element);
     const options: RenderOptions = { projection: ask.projection as RenderOptions["projection"], resampling: "nearest", colormap: ask.colormap };
     const map = BufrReader.draw(native, points, options);
     const overlays = STATION_LAYERS.filter((l) => ask.layers[l]).map((layer) => {
@@ -209,15 +221,38 @@ export class BufrPages {
       return { layer, xy: Array.from(o.xy), segLengths: Array.from(o.segLengths) };
     });
     return {
-      element: p.element,
-      name: p.name,
-      unit: p.unit,
+      ...columns,
       width: map.width,
       height: map.height,
       x: Array.from(map.x),
       y: Array.from(map.y),
       rgba: Array.from(map.rgba),
       range: map.range,
+      overlays,
+    };
+  }
+}
+
+/** `element` at every report of `open`'s file, read once and kept. */
+function readElement(open: Open, element: ElementKey): ReadElement {
+  const key = `${element.descriptor}:${element.rank}`;
+  const kept = open.read.get(key);
+  if (kept) {
+    // Most recent last, so the oldest goes first.
+    open.read.delete(key);
+    open.read.set(key, kept);
+    return kept;
+  }
+  const p = BufrReader.points(open.handle, element);
+  const n = p.lat.length;
+  const values = new Float64Array(n);
+  for (let i = 0; i < n; i++) values[i] = p.mask[i] === 1 ? p.values.data[i] : NaN;
+  const read: ReadElement = {
+    points: { lat: Float64Array.from(p.lat), lon: Float64Array.from(p.lon), values },
+    columns: {
+      element: p.element,
+      name: p.name,
+      unit: p.unit,
       message: p.message,
       subset: p.subset,
       lat: p.lat,
@@ -226,9 +261,11 @@ export class BufrPages {
       values: Array.from(values, (v) => (Number.isNaN(v) ? null : v)),
       positionless: p.positionless,
       skipped: p.skipped.map((s) => skippedLine(s.message, s.fromSubset, refusalText(s.refusal))),
-      overlays,
-    };
-  }
+    },
+  };
+  open.read.set(key, read);
+  if (open.read.size > READ_KEPT) open.read.delete(open.read.keys().next().value as string);
+  return read;
 }
 
 /** A message, or the rest of one, that wasn't read, in words. */
@@ -289,6 +326,7 @@ export function bufrPageHtml(webview: vscode.Webview, data: BufrPageData): strin
     .refusal { color: var(--vscode-errorForeground); margin: 0.2em 0 0.4em 1em; }
     .note { opacity: 0.8; margin: 0.2em 0 0.4em 1em; }
     .subsets { display: flex; flex-wrap: wrap; gap: 0.25em; margin: 0.25em 0 0.25em 1em; }
+    .pager-row { display: flex; flex-basis: 100%; align-items: center; gap: 0.5em; margin: 0.25em 0; }
     button {
       font-family: inherit; font-size: inherit;
       color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));

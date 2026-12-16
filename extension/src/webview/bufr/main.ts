@@ -108,9 +108,136 @@ const mapSection = $<HTMLElement>("map-section");
 // The message and subset list
 // ---------------------------------------------------------------------------
 
-/** Every subset button, in list order: what the arrow keys walk. */
-function subsetButtons(): HTMLButtonElement[] {
-  return Array.from(nav.querySelectorAll<HTMLButtonElement>("button.subset"));
+/** How many messages the list shows at once, and how many subsets of one.
+ *  A file of 100,000 reports would otherwise write as many buttons; the
+ *  rest are a page away. */
+const MESSAGES_PER_PAGE = 200;
+const SUBSETS_PER_PAGE = 100;
+
+/** The page of the message list shown, and of each message's subsets. */
+let messagePage = 0;
+const subsetPages = new Map<number, number>();
+/** The messages' places in `DATA.messages`, by index. */
+const messageAt = new Map(DATA.messages.map((m, i) => [m.index, i]));
+/** Whether every message starts open: a file of a few small messages. */
+const OPEN_ALL = DATA.messages.reduce((n, x) => n + (x.subsetCount ?? 0), 0) <= 50;
+const messageList = document.createElement("div");
+const messagePager = document.createElement("div");
+
+let reportSeq = 0;
+let shownReport: { message: number; subset: number } | null = null;
+
+/** A button for the list's pagers. */
+function pagerButton(text: string, label: string, go: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pager";
+  b.textContent = text;
+  b.setAttribute("aria-label", label);
+  b.addEventListener("click", go);
+  return b;
+}
+
+/** `from`–`to` of `n`, as a pager names its page. */
+function rangeText(what: string, from: number, to: number, n: number): string {
+  return `${what} ${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${n.toLocaleString("en-US")}`;
+}
+
+/** Write the subset buttons of message `m` that its page shows. */
+function writeSubsets(list: HTMLElement, m: BufrPageData["messages"][number]) {
+  list.textContent = "";
+  const n = m.subsetCount ?? 0;
+  const page = subsetPages.get(m.index) ?? 0;
+  const from = page * SUBSETS_PER_PAGE;
+  const to = Math.min(n, from + SUBSETS_PER_PAGE);
+  for (let s = from; s < to; s++) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "subset";
+    b.dataset.message = String(m.index);
+    b.dataset.subset = String(s);
+    b.textContent = `Subset ${s}`;
+    b.setAttribute("aria-label", `Message ${m.index}, subset ${s}`);
+    const current = shownReport?.message === m.index && shownReport.subset === s;
+    b.setAttribute("aria-current", current ? "true" : "false");
+    b.addEventListener("click", () => askReport(m.index, s));
+    list.appendChild(b);
+  }
+  if (n > SUBSETS_PER_PAGE) {
+    const pager = document.createElement("div");
+    pager.className = "pager-row";
+    const turn = (to: number) => () => {
+      subsetPages.set(m.index, to);
+      writeSubsets(list, m);
+      list.querySelector<HTMLButtonElement>("button.subset")?.focus();
+    };
+    if (page > 0) pager.appendChild(pagerButton("Previous", `Previous subsets of message ${m.index}`, turn(page - 1)));
+    const at = document.createElement("span");
+    at.textContent = rangeText("Subsets", from, to - 1, n);
+    pager.appendChild(at);
+    if (to < n) pager.appendChild(pagerButton("Next", `Next subsets of message ${m.index}`, turn(page + 1)));
+    list.appendChild(pager);
+  }
+}
+
+/** Write message `m`'s entry in the list. Its subset buttons are written
+ *  when it is opened. */
+function writeMessage(m: BufrPageData["messages"][number]): HTMLDetailsElement {
+  const details = document.createElement("details");
+  details.className = "message";
+  details.dataset.message = String(m.index);
+  const head = document.createElement("summary");
+  head.textContent = messageLine(m);
+  details.appendChild(head);
+  const note = tablesNote(m);
+  if (note) {
+    const p = document.createElement("p");
+    p.className = "note";
+    p.textContent = note;
+    details.appendChild(p);
+  }
+  if (m.refusal) {
+    const p = document.createElement("p");
+    p.className = "refusal";
+    p.textContent = `Can't be read: ${refusalText(m.refusal)}`;
+    details.appendChild(p);
+    return details;
+  }
+  const list = document.createElement("div");
+  list.className = "subsets";
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", `Subsets of message ${m.index}`);
+  details.appendChild(list);
+  const fill = () => {
+    if (details.open && list.childElementCount === 0) writeSubsets(list, m);
+  };
+  details.addEventListener("toggle", fill);
+  details.open = OPEN_ALL || m.index === (shownReport?.message ?? DATA.messages[0]?.index);
+  fill();
+  return details;
+}
+
+/** Write the page of the message list that `messagePage` names. */
+function writeMessages() {
+  messageList.textContent = "";
+  const n = DATA.messages.length;
+  const from = messagePage * MESSAGES_PER_PAGE;
+  const to = Math.min(n, from + MESSAGES_PER_PAGE);
+  for (let i = from; i < to; i++) messageList.appendChild(writeMessage(DATA.messages[i]));
+  messagePager.textContent = "";
+  messagePager.hidden = n <= MESSAGES_PER_PAGE;
+  if (n > MESSAGES_PER_PAGE) {
+    const turn = (to: number) => () => {
+      messagePage = to;
+      writeMessages();
+      messageList.querySelector<HTMLElement>("summary")?.focus();
+    };
+    if (messagePage > 0) messagePager.appendChild(pagerButton("Previous", "Previous messages", turn(messagePage - 1)));
+    const at = document.createElement("span");
+    at.textContent = rangeText("Messages", from, to - 1, n);
+    messagePager.appendChild(at);
+    if (to < n) messagePager.appendChild(pagerButton("Next", "Next messages", turn(messagePage + 1)));
+  }
 }
 
 function buildList() {
@@ -122,59 +249,23 @@ function buildList() {
   if (DATA.messages.length === 0) {
     status.textContent = "No BUFR message was found in this file.";
   }
-  DATA.messages.forEach((m, i) => {
-    const details = document.createElement("details");
-    details.className = "message";
-    details.dataset.message = String(m.index);
-    // The first message is open; a file of a few small messages opens all.
-    const total = DATA.messages.reduce((n, x) => n + (x.subsetCount ?? 0), 0);
-    details.open = i === 0 || total <= 50;
-    const head = document.createElement("summary");
-    head.textContent = messageLine(m);
-    details.appendChild(head);
-    const note = tablesNote(m);
-    if (note) {
-      const p = document.createElement("p");
-      p.className = "note";
-      p.textContent = note;
-      details.appendChild(p);
-    }
-    if (m.refusal) {
-      const p = document.createElement("p");
-      p.className = "refusal";
-      p.textContent = `Can't be read: ${refusalText(m.refusal)}`;
-      details.appendChild(p);
-    } else {
-      const list = document.createElement("div");
-      list.className = "subsets";
-      list.setAttribute("role", "group");
-      list.setAttribute("aria-label", `Subsets of message ${m.index}`);
-      for (let s = 0; s < (m.subsetCount ?? 0); s++) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "subset";
-        b.dataset.message = String(m.index);
-        b.dataset.subset = String(s);
-        b.textContent = `Subset ${s}`;
-        b.setAttribute("aria-label", `Message ${m.index}, subset ${s}`);
-        b.addEventListener("click", () => askReport(m.index, s));
-        list.appendChild(b);
-      }
-      details.appendChild(list);
-    }
-    nav.appendChild(details);
-  });
+  messagePager.className = "pager-row";
+  nav.appendChild(messagePager);
+  nav.appendChild(messageList);
+  writeMessages();
   if (DATA.elementsSkipped.length > 0) {
     const p = document.createElement("p");
     p.className = "refusal";
     p.textContent = `The element list leaves out ${DATA.elementsSkipped.join("; ")}.`;
     nav.appendChild(p);
   }
-  // Up, Down, Home and End walk the subset buttons (#2047's list).
+  // Up, Down, Home and End walk the subset buttons of the open messages
+  // (#2047's list). Only the buttons written are walked: a page at most of
+  // each open message.
   nav.addEventListener("keydown", (ev) => {
     const target = ev.target as HTMLElement;
     if (!target.classList.contains("subset")) return;
-    const all = subsetButtons().filter((b) => b.offsetParent !== null);
+    const all = Array.from(messageList.querySelectorAll<HTMLButtonElement>("details[open] button.subset"));
     const at = all.indexOf(target as HTMLButtonElement);
     let next = -1;
     if (ev.key === "ArrowDown" || ev.key === "ArrowRight") next = Math.min(all.length - 1, at + 1);
@@ -191,21 +282,36 @@ function buildList() {
 // The report table
 // ---------------------------------------------------------------------------
 
-let reportSeq = 0;
-let shownReport: { message: number; subset: number } | null = null;
+/** Show message `message`'s subset `subset` in the list: its page of
+ *  messages, the message open, and the subset's page of buttons. Only the
+ *  buttons that change are touched. */
+function markInList(message: number, subset: number) {
+  const place = messageAt.get(message);
+  if (place === undefined) return;
+  const page = Math.floor(place / MESSAGES_PER_PAGE);
+  const subsetPage = Math.floor(subset / SUBSETS_PER_PAGE);
+  const samePages = page === messagePage && (subsetPages.get(message) ?? 0) === subsetPage;
+  subsetPages.set(message, subsetPage);
+  if (page !== messagePage) {
+    messagePage = page;
+    writeMessages();
+  }
+  const details = messageList.querySelector<HTMLDetailsElement>(`details[data-message="${message}"]`);
+  if (!details) return;
+  const list = details.querySelector<HTMLElement>(".subsets");
+  if (list && !samePages) writeSubsets(list, DATA.messages[place]);
+  details.open = true;
+  for (const b of messageList.querySelectorAll('button.subset[aria-current="true"]')) b.setAttribute("aria-current", "false");
+  details
+    .querySelector(`button.subset[data-subset="${subset}"]`)
+    ?.setAttribute("aria-current", "true");
+}
 
 function askReport(message: number, subset: number) {
   reportSeq++;
   shownReport = { message, subset };
   save({ report: shownReport });
-  for (const b of subsetButtons()) {
-    const current = Number(b.dataset.message) === message && Number(b.dataset.subset) === subset;
-    b.setAttribute("aria-current", current ? "true" : "false");
-    if (current) {
-      const d = b.closest("details");
-      if (d) d.open = true;
-    }
-  }
+  markInList(message, subset);
   reportHeading.textContent = `Report: message ${message}, subset ${subset}`;
   reportStatus.textContent = "Reading…";
   post({ type: "report", seq: reportSeq, message, subset });
@@ -419,10 +525,8 @@ function showDrawn(m: Drawn) {
   const name = m.name ?? keyText(m.element);
   canvas.setAttribute("aria-label", `Map of ${name}, ${keyText(m.element)}`);
   const all: MapPoint[] = m.x.map((_, i) => ({ message: m.message[i], subset: m.subset[i], lat: m.lat[i], lon: m.lon[i], value: m.values[i] }));
-  const text = pointsSummary(all, m.unit);
-  const offMap = m.x.length - placed.length;
-  summary.textContent = text + (offMap > 0 ? ` ${offMap} ${offMap === 1 ? "is" : "are"} outside this view.` : "");
-  readout.textContent = m.x.length > 0 ? "Hover over a station for its value; click it for its report." : text;
+  summary.textContent = pointsSummary(all, m.unit, m.x.length - placed.length);
+  readout.textContent = m.x.length > 0 ? "Hover over a station for its value; click it for its report." : summary.textContent;
   leftOut.textContent = leftOutText(m.positionless, m.skipped);
   const ends = rangeEnds(m.range, m.unit);
   colorbar.hidden = !ends;

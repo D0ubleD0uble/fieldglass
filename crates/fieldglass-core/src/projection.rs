@@ -872,7 +872,10 @@ fn placed_affine(projection_resolves: bool, proj: &dyn PlanarGridProjector) -> O
 /// samples directly. Every caller filters its perimeter walk down to the
 /// projectable samples and returns early when none survive, which is the check
 /// that keeps this unreachable.
-pub(crate) fn enclosing_lon_arc(lons: &mut [f64]) -> (f64, f64) {
+///
+/// Public since #1998, whose station map frames a set of points with it.
+#[must_use]
+pub fn enclosing_lon_arc(lons: &mut [f64]) -> (f64, f64) {
     debug_assert!(!lons.is_empty(), "an arc needs at least one sample");
     lons.sort_by(|a, b| a.total_cmp(b));
     let n = lons.len();
@@ -5565,5 +5568,34 @@ mod reduced_inverse_tests {
             let off = GridIndex { i: 3.0, j: 0.0 };
             assert!(nearest.refine(10.0, lon, off).i.is_finite(), "{lon}");
         }
+    }
+}
+
+#[cfg(test)]
+mod enclosing_lon_arc_tests {
+    use super::enclosing_lon_arc;
+
+    /// Points either side of the antimeridian enclose the short arc across
+    /// it, not the long one through Greenwich.
+    #[test]
+    fn the_arc_crosses_the_antimeridian_when_that_is_shorter() {
+        // 170 to 190 east, a 20° arc, its midpoint recentered onto -180.
+        let (min, max) = enclosing_lon_arc(&mut [170.0, 190.0, 175.0]);
+        assert!(
+            (min + 190.0).abs() < 1e-12 && (max + 170.0).abs() < 1e-12,
+            "{min} {max}"
+        );
+        let (min, max) = enclosing_lon_arc(&mut [350.0, 10.0]);
+        assert!(
+            (min + 10.0).abs() < 1e-12 && (max - 10.0).abs() < 1e-12,
+            "{min} {max}"
+        );
+    }
+
+    /// One sample is an arc of no width; samples on one side keep their order.
+    #[test]
+    fn a_single_point_and_a_plain_arc() {
+        assert_eq!(enclosing_lon_arc(&mut [42.0]), (42.0, 42.0));
+        assert_eq!(enclosing_lon_arc(&mut [30.0, 10.0, 20.0]), (10.0, 30.0));
     }
 }

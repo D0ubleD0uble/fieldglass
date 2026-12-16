@@ -12,7 +12,7 @@
 //! (ADR-0006 decision 3).
 
 use fieldglass_core::colormap::Palette;
-use fieldglass_core::projection::{GridGeometry, LatLonParams};
+use fieldglass_core::projection::{GridGeometry, LatLonParams, enclosing_lon_arc};
 use fieldglass_core::{ProjectedPolylines, Scan};
 
 use super::{
@@ -42,26 +42,59 @@ const MIN_ASPECT: f64 = 0.5;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PointsMap {
+    width: u32,
+    height: u32,
+    pixels: Vec<Option<[f64; 2]>>,
+    rgba: Vec<u8>,
+    range: ColorRange,
+    bounds: Option<[f64; 4]>,
+}
+
+impl PointsMap {
     /// Raster columns: the width a field's map over the same window has.
-    pub width: u32,
+    #[must_use]
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
     /// Raster rows.
-    pub height: u32,
+    #[must_use]
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
     /// Where each point is drawn, `[x, y]` in raster pixels from the top
     /// left, in the order the points were given; `None` for a point the
     /// target can't place or that falls outside the raster (the far side of
-    /// an orthographic globe, or outside a manual window).
-    pub pixels: Vec<Option<[f64; 2]>>,
+    /// an orthographic globe, or outside a manual window). A point exactly on
+    /// the raster's edge, as a pole on a plain lat/lon map is, is kept.
+    #[must_use]
+    pub fn pixels(&self) -> &[Option<[f64; 2]>] {
+        &self.pixels
+    }
+
     /// Each point's color, four bytes (`r, g, b, a`) a point, in the order
     /// given. A point with no value is the palette's no-data color, which is
     /// transparent.
-    pub rgba: Vec<u8>,
+    #[must_use]
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+
     /// The range the points were colored over, with its counts taken over the
     /// points, as a field's are over its cells.
-    pub range: ColorRange,
+    #[must_use]
+    pub fn range(&self) -> &ColorRange {
+        &self.range
+    }
+
     /// `[lat_min, lat_max, lon_min, lon_max]` of the window drawn, for the
     /// lat/lon-box targets; `None` for the others, as [`super::Projected`]
     /// says.
-    pub bounds: Option<[f64; 4]>,
+    #[must_use]
+    pub fn bounds(&self) -> Option<[f64; 4]> {
+        self.bounds
+    }
 }
 
 /// The backdrop grid the points at `lat` and `lon` are drawn over: a regular
@@ -82,16 +115,11 @@ pub fn points_backdrop(lat: &[f64], lon: &[f64]) -> GridGeometry {
 
 /// [`points_backdrop`]'s grid.
 fn backdrop_params(lat: &[f64], lon: &[f64]) -> LatLonParams {
-    let placed: Vec<(f64, f64)> = lat
-        .iter()
-        .zip(lon)
-        .filter(|(la, lo)| la.is_finite() && (-90.0..=90.0).contains(*la) && lo.is_finite())
-        .map(|(&la, &lo)| (la, lo.rem_euclid(360.0)))
-        .collect();
-    let Some(lats) = extent(placed.iter().map(|p| p.0)) else {
+    let Some(st) = Stations::of(lat, lon) else {
         return global();
     };
-    let (west, east_span) = lon_window(placed.iter().map(|p| p.1));
+    let lats = (st.lat_min, st.lat_max);
+    let (west, east_span) = (st.west, st.east_span);
     let margin = |span: f64| (span * MARGIN_SHARE).max(MARGIN_MIN_DEG);
     let lon_margin = margin(east_span);
     let mut west_edge = west - lon_margin;
@@ -125,13 +153,22 @@ fn backdrop_params(lat: &[f64], lon: &[f64]) -> LatLonParams {
     let lat_span = north - south;
     let step = lon_span.max(lat_span) / f64::from(BACKDROP_CELLS - 1);
     // Enough steps to reach the far edge, so the window holds the whole
-    // margin; a row past the south pole is one too many.
+    // margin.
     let steps = |span: f64| ((span / step - 1e-9).ceil() as u32).clamp(1, BACKDROP_CELLS - 1);
     let rows = steps(lat_span);
-    let rows = if north - f64::from(rows) * step < -90.0 {
-        rows - 1
+    // A last row past the south pole moves the window north instead, so its
+    // last row is on the pole and a station there is inside a row, not on
+    // the raster's edge. Only a window that would then pass the north pole
+    // drops that row.
+    let (rows, north) = if north - f64::from(rows) * step < -90.0 {
+        let raised = -90.0 + f64::from(rows) * step;
+        if raised <= 90.0 {
+            (rows, raised)
+        } else {
+            (rows - 1, north)
+        }
     } else {
-        rows
+        (rows, north)
     };
     let (ni, nj) = (steps(lon_span) + 1, rows.max(1) + 1);
     let lon_first = normalized(west_edge);
@@ -164,33 +201,51 @@ fn normalized(lon: f64) -> f64 {
     (lon + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// The lowest and highest of `values`, or `None` for none.
-fn extent(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
-    values.fold(None, |acc, v| match acc {
-        None => Some((v, v)),
-        Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
-    })
+/// Where the points that have a position are: their latitude range and mean,
+/// and the narrowest longitude arc that holds them ([`enclosing_lon_arc`]),
+/// across the antimeridian when that is narrower.
+struct Stations {
+    lat_min: f64,
+    lat_max: f64,
+    lat_mean: f64,
+    /// The arc's western edge.
+    west: f64,
+    /// The arc's eastward span, 0 for one longitude.
+    east_span: f64,
 }
 
-/// The narrowest eastward window holding every longitude in `lons` (each in
-/// `[0, 360)`): its western edge and its span. It is the circle less the
-/// widest gap between two neighboring longitudes.
-fn lon_window(lons: impl Iterator<Item = f64>) -> (f64, f64) {
-    let mut sorted: Vec<f64> = lons.collect();
-    sorted.sort_by(f64::total_cmp);
-    let (Some(&first), Some(&last)) = (sorted.first(), sorted.last()) else {
-        return (0.0, 0.0);
-    };
-    // The gap from the last longitude round to the first, then each gap
-    // between neighbors. The window starts after the widest.
-    let mut widest = (first + 360.0 - last, first);
-    for pair in sorted.windows(2) {
-        let gap = pair[1] - pair[0];
-        if gap > widest.0 {
-            widest = (gap, pair[1]);
+impl Stations {
+    /// The points with a latitude within ±90 and a finite longitude, as
+    /// `Session::points` gives only such points; `None` when there are none.
+    fn of(lat: &[f64], lon: &[f64]) -> Option<Self> {
+        let (mut lats, mut lons) = (Vec::new(), Vec::new());
+        for (&la, &lo) in lat.iter().zip(lon) {
+            if la.is_finite() && (-90.0..=90.0).contains(&la) && lo.is_finite() {
+                lats.push(la);
+                lons.push(lo.rem_euclid(360.0));
+            }
         }
+        if lats.is_empty() {
+            return None;
+        }
+        let lat_min = lats.iter().copied().fold(f64::INFINITY, f64::min);
+        let lat_max = lats.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        #[allow(clippy::cast_precision_loss)] // a count of points
+        let lat_mean = lats.iter().sum::<f64>() / lats.len() as f64;
+        let (west, east) = enclosing_lon_arc(&mut lons);
+        Some(Self {
+            lat_min,
+            lat_max,
+            lat_mean,
+            west,
+            east_span: east - west,
+        })
     }
-    (widest.1, 360.0 - widest.0)
+
+    /// The meridian in the middle of the arc, in `[-180, 180)`.
+    fn middle_lon(&self) -> f64 {
+        normalized(self.west + self.east_span / 2.0)
+    }
 }
 
 /// The backdrop as a [`Source`] the warp and the overlays read.
@@ -211,19 +266,21 @@ fn backdrop_source(geometry: &GridGeometry) -> Source<'_> {
 }
 
 /// `options` with the view centered on the points, for a target that takes a
-/// center and was given none: the orthographic globe on the middle of the
-/// backdrop, the polar view on the pole of the hemisphere that middle is in,
-/// and the world maps on its meridian. A center or preset the caller gave
-/// is kept. So stations in the Pacific open on the side of the globe they
-/// are on, rather than behind the default Atlantic view.
-fn centered(options: &RenderOptions, p: &LatLonParams) -> RenderOptions {
+/// center and was given none: the orthographic globe on their mean latitude
+/// and the middle of their longitude arc, the polar view on the pole of the
+/// hemisphere their mean latitude is in, and the world maps on that
+/// meridian. A center or preset the caller gave is kept. So stations in the
+/// Pacific open on the side of the globe they are on, and Antarctic ones on
+/// the south polar view, rather than behind the default views.
+fn centered(options: &RenderOptions, lat: &[f64], lon: &[f64]) -> RenderOptions {
     let mut o = options.clone();
     if o.projection_preset.is_some() {
         return o;
     }
-    let lat = (p.lat_first + p.lat_last) / 2.0;
-    let span = fieldglass_core::projection::eastward_lon_span(p.lon_first, p.lon_last);
-    let lon = normalized(p.lon_first + span / 2.0);
+    let Some(st) = Stations::of(lat, lon) else {
+        return o;
+    };
+    let (lat, lon) = (st.lat_mean, st.middle_lon());
     match o.projection {
         Projection::Orthographic => {
             o.center_lat.get_or_insert(lat);
@@ -281,7 +338,7 @@ pub fn points_map(
 ) -> Result<PointsMap, Error> {
     same_length(lat, lon, values.len())?;
     let params = backdrop_params(lat, lon);
-    let options = &centered(options, &params);
+    let options = &centered(options, lat, lon);
     let resolved = ResolvedOptions::parse(options)?;
     let extremes = fieldglass_core::colormap::min_max_ignoring_mask(values.iter().copied());
     let range = crate::color_range(
@@ -343,10 +400,23 @@ fn place(
                 }
                 let at = map.lonlat_to_pixel(la, normalized(lo))?;
                 let (x, y) = raster.drawn(at);
-                ((0.0..=w).contains(&x) && (0.0..=h).contains(&y)).then_some([x, y])
+                Some([on_raster(x, w)?, on_raster(y, h)?])
             })
             .collect()
     })
+}
+
+/// How far past the raster's edge, in pixels, a point is still on it: the
+/// float noise of the forward map. A pole on a plain lat/lon map lands on the
+/// raster's bottom or top edge, and comes out a hair past it.
+const EDGE_NOISE_PX: f64 = 1e-6;
+
+/// `v` as a position on a raster side `n` pixels long, or `None` when it is
+/// off it. The edges themselves are on it, since a window's edge (a pole, a
+/// manual bound) is where a point there is drawn; a point past an edge by no
+/// more than [`EDGE_NOISE_PX`] is put on the edge.
+fn on_raster(v: f64, n: f64) -> Option<f64> {
+    (v >= -EDGE_NOISE_PX && v <= n + EDGE_NOISE_PX).then(|| v.clamp(0.0, n))
 }
 
 /// Project polylines (a coastline, a graticule) onto the raster
@@ -367,7 +437,7 @@ pub fn points_overlay(
 ) -> Result<ProjectedPolylines, Error> {
     same_length(lat, lon, lon.len())?;
     let params = backdrop_params(lat, lon);
-    let options = centered(options, &params);
+    let options = centered(options, lat, lon);
     let geometry = GridGeometry::LatLon(params);
     overlay_polylines(&backdrop_source(&geometry), &options, latlon, ring_lengths)
 }
@@ -439,13 +509,13 @@ mod tests {
             let o = options(projection);
             let map = points_map(&lat, &lon, &[Some(1.0), Some(2.0), None], &o).unwrap();
             let line = points_overlay(&lat, &lon, &o, &[52.0, 13.0, 52.0, 13.0], &[2]).unwrap();
-            let at = map.pixels[1].expect("placed");
+            let at = map.pixels()[1].expect("placed");
             assert!(
                 (at[0] - line.xy[0]).abs() < 1e-9 && (at[1] - line.xy[1]).abs() < 1e-9,
                 "{projection:?}: {at:?} against {:?}",
                 &line.xy[..2]
             );
-            assert!(map.width > 0 && map.height > 0);
+            assert!(map.width() > 0 && map.height() > 0);
         }
     }
 
@@ -461,13 +531,13 @@ mod tests {
             &o,
         )
         .unwrap();
-        assert_eq!(map.range.used(), Some((270.0, 290.0)));
-        assert_eq!((map.range.present, map.range.total), (2, 3));
+        assert_eq!(map.range().used(), Some((270.0, 290.0)));
+        assert_eq!((map.range().present, map.range().total), (2, 3));
         let resolved = ResolvedOptions::parse(&o).unwrap();
         let palette = Palette::build(&resolved.colormap, false, 270.0, 290.0, resolved.scale);
-        assert_eq!(&map.rgba[0..4], &palette.rgba(270.0));
-        assert_eq!(&map.rgba[4..8], &palette.rgba(290.0));
-        assert_eq!(&map.rgba[8..12], &[0, 0, 0, 0]);
+        assert_eq!(&map.rgba()[0..4], &palette.rgba(270.0));
+        assert_eq!(&map.rgba()[4..8], &palette.rgba(290.0));
+        assert_eq!(&map.rgba()[8..12], &[0, 0, 0, 0]);
     }
 
     /// A manual range colors over its ends and counts what falls outside.
@@ -475,8 +545,8 @@ mod tests {
     fn a_manual_range_is_kept_and_counted() {
         let o = options(Projection::Equirectangular).with_range_min(280.0);
         let map = points_map(&[50.0, 51.0], &[8.0, 9.0], &[Some(270.0), Some(290.0)], &o).unwrap();
-        assert_eq!(map.range.used(), Some((280.0, 290.0)));
-        assert_eq!(map.range.below, 1);
+        assert_eq!(map.range().used(), Some((280.0, 290.0)));
+        assert_eq!(map.range().below, 1);
     }
 
     /// Columns of different lengths are refused rather than paired up short.
@@ -506,22 +576,68 @@ mod tests {
         let o = options(Projection::Orthographic);
         let map = points_map(&lat, &lon, &[Some(1.0), Some(2.0)], &o).unwrap();
         assert!(
-            map.pixels.iter().all(Option::is_some),
+            map.pixels().iter().all(Option::is_some),
             "both on the near side"
         );
-        let p = params(&lat, &lon);
-        let c = centered(&o, &p);
+        let c = centered(&o, &lat, &lon);
         assert!(
             c.center_lat.unwrap() < 0.0 && c.center_lon.unwrap().abs() > 170.0,
             "{c:?}"
         );
-        let polar = centered(&options(Projection::PolarStereographic), &p);
+        let polar = centered(&options(Projection::PolarStereographic), &lat, &lon);
         assert_eq!(polar.projection_preset, Some(ProjectionPreset::South));
         let kept = centered(
             &o.clone().with_projection_preset(ProjectionPreset::Atlantic),
-            &p,
+            &lat,
+            &lon,
         );
         assert_eq!(kept.center_lat, None);
+    }
+
+    /// Every station of a polar network is on the polar view and the globe:
+    /// the view centers on the stations, not on a backdrop that is the whole
+    /// world and so has its middle on the equator.
+    #[test]
+    fn a_polar_network_is_all_on_the_polar_view_and_the_globe() {
+        let antarctic: (&[f64], &[f64]) = (
+            &[-90.0, -77.85, -66.28, -70.77],
+            &[0.0, 166.67, 110.52, 11.83],
+        );
+        let arctic: (&[f64], &[f64]) = (
+            &[90.0, 78.92, 71.29, 82.5, 64.5],
+            &[0.0, 11.93, -156.79, -62.35, 40.5],
+        );
+        for (lat, lon) in [antarctic, arctic] {
+            let values = vec![Some(1.0); lat.len()];
+            for projection in [Projection::PolarStereographic, Projection::Orthographic] {
+                let map = points_map(lat, lon, &values, &options(projection)).unwrap();
+                let placed = map.pixels().iter().filter(|p| p.is_some()).count();
+                assert_eq!(
+                    placed,
+                    lat.len(),
+                    "{projection:?} at {lat:?}: {:?}",
+                    map.pixels()
+                );
+            }
+        }
+    }
+
+    /// A South Pole station alone (WMO 89009) is on the plain and the
+    /// equirectangular map, though it lands on the raster's edge; so is one at
+    /// the North Pole.
+    #[test]
+    fn a_pole_station_alone_is_on_the_map() {
+        for projection in [Projection::Source, Projection::Equirectangular] {
+            for lat in [-90.0, 90.0] {
+                let map = points_map(&[lat], &[0.0], &[Some(1.0)], &options(projection)).unwrap();
+                let at = map.pixels()[0].unwrap_or_else(|| panic!("{projection:?} at {lat}"));
+                assert!(at[1] >= 0.0 && at[1] <= f64::from(map.height()), "{at:?}");
+            }
+        }
+        assert_eq!(on_raster(360.000_000_000_001_5, 360.0), Some(360.0));
+        assert_eq!(on_raster(-1e-9, 360.0), Some(0.0));
+        assert_eq!(on_raster(360.01, 360.0), None);
+        assert_eq!(on_raster(-0.01, 360.0), None);
     }
 
     /// A point outside a manual window, or on the far side of a globe, has no
@@ -537,7 +653,7 @@ mod tests {
             &o,
         )
         .unwrap();
-        assert!(map.pixels[0].is_some());
-        assert!(map.pixels[2].is_none(), "the far side of the globe");
+        assert!(map.pixels()[0].is_some());
+        assert!(map.pixels()[2].is_none(), "the far side of the globe");
     }
 }

@@ -108,17 +108,17 @@ pub(crate) fn points_map(
     let values: Vec<Option<f64>> = values.iter().map(|v| v.is_finite().then_some(*v)).collect();
     let map = fieldglass::render::points_map(lat, lon, &values, &engine)?;
     let (x, y): (Vec<f64>, Vec<f64>) = map
-        .pixels
+        .pixels()
         .iter()
         .map(|p| p.map_or((f64::NAN, f64::NAN), |[x, y]| (x, y)))
         .unzip();
     Ok(PointsMap {
-        width: i32::try_from(map.width).unwrap_or(i32::MAX),
-        height: i32::try_from(map.height).unwrap_or(i32::MAX),
+        width: i32::try_from(map.width()).unwrap_or(i32::MAX),
+        height: i32::try_from(map.height()).unwrap_or(i32::MAX),
         x: x.into(),
         y: y.into(),
-        rgba: map.rgba.into(),
-        range: serde_json::to_value(&map.range).expect("a color range serializes"),
+        rgba: map.rgba().to_vec().into(),
+        range: serde_json::to_value(map.range()).expect("a color range serializes"),
     })
 }
 

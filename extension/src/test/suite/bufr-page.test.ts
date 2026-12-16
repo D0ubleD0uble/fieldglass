@@ -150,6 +150,8 @@ interface BufrPage {
   read(): Promise<BufrState>;
   /** Wait for the provider's next reply of `type` from `from` on. */
   next(type: string, from: number): Promise<Msg>;
+  /** Count the calls the page's file handle takes to `method` from now. */
+  count(method: string): () => number;
   close(): Promise<void>;
 }
 
@@ -199,6 +201,17 @@ async function openBufr(name: string, bytes: Uint8Array): Promise<BufrPage> {
   };
   return {
     sent,
+    count: (method) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const handle = (p.bufrPages as any).open.get(panel).handle as Record<string, (...a: unknown[]) => unknown>;
+      const real = handle[method].bind(handle);
+      let calls = 0;
+      handle[method] = (...a: unknown[]) => {
+        calls++;
+        return real(...a);
+      };
+      return () => calls;
+    },
     act,
     read: async () => (await act({ type: "test:read" })).state,
     next: (type, from) =>
@@ -267,7 +280,7 @@ suite("A BUFR file in the editor (#1998)", function () {
       // Temperature, 0 12 101 #1, is in two of the file's reports.
       const { drawn, state } = await draw(page, "12101:1");
       assert.strictEqual(drawn.x.length, 2);
-      assert.match(state.summary, /^2 stations drawn\. Minimum 275\.75 K at .*\(message 6, subset 0\)\. Maximum 279\.55 K at .*\(message 1, subset 0\)\.$/, state.summary);
+      assert.match(state.summary, /^2 stations\. Minimum 275\.75 K at .*\(message 6, subset 0\)\. Maximum 279\.55 K at .*\(message 1, subset 0\)\.$/, state.summary);
       assert.strictEqual(state.mapLabel, `Map of ${drawn.name}, 0 12 101 #1`);
       assert.strictEqual(state.mapDescribedBy, "map-summary");
       assert.deepStrictEqual(state.colorbar, ["275.75 K", "279.55 K"]);
@@ -299,7 +312,7 @@ suite("A BUFR file in the editor (#1998)", function () {
       const { drawn, state } = await draw(page, "12101:1");
       assert.strictEqual(drawn.x.length, 13);
       assert.ok(drawn.x.every((x: number | null) => x != null && Number.isFinite(x)), "every station on the map");
-      assert.match(state.summary, /^13 stations drawn\. Minimum 269\.85 K .* Maximum 282\.65 K /, state.summary);
+      assert.match(state.summary, /^13 stations\. Minimum 269\.85 K .* Maximum 282\.65 K /, state.summary);
       assert.deepStrictEqual(state.colorbar, ["269.85 K", "282.65 K"]);
       assert.strictEqual(state.leftOut, "");
       // The table shows a code figure's meaning from the bundled tables.
@@ -321,7 +334,7 @@ suite("A BUFR file in the editor (#1998)", function () {
       const rep = s.rows[s.rowClasses.indexOf("replication")];
       assert.match(rep[1], /^Replication, \d+ times? \(/, rep[1]);
       const { state } = await draw(page, "12101:1");
-      assert.match(state.summary, /^1 station drawn\. Its one station with a value is 203\.85 K, at /, state.summary);
+      assert.match(state.summary, /^1 station\. Its one station with a value is 203\.85 K, at /, state.summary);
     } finally {
       await page.close();
     }
@@ -341,8 +354,8 @@ suite("A BUFR file in the editor (#1998)", function () {
       const { drawn, state } = await draw(page, "10051:1");
       assert.strictEqual(drawn.x.length, 2);
       assert.strictEqual(drawn.positionless, 9);
-      assert.strictEqual(state.leftOut, "9 reports have no position, so they aren't drawn.");
-      assert.match(state.summary, /^2 stations drawn\./, state.summary);
+      assert.strictEqual(state.leftOut, "9 reports with this element have no position, so they aren't drawn.");
+      assert.match(state.summary, /^2 stations\./, state.summary);
       s = state;
       assert.deepStrictEqual(s.errors, []);
     } finally {
@@ -364,6 +377,54 @@ suite("A BUFR file in the editor (#1998)", function () {
     }
   });
 
+  test("an element is read once: another projection or layer draws it again from the host's copy", async () => {
+    const page = await openBufr("synop_compressed.bufr", fixture("synop_compressed.bufr"));
+    try {
+      await page.next("drawn", 0);
+      const reads = page.count("points");
+      const { drawn: first } = await draw(page, "12101:1");
+      let from = page.sent.length;
+      await page.act({ type: "test:check", id: "layer-graticule", checked: true });
+      const again = await page.next("drawn", from);
+      from = page.sent.length;
+      await page.act({ type: "test:select", id: "projection", value: "orthographic" });
+      const globe = await page.next("drawn", from);
+      assert.strictEqual(reads(), 1, "0 12 101 #1 is read once for three drawings");
+      assert.deepStrictEqual(again.values, first.values);
+      assert.ok(globe.x.some((x: number | null) => x != null), "drawn on the globe");
+    } finally {
+      await page.close();
+    }
+  });
+
+  test("a file of many messages lists them a page at a time, and a station on another page turns to it", async () => {
+    const one = fixture("synop_compressed.bufr");
+    const page = await openBufr("many.bufr", Buffer.concat(Array.from({ length: 300 }, () => one)));
+    try {
+      const drawn = await page.next("drawn", 0);
+      let s = await page.read();
+      assert.strictEqual(s.messages.length, 200, "the first 200 messages");
+      assert.match(s.messages[0], /^Message 0 /);
+      assert.strictEqual(s.subsets, 13, "only the open message's subsets are written");
+      assert.ok(s.tabStops.some((t) => t.name === "Next messages"), "a named pager");
+      // The 300 copies are the same stations; the last drawn, message 299's,
+      // is the one under the pointer.
+      const from = page.sent.length;
+      await page.act({ type: "test:point", x: drawn.x[0], y: drawn.y[0], click: true });
+      await page.next("report", from);
+      s = await page.read();
+      assert.strictEqual(s.reportHeading, "Report: message 299, subset 0");
+      assert.match(s.messages[0], /^Message 200 /, "the list turned to the page holding it");
+      assert.strictEqual(s.messages.length, 100);
+      assert.strictEqual(s.current, "Message 299, subset 0");
+      await page.act({ type: "test:click", selector: 'button.pager[aria-label="Previous messages"]' });
+      s = await page.read();
+      assert.match(s.messages[0], /^Message 0 /);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("the keyboard: named Tab stops, the subset list and the table's rows by arrow keys", async () => {
     const page = await openBufr("synop_compressed.bufr", fixture("synop_compressed.bufr"));
     try {
@@ -377,7 +438,7 @@ suite("A BUFR file in the editor (#1998)", function () {
         assert.ok(stops.includes(id), `${id} is a Tab stop: ${stops.join(", ")}`);
       }
       // The map has its text summary, in the field summary's voice.
-      assert.match(s.summary, /^13 stations drawn\. Minimum /);
+      assert.match(s.summary, /^13 stations\. Minimum /);
       // The subset list walks by arrow keys, and a subset opens by its button.
       await page.act({ type: "test:focus", selector: 'button.subset[data-subset="0"]' });
       s = (await page.act({ type: "test:key", key: "ArrowDown" })).state;

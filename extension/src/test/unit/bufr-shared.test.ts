@@ -80,7 +80,7 @@ suite("BUFR page logic, without Electron (#1998)", () => {
     const list = [element(5001, 1, "numeric", 3), element(1015, 1, "character", 3), element(12101, 1, "numeric", 0), element(12101, 2, "numeric", 2)];
     assert.deepStrictEqual(firstMeasured(list), { descriptor: 12101, rank: 2 });
     assert.strictEqual(firstMeasured(list.slice(0, 2)), null);
-    assert.strictEqual(elementLabel(element(12101, 1, "numeric", 1, "Temperature")), "Temperature (K) · 0 12 101 #1 · 1 report");
+    assert.strictEqual(elementLabel(element(12101, 1, "numeric", 1, "Temperature")), "Temperature (K) · 0 12 101 #1 · 1 report with a value");
   });
 
   test("the map's summary names the count and both extremes with their stations", () => {
@@ -90,15 +90,17 @@ suite("BUFR page logic, without Electron (#1998)", () => {
       { message: 2, subset: 1, lat: 50, lon: 8, value: null },
     ];
     const text = pointsSummary(points, "K");
-    assert.match(text, /^3 stations drawn, 1 with no value\./, text);
+    assert.match(text, /^3 stations, 1 with no value\./, text);
     assert.match(text, /Minimum 275\.75 K at .*\(message 6, subset 0\)/, text);
     assert.match(text, /Maximum 279\.55 K at .*\(message 1, subset 0\)/, text);
     assert.match(pointLine(points[2], "K"), /^Message 2, subset 1: no value at /);
+    // Stations outside the view are counted among the stations, not as drawn.
+    assert.match(pointsSummary(points, "K", 2), /^3 stations, 2 outside this view and 1 with no value\./);
   });
 
   test("reports with no position are counted under the map", () => {
-    assert.strictEqual(leftOutText(9, []), "9 reports have no position, so they aren't drawn.");
-    assert.strictEqual(leftOutText(1, []), "1 report has no position, so it isn't drawn.");
+    assert.strictEqual(leftOutText(9, []), "9 reports with this element have no position, so they aren't drawn.");
+    assert.strictEqual(leftOutText(1, []), "1 report with this element has no position, so it isn't drawn.");
     assert.strictEqual(leftOutText(0, []), "");
   });
 });
