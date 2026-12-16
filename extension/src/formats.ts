@@ -6,8 +6,7 @@
 // and the Explorer's Open in Fieldglass menu against `extensions` below: a
 // pattern added to one and not the other fails there.
 //
-// A format is listed only once the extension opens it. BUFR is read by the
-// Rust crates but not yet by the extension, so it is not here.
+// A format is listed only once the extension opens it.
 
 import { escapeHtml } from "./html";
 
@@ -50,6 +49,13 @@ export const SUPPORTED_FORMATS: readonly SupportedFormat[] = [
     editor: "viewer",
     shortName: "zipped Zarr",
   },
+  {
+    name: "BUFR editions 3 and 4",
+    extensions: [".bufr", ".bfr"],
+    note: "observations and tracks, read as reports; the file must start with its first message, not a bulletin heading",
+    editor: "viewer",
+    shortName: "BUFR",
+  },
 ];
 
 /** Every ending in {@link SUPPORTED_FORMATS}, once each. */
@@ -65,7 +71,7 @@ export function formatByName(name: string): SupportedFormat | undefined {
 }
 
 /** The files the Explorer offers Open in Fieldglass on, as a message names
- *  them: "a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file". */
+ *  them: "a GRIB, NetCDF, HDF5, GeoTIFF, zipped Zarr or BUFR file". */
 export function explorerFilesPhrase(): string {
   const names = [...new Set(SUPPORTED_FORMATS.filter((f) => f.extensions.length > 0).map((f) => f.shortName))];
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names.join("");

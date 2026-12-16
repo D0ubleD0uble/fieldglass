@@ -44,10 +44,13 @@ mod across;
 // (#1073).
 mod handle;
 mod off_thread;
+// The station map of a BUFR file's points (#1998).
+mod points_map;
 pub use handle::{
     ContourSpacing, Handle, Polylines, SliceAxes, VectorPair, decode_display_prefix_for_js,
     default_palette_for_js, is_store, open, open_store, wire_dispose,
 };
+pub use points_map::{MapPoints, PointsMap, points_map_for_js, project_points_overlay_for_js};
 
 // This host, run through the ADR-0006 conformance suite that ships in
 // `fieldglass` (#573). Test only, and the second runner of one set of
@@ -249,7 +252,7 @@ pub fn typeset_units(units: String) -> String {
 }
 
 /// Detect the format of a file from its raw bytes.
-/// Returns "grib1" | "grib2" | "netcdf" | "geotiff" | "zarr" | "unknown".
+/// Returns "grib1" | "grib2" | "netcdf" | "geotiff" | "zarr" | "bufr" | "unknown".
 #[napi]
 pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
     format_token(detect_from_bytes(&bytes)).to_string()
@@ -258,10 +261,9 @@ pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
 /// The token `detectBytes` answers for a detected format.
 ///
 /// A format this addon has no reader for is "unknown", which is what the
-/// extension shows the file's first bytes for. BUFR is "unknown" too, though
-/// `open` reads it (#1997): the extension picks its view from this token, and
-/// it has no view for reports until #1998, so a BUFR file keeps the
-/// first-bytes view it had. A TIFF is "geotiff", the token
+/// extension shows the file's first bytes for. BUFR is "bufr", the token
+/// `SourceFormat` serializes it as: the extension opens it on its report page
+/// (#1998). A TIFF is "geotiff", the token
 /// `SourceFormat` serializes it as, so one host gives one token for the
 /// same bytes. A ZIP archive is "zarr" for the same reason: it opens as a
 /// zipped Zarr store (#2066), whose session says `zarr`.
@@ -272,7 +274,8 @@ fn format_token(format: Format) -> &'static str {
         Format::NetCdf => "netcdf",
         Format::GeoTiff => "geotiff",
         Format::Zip => "zarr",
-        // `Format` is `#[non_exhaustive]`; Bufr and any later format.
+        Format::Bufr => "bufr",
+        // `Format` is `#[non_exhaustive]`: any later format.
         _ => "unknown",
     }
 }
@@ -281,8 +284,9 @@ fn format_token(format: Format) -> &'static str {
 mod format_token_tests {
     use super::*;
 
-    /// The tokens the extension branches on hold, and a format with no reader
-    /// in this addon falls to the one that shows the file's first bytes.
+    /// The tokens the extension branches on hold, BUFR's among them (#1998),
+    /// and a format with no reader in this addon falls to the one that shows
+    /// the file's first bytes.
     #[test]
     fn a_format_with_no_reader_here_is_unknown() {
         assert_eq!(format_token(detect_from_bytes(b"GRIB\0\0\0\x01")), "grib1");
@@ -298,7 +302,8 @@ mod format_token_tests {
         );
         assert_eq!(format_token(detect_from_bytes(b"PK\x03\x04")), "zarr");
         assert_eq!(format_token(Format::Unknown), "unknown");
-        assert_eq!(format_token(Format::Bufr), "unknown");
+        assert_eq!(format_token(detect_from_bytes(b"BUFR\0\0\x4a\x04")), "bufr");
+        assert_eq!(format_token(detect_from_bytes(b"BUFR\0\0\x4a\x03")), "bufr");
     }
 }
 

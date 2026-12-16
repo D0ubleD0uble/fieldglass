@@ -1,0 +1,369 @@
+// The editor's page for a BUFR file (#1998): its messages and subsets, one
+// subset's report as a table, and one element of every report drawn at the
+// stations.
+//
+// BUFR reads as reports, not fields (ADR-0020), so this page is its own
+// rather than the render panel's: there is no grid to warp. The map still
+// goes through the Rust drawing a field's map does: the addon places the
+// stations on the same projections and overlays, and colors them through the
+// same color range and palette (`pointsMap`, ADR-0006 decision 3). The page
+// draws what it is handed.
+//
+// Each addon call is made in one place below (`BufrReader`), so moving one
+// off the extension host's thread (#1085) changes one line.
+//
+// It indexes columns by position and layers by a closed list of names, so
+// eslint-plugin-security's object-injection rule is off for the file.
+/* eslint-disable security/detect-object-injection */
+
+import * as path from "path";
+import * as vscode from "vscode";
+
+import type { ElementKey, PointFeatures, Report, ReportElements, ReportMessage } from "./api.generated";
+import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
+import type { FieldglassNative, Handle, MapPoints, RenderOptions } from "./native";
+import { buildGraticule, loadVectorLayer, type OverlayGeometry } from "./overlay";
+import { errorText as thrownText } from "./problems";
+import { defaultColormap, mapDefaults, SETTING } from "./settings";
+import {
+  type BufrPageData,
+  drawable,
+  errorText,
+  firstMeasured,
+  type PageColormap,
+  refusalText,
+} from "./webview/bufr/shared";
+import { MAP_PROJECTIONS } from "./webview/render-panel/shared";
+
+/** The graticule's spacing on the station map, in degrees: the render
+ *  panel's default. */
+const GRATICULE_DEG = 30;
+
+/** The projections the station map offers: plain latitude and longitude, the
+ *  backdrop as stored, and the map targets. */
+export const STATION_PROJECTIONS = ["source", ...MAP_PROJECTIONS.map((p) => p.value)];
+
+/** The overlay layers the station map draws, by the name the page sends. */
+export const STATION_LAYERS = ["coastlines", "borders", "graticule"] as const;
+type StationLayer = (typeof STATION_LAYERS)[number];
+
+/** The addon's BUFR calls, one place each, so each can move off the
+ *  extension host's thread on its own (#1085). */
+const BufrReader = {
+  messages: (h: Handle): ReportMessage[] => h.reportMessages(),
+  elements: (h: Handle): ReportElements => h.reportElements(),
+  featureTypes: (h: Handle): string[] => h.featureTypes(),
+  report: (h: Handle, message: number, subset: number): Report => h.report(message, subset),
+  points: (h: Handle, element: ElementKey): PointFeatures => h.points({ element }),
+  draw: (n: FieldglassNative, points: MapPoints, options: RenderOptions) => n.pointsMap(points, options),
+  overlay: (n: FieldglassNative, points: MapPoints, options: RenderOptions, lines: OverlayGeometry) =>
+    n.projectPointsOverlay(points, options, lines),
+};
+
+/** What the page asks the map to be drawn with. */
+interface DrawRequest {
+  element: ElementKey;
+  projection: string;
+  colormap: string;
+  layers: Record<StationLayer, boolean>;
+}
+
+/** One open BUFR page. */
+interface Open {
+  handle: Handle;
+  page: number;
+}
+
+/** Whether the user left an overlay setting at its default: the station map
+ *  then draws coastlines and borders, since stations on an empty canvas
+ *  can't be placed by eye. A setting the user set, either way, is kept. */
+function layerDefault(name: string): boolean | undefined {
+  const seen = vscode.workspace.getConfiguration("fieldglass").inspect<unknown>(name);
+  const set = seen?.workspaceFolderValue ?? seen?.workspaceValue ?? seen?.globalValue;
+  return typeof set === "boolean" ? set : undefined;
+}
+
+/** A request from the page, checked: the element, projection, colormap and
+ *  layers it names, or `undefined` for one that names something else. */
+function drawRequest(m: Record<string, unknown>, colormaps: ReadonlySet<string>): DrawRequest | undefined {
+  const e = m.element as { descriptor?: unknown; rank?: unknown } | null | undefined;
+  if (!e || !Number.isInteger(e.descriptor) || !Number.isInteger(e.rank)) return undefined;
+  if (typeof m.projection !== "string" || !STATION_PROJECTIONS.includes(m.projection)) return undefined;
+  if (typeof m.colormap !== "string" || !colormaps.has(m.colormap)) return undefined;
+  const given = (m.layers ?? {}) as Record<string, unknown>;
+  const layers = Object.fromEntries(STATION_LAYERS.map((l) => [l, given[l] === true])) as Record<StationLayer, boolean>;
+  return { element: { descriptor: e.descriptor as number, rank: e.rank as number }, projection: m.projection, colormap: m.colormap, layers };
+}
+
+/** The editor pages of BUFR files. */
+export class BufrPages {
+  private readonly open = new Map<vscode.WebviewPanel, Open>();
+
+  /** Whether `panel` shows a BUFR page now. */
+  owns(panel: vscode.WebviewPanel): boolean {
+    return this.open.has(panel);
+  }
+
+  /** Let go of `panel`'s file, if it shows one: the panel closed, or shows
+   *  another page now. */
+  forget(panel: vscode.WebviewPanel): void {
+    const was = this.open.get(panel);
+    if (!was) return;
+    this.open.delete(panel);
+    try {
+      was.handle.close();
+    } catch {
+      // Closed already.
+    }
+  }
+
+  /** Write `panel`'s page for the BUFR file `bytes`, numbered `page`. A file
+   *  that doesn't open is reported on the page itself. */
+  show(panel: vscode.WebviewPanel, native: FieldglassNative, uri: vscode.Uri, bytes: Uint8Array, page: number): void {
+    const first = !this.open.has(panel);
+    this.forget(panel);
+    if (first) panel.onDidDispose(() => this.forget(panel));
+    const colormaps: PageColormap[] = native.colormaps().map((c) => ({ name: c.name, label: c.label, stops: c.stops }));
+    const data: BufrPageData = {
+      page,
+      file: path.basename(uri.fsPath),
+      messages: [],
+      elements: [],
+      elementsSkipped: [],
+      pointable: false,
+      listError: null,
+      colormaps,
+      defaults: this.defaults(colormaps),
+    };
+    try {
+      const handle = native.open(bytes);
+      this.open.set(panel, { handle, page });
+      data.messages = BufrReader.messages(handle);
+      const elements = BufrReader.elements(handle);
+      data.elements = elements.elements.filter(drawable);
+      data.elementsSkipped = elements.skipped.map((s) => skippedLine(s.message, s.fromSubset, refusalText(s.refusal)));
+      data.pointable = BufrReader.featureTypes(handle).includes("point");
+      data.defaults.element = data.pointable ? firstMeasured(data.elements) : null;
+    } catch (err) {
+      data.listError = thrownText(err);
+    }
+    panel.webview.html = bufrPageHtml(panel.webview, data);
+  }
+
+  /** What a new page starts from: the map settings (#1062), with the
+   *  coastlines and borders on unless the user turned them off. */
+  private defaults(colormaps: readonly PageColormap[]): BufrPageData["defaults"] {
+    const d = mapDefaults();
+    const known = new Set(colormaps.map((c) => c.name));
+    const colormap = defaultColormap(known, colormaps[0]?.name) ?? colormaps[0]?.name ?? "viridis";
+    return {
+      projection: d.projection,
+      colormap,
+      coastlines: layerDefault(SETTING.coastlines) ?? true,
+      borders: layerDefault(SETTING.borders) ?? true,
+      graticule: d.graticule,
+      element: null,
+    };
+  }
+
+  /** Answer a message from `panel`'s page. */
+  receive(panel: vscode.WebviewPanel, native: FieldglassNative, m: Record<string, unknown>): void {
+    const open = this.open.get(panel);
+    if (!open || m.page !== open.page) return;
+    const seq = typeof m.seq === "number" ? m.seq : 0;
+    const post = (reply: Record<string, unknown>) => void panel.webview.postMessage({ ...reply, seq });
+    if (m.type === "report") {
+      const { message, subset } = m;
+      if (!Number.isInteger(message) || !Number.isInteger(subset)) return;
+      try {
+        post({ type: "report", message, subset, report: BufrReader.report(open.handle, message as number, subset as number) });
+      } catch (err) {
+        post({ type: "report", message, subset, error: refusedText(err) });
+      }
+      return;
+    }
+    if (m.type === "draw") {
+      const known = new Set(native.colormaps().map((c) => c.name));
+      const ask = drawRequest(m, known);
+      if (!ask) return;
+      try {
+        post({ type: "drawn", ...this.draw(native, open.handle, ask) });
+      } catch (err) {
+        post({ type: "drawn", element: ask.element, error: refusedText(err) });
+      }
+    }
+  }
+
+  /** Read the element `ask` names at every report and draw it. */
+  private draw(native: FieldglassNative, handle: Handle, ask: DrawRequest): Record<string, unknown> {
+    const p = BufrReader.points(handle, ask.element);
+    const n = p.lat.length;
+    const values = new Float64Array(n);
+    for (let i = 0; i < n; i++) values[i] = p.mask[i] === 1 ? p.values.data[i] : NaN;
+    const points: MapPoints = { lat: Float64Array.from(p.lat), lon: Float64Array.from(p.lon), values };
+    const options: RenderOptions = { projection: ask.projection as RenderOptions["projection"], resampling: "nearest", colormap: ask.colormap };
+    const map = BufrReader.draw(native, points, options);
+    const overlays = STATION_LAYERS.filter((l) => ask.layers[l]).map((layer) => {
+      const lines = layer === "graticule" ? buildGraticule(GRATICULE_DEG) : loadVectorLayer(layer === "coastlines" ? "coastline" : "borders");
+      const o = BufrReader.overlay(native, points, options, lines);
+      return { layer, xy: Array.from(o.xy), segLengths: Array.from(o.segLengths) };
+    });
+    return {
+      element: p.element,
+      name: p.name,
+      unit: p.unit,
+      width: map.width,
+      height: map.height,
+      x: Array.from(map.x),
+      y: Array.from(map.y),
+      rgba: Array.from(map.rgba),
+      range: map.range,
+      message: p.message,
+      subset: p.subset,
+      lat: p.lat,
+      lon: p.lon,
+      // A missing value is `null`, read from the mask.
+      values: Array.from(values, (v) => (Number.isNaN(v) ? null : v)),
+      positionless: p.positionless,
+      skipped: p.skipped.map((s) => skippedLine(s.message, s.fromSubset, refusalText(s.refusal))),
+      overlays,
+    };
+  }
+}
+
+/** A message, or the rest of one, that wasn't read, in words. */
+function skippedLine(message: number, fromSubset: number, why: string): string {
+  return fromSubset > 0 ? `message ${message} from subset ${fromSubset} (${why})` : `message ${message} (${why})`;
+}
+
+/** A thrown refusal in words: the API's `detail` behind its code, as a
+ *  listed refusal reads. */
+function refusedText(err: unknown): string {
+  const code = (err as { code?: unknown })?.code;
+  const detail = (err as { detail?: unknown })?.detail;
+  if (typeof code === "string" && typeof detail === "string") {
+    return errorText({ code, detail } as Parameters<typeof errorText>[0]);
+  }
+  return thrownText(err);
+}
+
+/** The page. Everything it shows is built by its script from `data`. */
+export function bufrPageHtml(webview: vscode.Webview, data: BufrPageData): string {
+  const cspNonce = nonce();
+  // The CSP the file page has (provider.ts `renderHtml`): only the page's
+  // own bundled script runs.
+  const csp = [
+    `default-src 'none'`,
+    `script-src 'nonce-${cspNonce}'`,
+    `style-src ${webview.cspSource} 'unsafe-inline'`,
+    `img-src ${webview.cspSource} blob: data:`,
+    `font-src ${webview.cspSource}`,
+  ].join("; ");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fieldglass</title>
+  <style>
+    [hidden] { display: none !important; }
+    ${codiconStyles(webview)}
+    ${THEME_CONTROLS_CSS}
+    body {
+      font-family: var(--vscode-font-family);
+      font-size: var(--vscode-font-size);
+      color: var(--vscode-foreground);
+      background: var(--vscode-editor-background);
+      margin: 0;
+      padding: 0.75em 1em;
+    }
+    h1 { font-size: 1.15em; margin: 0 0 0.25em; }
+    h2 { font-size: 1em; margin: 0.75em 0 0.35em; }
+    .badge { display: inline-block; font-size: 0.8em; padding: 0 0.5em; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); margin-right: 0.5em; }
+    .layout { display: grid; grid-template-columns: minmax(14em, 22em) 1fr; gap: 1em; align-items: start; }
+    @media (max-width: 640px) { .layout { grid-template-columns: 1fr; } }
+    nav#messages { max-height: 85vh; overflow: auto; }
+    nav#messages details { margin: 0 0 0.35em; }
+    nav#messages summary { cursor: pointer; }
+    .refusal { color: var(--vscode-errorForeground); margin: 0.2em 0 0.4em 1em; }
+    .note { opacity: 0.8; margin: 0.2em 0 0.4em 1em; }
+    .subsets { display: flex; flex-wrap: wrap; gap: 0.25em; margin: 0.25em 0 0.25em 1em; }
+    button {
+      font-family: inherit; font-size: inherit;
+      color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+      background: var(--vscode-button-secondaryBackground, transparent);
+      border: 1px solid var(--vscode-button-border, var(--vscode-contrastBorder, transparent));
+      border-radius: 2px; padding: 0.15em 0.6em; cursor: pointer;
+    }
+    button:hover { background: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground)); }
+    button[aria-current="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+    button:focus-visible { ${FOCUS_RING_CSS} }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.5em 1em; align-items: center; margin-bottom: 0.5em; }
+    .controls label { display: inline-flex; gap: 0.35em; align-items: center; }
+    #element { max-width: 32em; }
+    .map-wrap { position: relative; display: inline-block; max-width: 100%; }
+    #map { display: block; max-width: 100%; height: auto; border: 1px solid var(--vscode-panel-border, transparent); }
+    #hover { position: absolute; pointer-events: none; padding: 0.15em 0.4em; border-radius: 3px;
+      background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground);
+      border: 1px solid var(--vscode-editorHoverWidget-border); white-space: nowrap; font-size: 0.9em; }
+    .colorbar { display: flex; align-items: center; gap: 0.5em; margin: 0.35em 0; }
+    #colorbar-ramp { width: 12em; height: 0.8em; border: 1px solid var(--vscode-panel-border, transparent); }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    #left-out { margin: 0.25em 0; }
+    .table-scroll { overflow: auto; max-height: 60vh; }
+    .table-scroll:focus-visible { ${FOCUS_RING_CSS} }
+    table { border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.1em 0.6em; border-bottom: 1px solid var(--vscode-panel-border, transparent); vertical-align: top; }
+    th { position: sticky; top: 0; background: var(--vscode-editor-background); }
+    tr:focus-visible { ${FOCUS_RING_CSS} outline-offset: -2px; }
+    tr.replication td, tr.repetition td { font-style: italic; opacity: 0.85; }
+    td.descriptor { font-family: var(--vscode-editor-font-family); white-space: nowrap; }
+    td.value { font-family: var(--vscode-editor-font-family); }
+  </style>
+</head>
+<body>
+  <h1><span class="badge">BUFR</span><span id="file-name">${escapeHtml(data.file)}</span></h1>
+  <p id="status" role="status"></p>
+  <div class="layout">
+    <nav id="messages" aria-label="Messages and subsets"></nav>
+    <main>
+      <section id="map-section" aria-labelledby="map-heading">
+        <h2 id="map-heading">Stations</h2>
+        <div class="controls">
+          <label for="element">Element</label><select id="element"></select>
+          <label for="projection">Projection</label><select id="projection"></select>
+          <label for="colormap">Colors</label><select id="colormap"></select>
+          <label><input type="checkbox" id="layer-coastlines" /> Coastlines</label>
+          <label><input type="checkbox" id="layer-borders" /> Borders</label>
+          <label><input type="checkbox" id="layer-graticule" /> Graticule</label>
+        </div>
+        <div class="map-wrap">
+          <canvas id="map" role="img" aria-label="Map: nothing drawn" aria-describedby="map-summary" width="1" height="1"></canvas>
+          <div id="hover" hidden></div>
+        </div>
+        <p id="map-summary" class="visually-hidden"></p>
+        <div class="colorbar" id="colorbar" hidden>
+          <span id="colorbar-min"></span>
+          <div id="colorbar-ramp" role="img"></div>
+          <span id="colorbar-max"></span>
+        </div>
+        <p id="point-readout" aria-live="polite"></p>
+        <p id="left-out"></p>
+      </section>
+      <section id="report-section" aria-labelledby="report-heading">
+        <h2 id="report-heading">Report</h2>
+        <p id="report-status" role="status"></p>
+        <div class="table-scroll" id="report-scroll" tabindex="0" role="region" aria-labelledby="report-heading">
+          <table id="report-table">
+            <thead><tr><th scope="col">Descriptor</th><th scope="col">Name</th><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Meaning</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+  ${pageScriptTags(webview, cspNonce, "bufr", data)}
+</body>
+</html>`;
+}
