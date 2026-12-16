@@ -404,6 +404,28 @@ interface SharedCamera {
   resent: Set<vscode.WebviewPanel>;
 }
 
+/** Spellings of one unit that say nothing differs: kelvin and degrees
+ *  Celsius as CF and GRIB tables write them. Others are compared as
+ *  written. */
+const UNIT_SPELLINGS: Record<string, string> = {
+  k: "K",
+  kelvin: "K",
+  degk: "K",
+  degc: "degC",
+  deg_c: "degC",
+  degree_c: "degC",
+  degrees_c: "degC",
+  "°c": "degC",
+  celsius: "degC",
+  degree_celsius: "degC",
+  degrees_celsius: "degC",
+};
+
+function unitKey(units: string | null): string | null {
+  if (units === null) return null;
+  return UNIT_SPELLINGS[units.toLowerCase()] ?? units;
+}
+
 function keyOf(camera: Camera): string {
   return JSON.stringify(camera);
 }
@@ -422,7 +444,7 @@ export function differenceCaption(
   if (bShowsDifference) parts.push("B's own field");
   const ua = unitsA?.trim() || null;
   const ub = b?.units?.trim() || null;
-  if (ua !== ub) parts.push(`units differ: ${ua ?? "none"} vs ${ub ?? "none"}`);
+  if (unitKey(ua) !== unitKey(ub)) parts.push(`units differ: ${ua ?? "none"} vs ${ub ?? "none"}`);
   return parts.join(" · ");
 }
 

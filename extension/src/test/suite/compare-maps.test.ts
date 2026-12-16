@@ -373,11 +373,18 @@ suite("Compare With… another open map (#1070)", function () {
     const from = a.sent.length;
     assert.strictEqual((await compare(a, b, "difference")).result, true);
     await a.waitSent((m) => isType("gridReady")(m) && !!m.compare, from, "the difference drawn");
-    // B in front hides A; A in front again loads its page again.
+    // A's page has read the difference, as a user who saw it has: a page
+    // hidden before reading an answer keeps the picture before it, and asks
+    // for that first when shown again (#1427).
+    await a.controls();
+    // B in front hides A; A in front again loads its page again. The
+    // answer looked at is the one to that load's `ready`, not one sent
+    // before the page was hidden.
     await focused(b);
-    const shown = a.sent.length;
+    const hidden = a.received.length;
     await focused(a);
-    const again = await a.waitSent(DRAWN, shown, "A drawn again");
+    const ready = await waitUntil(() => a.received.slice(hidden).find(isType("ready")), "A loaded again");
+    const again = await waitUntil(() => a.sent.find((m) => DRAWN(m) && m.seq === ready.seq), "A drawn again");
     assert.strictEqual(again.type, "gridReady");
     assert.ok(again.compare && typeof again.compare.view === "string", "still the difference");
     assert.strictEqual(again.options.colormap, "balance");
@@ -398,6 +405,12 @@ suite("Compare With… another open map (#1070)", function () {
     const ab = await a.waitSent((m) => isType("gridReady")(m) && !!m.compare, from, "A − B drawn");
     assert.ok(ab.compare.caption.endsWith(`${nameOf(b)} · B's own field`), ab.compare.caption);
     assert.ok(!ab.compare.caption.includes("units differ"), ab.compare.caption);
+    // Kelvin spelled out is kelvin.
+    const d = await map("d8.nc", oneField(B, NJ, "kelvin"));
+    from = a.sent.length;
+    assert.strictEqual((await compare(a, d, "difference")).result, true);
+    const ad = await a.waitSent((m) => isType("gridReady")(m) && m.compare?.caption?.includes(nameOf(d)), from, "A − D drawn");
+    assert.ok(!ad.compare.caption.includes("units differ"), ad.compare.caption);
   });
 
   test("a map taken away side by side tells the map it was beside", async () => {

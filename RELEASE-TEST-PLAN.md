@@ -2086,10 +2086,10 @@ it saved as `ersst-copy.nc` in the same folder, and
 - [ ] **Both at once.** Zoom both maps with the wheel at the same moment: they
       settle on one window within a second or two, and stop redrawing. Failure
       looks like either map redrawing again and again.
-- [ ] **Hidden and shown.** Draw the difference again, click the copy's tab and
-      then the first map's: the first map still draws the difference.
 - [ ] **Stop Comparing.** Run *Compare With…* and pick *Stop Comparing*: a
       zoom on one map no longer moves the other.
+- [ ] **Hidden and shown.** Draw the difference again, click the copy's tab and
+      then the first map's: the first map still draws the difference.
 
 ---
 

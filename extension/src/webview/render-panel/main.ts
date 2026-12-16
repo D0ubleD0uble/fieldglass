@@ -2162,13 +2162,21 @@ function requestRender(forPlayback?: boolean | Event) {
     // Initial mount: provider posts ready-options-default automatically.
     return;
   }
-  if (awaitingPick) return;
+  // A render not asked for draws no camera the map beside was moved to
+  // (#1070): the user's next move is the user's own.
+  if (awaitingPick) {
+    linkedRender = false;
+    return;
+  }
   // A cross-section's rows are oriented by its Y axis (#1043), so its
   // values are read before the first render that needs them.
   whenYAxisKnown(() => {
     // A render held for its Y axis is not sent once a pick is awaited
     // meanwhile: it would draw a variable nobody chose (#1237).
-    if (awaitingPick) return;
+    if (awaitingPick) {
+      linkedRender = false;
+      return;
+    }
     postRerender(forPlayback);
   });
   setStatus('Rendering…');
