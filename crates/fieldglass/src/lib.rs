@@ -6,7 +6,7 @@
 //! This is the crate a Rust program uses, and the one the Fieldglass VS Code
 //! extension and the `@fieldglass/wasm` browser package are both built on, so
 //! all three give the same answers
-//! ([ADR-0006](https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0006-hosts-are-bindings-over-a-plain-data-api.md)).
+//! ([ADR-0006](https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0006-hosts-are-bindings-over-a-plain-data-api.md)).
 //! The format crates underneath it can each be used on their own.
 //!
 //! These pages are for writing code against the crate. The
@@ -72,7 +72,7 @@
 //! - **`fetchplan`** adds planning which byte ranges of a remote file to fetch,
 //!   from a GRIB sidecar index or a kerchunk reference document, and checking
 //!   that the bytes that came back are the field that was asked for
-//!   ([ADR-0005](https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md)).
+//!   ([ADR-0005](https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md)).
 //!   The extension doesn't use it, and the browser package uses it only in its
 //!   `@fieldglass/wasm/full` entry.
 //! - **`schema`** (off) adds a JSON Schema for every data type. Other
@@ -184,7 +184,7 @@
 //!
 //! Counts, lengths, picture sizes, the mask and every error code must match
 //! exactly. Positions on the Earth must match within the tolerance
-//! [ADR-0009](https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0009-cross-target-floating-point-agreement.md)
+//! [ADR-0009](https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0009-cross-target-floating-point-agreement.md)
 //! measured. To re-record it, run
 //! `FIELDGLASS_UPDATE_CONFORMANCE=1 cargo test -p fieldglass --features conformance --no-fail-fast conformance`,
 //! which records the suite and the cases kept beside it; that run

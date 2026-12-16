@@ -15,7 +15,7 @@ template asks for the problem you're trying to solve and its scope. Please
 fill it in rather than describing only the implementation you have in mind.
 
 For a security issue, please don't file a public issue. Use GitHub's
-[private vulnerability reporting](https://github.com/D0ubleD0uble/fieldglass/security/advisories/new)
+[private vulnerability reporting](https://github.com/openfieldglass/fieldglass/security/advisories/new)
 instead.
 
 ## What you need
@@ -59,7 +59,7 @@ module and `./pack.sh` the npm package. Its own
 ## Setting up
 
 ```sh
-git clone git@github.com:D0ubleD0uble/fieldglass.git
+git clone git@github.com:openfieldglass/fieldglass.git
 cd fieldglass
 pipx install pre-commit              # or: pip install --user pre-commit
 npm install                          # installs @napi-rs/cli and activates git hooks

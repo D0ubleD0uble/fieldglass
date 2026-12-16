@@ -39,7 +39,7 @@
 //! [`ByteSource::prefetch`] is called — in
 //! [`values`](super::values), not here.
 //!
-//! [ADR-0005]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
+//! [ADR-0005]: https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
 
 use std::borrow::Cow;
 

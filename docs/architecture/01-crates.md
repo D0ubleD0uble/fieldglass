@@ -107,10 +107,10 @@ nothing *gated*, which is the weaker property: an **ungated** module missing
 from the list can be used freely with every gate green. Both directions had
 drifted by the time anyone measured — `lead_time` arrived with the shared
 forecast-lead rules
-([#545](https://github.com/D0ubleD0uble/fieldglass/issues/545)), is called
+([#545](https://github.com/openfieldglass/fieldglass/issues/545)), is called
 by both GRIB libraries and was on neither list; `detect` was on both lists and
 named by no library at all, `detect_format` having no caller anywhere in the
-workspace ([#558](https://github.com/D0ubleD0uble/fieldglass/issues/558)). So
+workspace ([#558](https://github.com/openfieldglass/fieldglass/issues/558)). So
 `tools/check_parsing_surface.py` (pre-commit) holds the two copies and the code
 to one set, by equality rather than containment: containment is what lets an
 entry go stale, which is the half `detect` was. Each copy is delimited by
@@ -128,7 +128,7 @@ it.** A declared dependency nothing uses resolves, compiles, links and reports
 success, so it passes `cargo clippy -D warnings`, `cargo test --workspace`,
 `cargo deny check` and the six-target cross-compile alike — which is how
 `serde` sat in all three format crates, and `thiserror` in `fieldglass-grib1`,
-until [#538](https://github.com/D0ubleD0uble/fieldglass/issues/538). For a
+until [#538](https://github.com/openfieldglass/fieldglass/issues/538). For a
 published crate that is a statement about what it needs, made to the reader who
 audits and vendors it, and it widens the advisory and license surface
 `cargo deny` holds the project to for nothing.

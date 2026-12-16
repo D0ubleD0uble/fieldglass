@@ -91,7 +91,7 @@ const HEADER_PROBE_BYTES: usize = 64;
 /// prefetch here, which is what [ADR-0005] records about HDF5 and why the
 /// per-file traversal memo exists (#414).
 ///
-/// [ADR-0005]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
+/// [ADR-0005]: https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
 pub(crate) fn walk<S: ByteSource + ?Sized>(
     source: &S,
     offset: u64,

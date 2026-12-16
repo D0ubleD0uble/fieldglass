@@ -22,7 +22,7 @@
 //!
 //! [`ByteSource`]: fieldglass_core::bytes::ByteSource
 //!
-//! [ADR-0005]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
+//! [ADR-0005]: https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
 //!
 //! Reference: HDF5 file format specification version 3
 //! <https://docs.hdfgroup.org/hdf5/develop/_f_m_t3.html>.
