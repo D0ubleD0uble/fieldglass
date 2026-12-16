@@ -101,7 +101,7 @@ export function noMapText(title: string): string {
 /** Finds the active map and asks its page to run a command. */
 export class PanelCommandRunner {
   private nextId = 1;
-  private readonly waiting = new Map<number, { panel: vscode.WebviewPanel; answer: (a: CommandAnswer | undefined) => void }>();
+  private readonly waiting = new Map<number, { panel: vscode.WebviewPanel; answer: (a: CommandAnswer | "closed" | undefined) => void }>();
   private readonly heard = new WeakSet<vscode.WebviewPanel>();
 
   /** `maps` lists every open map panel. */
@@ -130,7 +130,7 @@ export class PanelCommandRunner {
       for (const [id, asked] of this.waiting) {
         if (asked.panel !== panel) continue;
         this.waiting.delete(id);
-        asked.answer(undefined);
+        asked.answer("closed");
       }
     });
   }
@@ -155,7 +155,7 @@ export class PanelCommandRunner {
     // palette or the title bar has taken from it.
     if (FOCUSING.includes(action)) panel.reveal(panel.viewColumn, false);
     const id = this.nextId++;
-    const answered = new Promise<CommandAnswer | undefined>((resolve) => {
+    const answered = new Promise<CommandAnswer | "closed" | undefined>((resolve) => {
       const timer = setTimeout(() => {
         if (this.waiting.delete(id)) resolve(undefined);
       }, ANSWER_MS);
@@ -173,6 +173,9 @@ export class PanelCommandRunner {
       this.waiting.delete(id);
     }
     const answer = await answered;
+    // The map was closed while it ran the command: the user closed it, and
+    // needs no word about it.
+    if (answer === "closed") return undefined;
     if (!answer) {
       void vscode.window.showWarningMessage(`Fieldglass: the map didn't answer ${title}. Try again once it has drawn.`);
       return undefined;

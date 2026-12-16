@@ -4443,11 +4443,71 @@ const ZARR_METADATA_GLOB = "**/{zarr.json,.zgroup,.zarray}";
  *  is named `.zarr`, and Open Zarr Store… opens any. */
 const MAX_STORE_FOLDERS = 5000;
 
-/** The folders that hold the metadata files `found`, once each, as the
- *  Explorer's `resourcePath` names them: a local file's `fsPath`, and any
- *  other's path. */
+/** The stores among the folders that hold the metadata files `found`, once
+ *  each, as the Explorer's `resourcePath` names them: a local file's
+ *  `fsPath`, and any other's path. A store's groups and arrays hold
+ *  metadata of their own, and are not stores, so a folder inside another
+ *  listed one is left out: only the top-most is offered. */
 export function zarrStoreFolderPaths(found: readonly vscode.Uri[]): string[] {
-  return [...new Set(found.map((u) => path.dirname(u.scheme === "file" ? u.fsPath : u.path)))];
+  const folders = [...new Set(found.map((u) => path.dirname(u.scheme === "file" ? u.fsPath : u.path)))];
+  const under = (folder: string, outer: string, sep: string) => folder.startsWith(outer.endsWith(sep) ? outer : outer + sep);
+  const inside = (folder: string, outer: string) => folder !== outer && (under(folder, outer, "/") || under(folder, outer, "\\"));
+  return folders.filter((folder) => !folders.some((outer) => inside(folder, outer)));
+}
+
+/** The workspace's `search.exclude` and `files.exclude` patterns as one
+ *  glob for `findFiles`, so the search for stores skips what the user's
+ *  own searches skip, such as `node_modules`. A pattern turned on with a
+ *  `when` clause, or holding braces, which one glob cannot nest, is not
+ *  taken. `undefined` when there is none. */
+export function searchExcludeGlob(): string | undefined {
+  const patterns = new Set<string>();
+  for (const section of ["search", "files"]) {
+    const table = vscode.workspace.getConfiguration(section).get<Record<string, unknown>>("exclude") ?? {};
+    for (const [pattern, on] of Object.entries(table)) {
+      if (on !== true || /[{}]/.test(pattern)) continue;
+      const bare = pattern.replace(/\/+$/, "");
+      patterns.add(bare);
+      // A folder's pattern names the folder; its files are what is found.
+      if (!bare.endsWith("/**")) patterns.add(bare + "/**");
+    }
+  }
+  return patterns.size === 0 ? undefined : `{${[...patterns].join(",")}}`;
+}
+
+/** Runs one search at a time for a result that only the latest search may
+ *  set: a new search cancels the one before it, and a result that arrives
+ *  after a newer search started is dropped. */
+export class LatestSearch<T> {
+  private running: vscode.CancellationTokenSource | undefined;
+
+  /** Run `search`, then `apply` its result unless a newer search began in
+   *  the meantime. A search that throws applies `fallback`. */
+  async run(
+    search: (token: vscode.CancellationToken) => Thenable<T>,
+    apply: (result: T) => Thenable<unknown> | void,
+    fallback: T,
+  ): Promise<void> {
+    this.running?.cancel();
+    this.running?.dispose();
+    const mine = new vscode.CancellationTokenSource();
+    this.running = mine;
+    let result = fallback;
+    try {
+      result = await search(mine.token);
+    } catch (err) {
+      if (!mine.token.isCancellationRequested) console.error("[Fieldglass] listing the workspace's Zarr stores failed:", err);
+    }
+    if (mine.token.isCancellationRequested || this.running !== mine) return;
+    await apply(result);
+  }
+
+  /** Cancel the search running, if any. */
+  dispose(): void {
+    this.running?.cancel();
+    this.running?.dispose();
+    this.running = undefined;
+  }
 }
 
 /** Keep {@link ZARR_STORE_FOLDERS_KEY} set to the paths of the workspace's
@@ -4457,16 +4517,14 @@ export function zarrStoreFolderPaths(found: readonly vscode.Uri[]): string[] {
  *  (#1062). Searched again as metadata files come and go. */
 function watchZarrStoreFolders(): vscode.Disposable[] {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const refresh = async () => {
-    let paths: string[] = [];
-    try {
-      const found = await vscode.workspace.findFiles(ZARR_METADATA_GLOB, undefined, MAX_STORE_FOLDERS);
-      paths = zarrStoreFolderPaths(found);
-    } catch (err) {
-      console.error("[Fieldglass] listing the workspace's Zarr stores failed:", err);
-    }
-    await vscode.commands.executeCommand("setContext", ZARR_STORE_FOLDERS_KEY, paths);
-  };
+  const latest = new LatestSearch<string[]>();
+  const refresh = () =>
+    latest.run(
+      async (token) =>
+        zarrStoreFolderPaths(await vscode.workspace.findFiles(ZARR_METADATA_GLOB, searchExcludeGlob(), MAX_STORE_FOLDERS, token)),
+      (paths) => vscode.commands.executeCommand("setContext", ZARR_STORE_FOLDERS_KEY, paths),
+      [],
+    );
   const later = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
@@ -4481,7 +4539,15 @@ function watchZarrStoreFolders(): vscode.Disposable[] {
     watcher.onDidCreate(later),
     watcher.onDidDelete(later),
     vscode.workspace.onDidChangeWorkspaceFolders(later),
-    { dispose: () => timer && clearTimeout(timer) },
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("search.exclude") || e.affectsConfiguration("files.exclude")) later();
+    }),
+    {
+      dispose: () => {
+        if (timer) clearTimeout(timer);
+        latest.dispose();
+      },
+    },
   ];
 }
 

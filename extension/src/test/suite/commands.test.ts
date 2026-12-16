@@ -15,7 +15,7 @@ import * as vscode from "vscode";
 
 import { importedColorTables, saveImportedColorTable } from "../../color-tables";
 import { BACKGROUND_ITEMS, EXPORT_COMMAND, EXPORT_MENU, noMapText, PANEL_COMMANDS, PanelCommandRunner } from "../../panel-commands";
-import { csvSizeText, FieldglassEditorProvider, openWithViewType, withSettingColormap, zarrStoreFolderPaths } from "../../provider";
+import { csvSizeText, FieldglassEditorProvider, openWithViewType, LatestSearch, searchExcludeGlob, withSettingColormap, zarrStoreFolderPaths } from "../../provider";
 import type { RenderOptions } from "../../native";
 import { csvWarnBytes, forgetReportedSettings, mapDefaults, PROJECTION_SETTING_VALUES, SETTING } from "../../settings";
 import { EXPORT_BACKGROUNDS, MAP_PROJECTIONS, NO_ANIMATION } from "../../webview/render-panel/shared";
@@ -270,22 +270,65 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
     for (const event of ["workspaceContains:**/zarr.json", "workspaceContains:**/.zgroup", "workspaceContains:**/.zarray"]) {
       assert.ok(manifest().activationEvents.includes(event), event);
     }
-    // The folders listed are those holding the metadata, once each, as
-    // `resourcePath` names them.
+    // The folders listed are the stores holding the metadata, once each, as
+    // `resourcePath` names them; a store's own groups and arrays are not.
+    // Real v2 and v3 stores, each a group with arrays inside it, as the
+    // workspace search finds their metadata files.
+    const fixtures = path.join(path.dirname(extensionPath()), "crates", "fieldglass-zarr", "tests", "fixtures", "windows");
+    const metadata = (dir: string): vscode.Uri[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory()
+          ? metadata(path.join(dir, e.name))
+          : ["zarr.json", ".zgroup", ".zarray"].includes(e.name)
+            ? [vscode.Uri.file(path.join(dir, e.name))]
+            : [],
+      );
+    const v2 = path.join(fixtures, "window_v2");
+    const v3 = path.join(fixtures, "window_sharded_v3");
+    const found = [...metadata(v2), ...metadata(v3)];
+    assert.ok(found.filter((u) => u.fsPath.startsWith(v2 + path.sep)).length > 2, "the v2 store has arrays inside it");
+    assert.ok(found.filter((u) => u.fsPath.startsWith(v3 + path.sep)).length > 2, "the v3 store has arrays inside it");
+    assert.deepStrictEqual(zarrStoreFolderPaths(found).sort(), [v3, v2].sort());
+    // A sibling whose name starts with a store's is not inside it, and a
+    // remote store is named by its path.
     const root = path.join(os.tmpdir(), "stores");
-    const found = [
-      vscode.Uri.file(path.join(root, "a", "zarr.json")),
-      vscode.Uri.file(path.join(root, "a", "t", "zarr.json")),
-      vscode.Uri.file(path.join(root, "b", ".zgroup")),
-      vscode.Uri.file(path.join(root, "b", ".zarray")),
-      vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+h", path: "/srv/c.zarr/zarr.json" }),
-    ];
-    assert.deepStrictEqual(zarrStoreFolderPaths(found), [
-      path.join(root, "a"),
-      path.join(root, "a", "t"),
-      path.join(root, "b"),
-      "/srv/c.zarr",
-    ]);
+    assert.deepStrictEqual(
+      zarrStoreFolderPaths([
+        vscode.Uri.file(path.join(root, "a", "zarr.json")),
+        vscode.Uri.file(path.join(root, "a", "t", "zarr.json")),
+        vscode.Uri.file(path.join(root, "a-b", ".zgroup")),
+        vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+h", path: "/srv/c.zarr/zarr.json" }),
+        vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+h", path: "/srv/c.zarr/g/.zarray" }),
+      ]),
+      [path.join(root, "a"), path.join(root, "a-b"), "/srv/c.zarr"],
+    );
+  });
+
+  test("the search for stores skips what the user's searches skip, and keeps only the latest result", async () => {
+    // VS Code's own default excludes `node_modules` from searches.
+    const exclude = searchExcludeGlob();
+    const excluded = (exclude ?? "").replace(/^\{|\}$/g, "").split(",");
+    assert.ok(excluded.includes("**/node_modules") && excluded.includes("**/node_modules/**"), String(exclude));
+    // A slow search started first, and a quick one started after it: the
+    // slow one is canceled, and its result, arriving last, is dropped.
+    const latest = new LatestSearch<string[]>();
+    const applied: string[][] = [];
+    let finishSlow: (r: string[]) => void = () => undefined;
+    let slowToken: vscode.CancellationToken | undefined;
+    const slow = latest.run(
+      (token) => {
+        slowToken = token;
+        return new Promise<string[]>((r) => (finishSlow = r));
+      },
+      (r) => void applied.push(r),
+      [],
+    );
+    await latest.run(async () => ["/new"], (r) => void applied.push(r), []);
+    assert.strictEqual(slowToken?.isCancellationRequested, true, "the older search is canceled");
+    finishSlow(["/old"]);
+    await slow;
+    assert.deepStrictEqual(applied, [["/new"]]);
+    latest.dispose();
   });
 
   test("Open in Fieldglass opens a GRIB and an HDF5 file from the Explorer, each in its own view type", async () => {
@@ -541,7 +584,7 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
 
   // --- Settings ---------------------------------------------------------
 
-  test("an answer is taken only from the panel asked, and a closed panel's question ends", async () => {
+  test("an answer is taken only from the panel asked, and a panel closed while it runs one says nothing", async () => {
     // Two stand-in panels: the runner asks the active one, and the other
     // answering with the same id is not taken for it.
     type Listener = (m: unknown) => void;
@@ -580,8 +623,9 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
       a.close();
       return pending;
     });
+    // Closed by the user while it ran: nothing to say.
     assert.strictEqual(result, undefined);
-    assert.deepStrictEqual(warnings, ["Fieldglass: the map didn't answer Reset View. Try again once it has drawn."]);
+    assert.deepStrictEqual(warnings, []);
   });
 
   suite("settings", () => {

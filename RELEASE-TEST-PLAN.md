@@ -2038,7 +2038,7 @@ and a Zarr store folder whose name does not end in `.zarr`:
 
 - [ ] **Open in Fieldglass** shows on the right-click menu of each file, and
       opens it. **Open Zarr Store** shows on the store folder, and on no other
-      folder. Double-clicking the `.h5` file opens your default HDF5 viewer, or
+      folder: not on the groups and arrays inside the store. Double-clicking the `.h5` file opens your default HDF5 viewer, or
       the text editor if you have none, not Fieldglass.
 - [ ] **Manage Color Tables….** Import a `.cpt` with *Import Color Table…*,
       then run *Manage Color Tables…*, pick it and confirm Delete: it leaves the

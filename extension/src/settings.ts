@@ -29,7 +29,7 @@ export const SETTING = {
 
 /** The projections `fieldglass.projection.default` may name: the source view
  *  and the map targets, as the picker's option values are spelled. Checked
- *  against `MAP_PROJECTIONS` and the manifest's enum by `settings.test.ts`. */
+ *  against `MAP_PROJECTIONS` and the manifest's enum by `commands.test.ts`. */
 export const PROJECTION_SETTING_VALUES: readonly string[] = [
   "source",
   "equirectangular",
