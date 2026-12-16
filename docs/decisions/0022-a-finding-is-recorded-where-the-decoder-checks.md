@@ -1,10 +1,9 @@
 # 0022 — A finding is recorded where the decoder checks
 
 **Status:** Proposed, 2026-12-14. #2003, part of the format validator epic
-#1971. Decision 4, decoder mode rather than a separate pass, waits for the
-owner's confirmation on #1971 before the GRIB2 rules (#2004) start. The
-other decisions are this design's, built in the same pull request, for the
-owner to judge.
+#1971. Decision 4, decoder mode rather than a separate pass, is accepted
+(owner, 2026-12-16, on #1971). The other decisions are this design's, built
+in the same pull request, for the owner to judge on #2003.
 
 ## Context
 
@@ -163,7 +162,7 @@ so each reader maps its own actions onto them with an exhaustive match in
 its own crate (GeoTIFF's `Action::reader_action`), and the umbrella never
 matches another crate's enum.
 
-### 4. Decoder mode, not a separate pass (owner to confirm)
+### 4. Decoder mode, not a separate pass (confirmed: owner, 2026-12-16, on #1971)
 
 The real choice is narrower than "in the decoder or beside it". Repairs
 are recorded inside the decoder, always, because there is nowhere else to
