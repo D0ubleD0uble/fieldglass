@@ -1996,9 +1996,10 @@ pasted image in another program, and how the white and transparent PNGs look.
       Variable…, Export…, Export Image…, Reset View, Zoom In and the rest are
       listed. With a text file active, they are not. Failure looks like a map
       command listed on a text file, or missing on the map.
-- [ ] **Title bar and keybinding.** The editor's title bar shows an export
-      icon and a compare icon. The export icon and Ctrl+Alt+E (Cmd+Alt+E on
-      macOS) both open one list of five exports.
+- [ ] **Title bar, and no shortcut.** The editor's title bar shows an export
+      icon and a compare icon. The export icon opens one list of five
+      exports. Export… has no default shortcut: in Keyboard Shortcuts,
+      "Fieldglass: Export…" has no keybinding until you add one.
 - [ ] **priority** **Export Image… on each background.** Run it three times,
       picking Theme, White and Transparent, in a dark theme. Open each PNG in
       an image viewer that shows transparency. Theme looks as before. White is

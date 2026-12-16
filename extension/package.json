@@ -390,14 +390,6 @@
         "category": "Fieldglass"
       }
     ],
-    "keybindings": [
-      {
-        "command": "fieldglass.export",
-        "key": "ctrl+alt+e",
-        "mac": "cmd+alt+e",
-        "when": "activeCustomEditorId =~ /^fieldglass\\.viewer/ || activeWebviewPanelId == 'fieldglass.render'"
-      }
-    ],
     "configuration": {
       "title": "Fieldglass",
       "properties": {
