@@ -377,7 +377,7 @@ features on. Nothing extra is needed before a release.
 
 `@fieldglass/wasm` is the browser build, published from the `publish-wasm-npm`
 job. It is one package with two entries, the default one and
-`@fieldglass/wasm/full` (the module built with `fetchplan,zarr`, in the
+`@fieldglass/wasm/full` (the module built with `fetchplan,zarr,bufr`, in the
 package's `full/` directory, #1158), each built with `wasm-bindgen --target web`
 and `wasm-opt -Oz`; `crates/fieldglass-wasm/pack.sh` assembles both and
 `npm pack`s them, and the file list it prints names both. The
