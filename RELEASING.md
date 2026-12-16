@@ -230,7 +230,7 @@ The tag push triggers `release.yml`'s publish path:
 ### crates.io
 
 The nine library crates publish to crates.io from the `publish-crates` job, in
-dependency order: `fieldglass-aec`, `fieldglass-core`, `-geotiff`, `-grib1`,
+dependency order: `fieldglass-aec`, `fieldglass-core`, `-geotiff`, `-bufr`, `-grib1`,
 `-grib2`, `-netcdf`, `-zarr`, `-fetchplan`, and the `fieldglass` umbrella last.
 `fieldglass-napi` and `fieldglass-wasm` do not: each carries `publish = false`,
 since each is a host binding, not a library anyone should depend on (the browser
@@ -331,6 +331,20 @@ then add its Trusted Publishing entry (repository `openfieldglass/fieldglass`,
 workflow `release.yml`, environment `crates-io`) before re-running the job, which skips the three
 crates already out and publishes the rest. A missed bootstrap fails the job
 after aec and core are out, so the failure is partial; the re-run is safe.
+
+**`fieldglass-bufr` needs it once, at 0.7.0** (#1997). It joins the loop right
+after `fieldglass-geotiff`, since it pins only `fieldglass-core`, and the
+umbrella's `bufr` feature depends on it. Publish it by hand once
+`fieldglass-core` 0.7.0 is on the index:
+
+```sh
+cargo publish -p fieldglass-bufr        # API token with the publish-new scope
+```
+
+then add its Trusted Publishing entry as above (repository
+`openfieldglass/fieldglass`, workflow `release.yml`, environment `crates-io`)
+before re-running the job. A missed bootstrap fails the job after aec, core and
+geotiff are out, and a re-run skips those.
 
 To check all nine package and build before a release, without uploading
 anything, run `cargo publish --workspace --dry-run`. Cargo packages every
