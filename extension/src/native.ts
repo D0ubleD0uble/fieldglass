@@ -309,6 +309,36 @@ export interface RenderedGrid {
    *  (#637); for a combined map, the label either operand carries (#814).
    *  `null` for every other map. */
   truncation: SpectralTruncation | null;
+  /** The values drawn in brief, the whole field's and not the window's
+   *  (#1059), which the map's text for a screen reader is written from.
+   *  `null` when no grid point has a value, and for a display grid
+   *  ({@link Handle.renderDisplayGrid}), whose values are not the file's. */
+  summary: FieldSummary | null;
+}
+
+/** A field's values in brief (#1059): `fieldglass::render::FieldSummary`.
+ *  Only finite values count, and a reduced grid counts the points its file
+ *  holds. `mean` weights each grid point alike; it is not an area mean. */
+export interface FieldSummary {
+  count: number;
+  min: number;
+  mean: number;
+  max: number;
+  /** The first grid point holding `min`, in storage order. */
+  minAt: SummaryPoint;
+  minCount: number;
+  /** The first grid point holding `max`, in storage order. */
+  maxAt: SummaryPoint;
+  maxCount: number;
+}
+
+/** One grid point of a {@link FieldSummary}: its cell, and its position, which
+ *  is `null` where the grid does not place it. */
+export interface SummaryPoint {
+  gridI: number;
+  gridJ: number;
+  lat: number | null;
+  lon: number | null;
 }
 
 /** A rendered spectral map's band limit (#637): the truncation its message

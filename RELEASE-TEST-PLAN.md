@@ -1744,8 +1744,8 @@ is below 0 °C, and `time` and `lev` hold one slice each.
       reach Log₁₀ while it is grayed out with the reader's own cursor: NVDA
       (Windows) browse mode, Orca (Linux) caret navigation, or VoiceOver
       (macOS) VO+arrow keys. The reader says the reason after the control's
-      name. Failure looks like the name alone. Reaching the reason with the
-      keyboard alone is #1059's.
+      name. Failure looks like the name alone. A disabled control is not a
+      Tab stop, so the keyboard alone does not reach the reason yet.
 
 **`F: crates/fieldglass/tests/fixtures/nbm_core_co_apcp.grib2`**, slow to draw in Mollweide.
 
@@ -2090,6 +2090,83 @@ it saved as `ersst-copy.nc` in the same folder, and
       zoom on one map no longer moves the other.
 - [ ] **Hidden and shown.** Draw the difference again, click the copy's tab and
       then the first map's: the first map still draws the difference.
+
+
+## 37. Keyboard only, and a screen reader (#1059)
+
+`extension/src/test/suite/keyboard.test.ts` walks the Tab order of the
+editor's map page, a slice panel and the file page, and holds that every stop
+takes the focus, has a name and shows the 2px ring in the theme's focus color,
+that nothing on screen answers only a pointer, that Enter on a row of the list
+is left to the browser to press the button, that the status and readout lines
+are announced, and the map's name and summary against a field whose extremes
+are known. A script can't press Tab, so the walk is worked out from the
+browser's rules. What no test sees is the real Tab key, the order feeling
+right, and a screen reader saying it. Put the mouse out of reach for this
+section. The probe, the wheel and drag zoom, and keys on the map are #1066's,
+not this section's.
+
+**`F: crates/fieldglass-grib1/tests/fixtures/ensemble_member_ecmwf.grib1`.**
+31 messages.
+
+- [ ] **Into the page.** Open the file with *Open With…*, *Fieldglass
+      Viewer*, from the keyboard (Ctrl+P and the file name). Press Tab: the
+      focus goes into the page, to *Contents*, with a ring around it. Keep
+      pressing Tab: each row of the list, then each row's *Details*, then the
+      controls on the right, each with a ring, never on nothing. Shift+Tab goes
+      back the same way. Failure looks like a stop with no ring, a stop on
+      something hidden, or the focus leaving the page.
+- [ ] **A row draws.** On a row, press Enter: the field draws and the focus
+      stays on the row. Space does the same on another row. Failure looks like
+      nothing drawn, or the focus jumping to the top.
+- [ ] **Every control, by keys.** In the drawer, open each section with Enter
+      on its heading. Change the colormap with the arrow keys, tick Coastlines
+      with Space, set Color Range to Manual with the arrow keys and type a
+      minimum, pick Equirectangular and press *Zoom in* with Enter, then *Reset
+      view*. Each takes effect. *Export PNG…* opens its save dialog from Enter.
+      Failure looks like a control the focus skips, or one that needs a click.
+- [ ] **Hide and show.** Enter on *Controls* hides the drawer and Enter again
+      shows it; the same for *Contents*. The focus stays on the button.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `sst`.**
+
+- [ ] **The steppers.** Tab to the `time` slider and the number box after it:
+      both have a ring. The number box is read as `time index`.
+- [ ] **A table that scrolls.** Open `crates/fieldglass-grib2/tests/fixtures/bifourier_ellipse_ieee32.grib2`,
+      which opens on its file page. Make the editor narrow until the table
+      runs past its edge. Tab to the table: its box takes a ring, and the Left
+      and Right keys scroll it. Widen the editor: the box is no longer a stop.
+
+**Screen reader**: NVDA (Windows), Orca (Linux) or VoiceOver (macOS), on the
+ERSST `sst` map.
+
+- [ ] **priority** **The map is read.** Move the reader's cursor to the map
+      (NVDA browse mode, Orca caret navigation, VO+arrow keys). It says it is
+      an image, `Map of` and the field's heading, then `Minimum −1.8000
+      degree_C at 1,787 grid points, the first at 76.00°S, 156.00°W. Mean
+      13.547 degree_C, over 10,988 grid points weighted alike. Maximum 31.099
+      degree_C at 16.00°S, 142.00°E.` Zoom in: it says the same. Failure looks
+      like `canvas` or `graphic` with no name, or numbers that change with the
+      zoom.
+- [ ] **Status lines are spoken.** Pick Equirectangular: when the map is
+      drawn, the reader says the new status line (its size and range) without
+      being moved there, once. It never says *Rendering…*. Failure looks like
+      silence until you go and read it, or the line said twice.
+- [ ] **Not every frame.** Draw `air` from
+      `B: samples/0.6.0/ncep_air_daily_2024.nc`, which has a time axis, and
+      press Play: the reader says each frame's step, and not each frame's
+      status line as well. Pause: it says the status line of the frame it
+      stopped on, once. Failure looks like two announcements per frame.
+- [ ] **The probe is read.** Click a point on the map (the one mouse step in
+      this section): the reader says the readout, the value and its place,
+      without being moved there. Failure looks like silence.
+- [ ] **Names.** Tab through the drawer with the reader on: every control is
+      read with a name, none as `edit` or `button` alone. Failure looks like a
+      control read with no name.
+
+**known** The probe, zoom with the wheel or a drag, and keys on the map
+itself are mouse-only until #1066. A disabled control's reason is reached by
+the reader's own cursor, not by Tab (section 31).
 
 ---
 

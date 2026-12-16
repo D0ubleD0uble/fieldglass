@@ -118,6 +118,49 @@ const editable = DATA.editable;
   if (document.fonts) document.fonts.ready.then(size);
 })();
 
+// A table too wide for the page scrolls sideways in its box (#1059).
+// A pointer drags or wheels it; a keyboard scrolls only the box that
+// has the focus, and a table of text has nothing in it to focus. So a
+// box that overflows takes a place in the Tab order, as a region named
+// for its heading, and gives it up when the page is wide enough again.
+(function scrollByKeyboard() {
+  const wraps = Array.from(document.querySelectorAll<HTMLElement>('.table-scroll'));
+  if (wraps.length === 0) return;
+  // The heading the table sits under: the nearest h2 before its box.
+  function heading(wrap: HTMLElement): string {
+    for (let at = wrap.previousElementSibling; at; at = at.previousElementSibling) {
+      if (at.tagName === 'H2') return (at.textContent || '').trim();
+    }
+    return '';
+  }
+  function fit() {
+    for (const wrap of wraps) {
+      const wide = wrap.scrollWidth > wrap.clientWidth;
+      if (wide === wrap.hasAttribute('tabindex')) continue;
+      // A box holding the focus keeps its stop until the focus leaves,
+      // so a widened editor does not drop the focus onto the page.
+      if (!wide && document.activeElement === wrap) continue;
+      if (wide) {
+        wrap.tabIndex = 0;
+        wrap.setAttribute('role', 'region');
+        wrap.setAttribute('aria-label', (heading(wrap) || 'Table') + ', scrolls sideways');
+      } else {
+        wrap.removeAttribute('tabindex');
+        wrap.removeAttribute('role');
+        wrap.removeAttribute('aria-label');
+      }
+    }
+  }
+  fit();
+  if (typeof ResizeObserver === 'function') {
+    const watch = new ResizeObserver(fit);
+    for (const wrap of wraps) watch.observe(wrap);
+  }
+  for (const wrap of wraps) wrap.addEventListener('blur', fit);
+  window.addEventListener('resize', fit);
+  if (document.fonts) document.fonts.ready.then(fit);
+})();
+
 function attach() {
   // An ICON field whose grid isn't open (#1987): the provider asks which
   // files hold it.

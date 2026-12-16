@@ -16,6 +16,8 @@ import {
   axisTickIndices,
   composeContourKey,
   composeLineRange,
+  composeMapLabel,
+  composeMapSummary,
   composeProbeProvenance,
   composeProbeValue,
   composeRangeText,
@@ -692,7 +694,31 @@ function syncControls() {
     if (/^(INPUT|BUTTON|SELECT)$/.test(el.tagName) && (el as FormControl).disabled !== s.disabled) (el as FormControl).disabled = s.disabled;
     showReason(el, s.disabled ? s.reason : null);
   }
+  syncMapText();
   return focusLost;
+}
+
+// The map's name, and the text a screen reader is given in place of
+// the picture (#1059): what the picture on screen is of, its smallest,
+// mean and largest value, and where the extremes are. Read from the
+// answer that drew it, not from the controls, which a render on its
+// way may already have moved, nor from the heading, which a failed
+// render names its own field in.
+function syncMapText() {
+  const canvas = document.getElementById('canvas');
+  const text = document.getElementById('map-summary');
+  if (!canvas || !text) return;
+  const p = lastPayload;
+  const label = p
+    ? composeMapLabel(p.titleLine, compareOpLabel(p), isCrossSectionOf(p.slice || null))
+    : composeMapLabel(null);
+  // The provider says which units the figures are in: a combined map's
+  // only when its two fields share them (summaryUnits). A page answer
+  // from before it, with none, keeps the field's own.
+  const units = p ? (typeof p.summaryUnits === 'string' ? p.summaryUnits : p.parameterUnits) : '';
+  const summary = p ? composeMapSummary(p.summary ?? null, units, p.wholeNumbers === true) : '';
+  if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
+  if (text.textContent !== summary) text.textContent = summary;
 }
 
 // A control unavailable for now says why (#1058). The reason is the
@@ -860,11 +886,14 @@ function dimStepperHtml(v: VariableInfo, yDim: number, xDim: number, indices: nu
     const single = len <= 1;
     const off = single ? ' disabled' : '';
     const hint = single ? '(only slice)' : '(0\u2013' + max + ')';
-    html += '<label class="slice-index"><span class="slice-name">' + (fieldB ? 'Field B \u00b7 ' : '') +
-      escapeAttr(v.dims[i].name) + '</span> <input type="range" class="slice-slider" data-dim="' + i + '" min="0" max="' + max +
+    // A label names only the first control in it, the slider, so the
+    // number box carries its own name (#1059).
+    const named = (fieldB ? 'Field B \u00b7 ' : '') + escapeAttr(v.dims[i].name);
+    html += '<label class="slice-index"><span class="slice-name">' + named +
+      '</span> <input type="range" class="slice-slider" data-dim="' + i + '" min="0" max="' + max +
       '" value="' + val + '"' + off + '>' +
       '<input type="number" class="slice-number" data-dim="' + i + '" min="0" max="' + max +
-      '" value="' + val + '"' + off + '> <span class="slice-coord" data-coord-dim="' + i + '"></span>' +
+      '" value="' + val + '"' + off + ' aria-label="' + named + ' index"> <span class="slice-coord" data-coord-dim="' + i + '"></span>' +
       ' <span class="slice-note" data-note-dim="' + i + '"></span>' +
       ' <span class="slice-len">' + hint + '</span></label>';
   }
@@ -1713,6 +1742,9 @@ function stopAnimation() {
   clearTimeout(animation.timer);
   const held = animation.lock;
   animation = null;
+  // The line playback stopped on, unless a render is still coming.
+  clearTimeout(statusSayTimer);
+  statusSayTimer = setTimeout(sayStatus, STATUS_SETTLE_MS);
   if (held) {
     pausedRange = held;
     snapshotState();
@@ -1859,9 +1891,29 @@ function setupSlice() {
 // strings also name the tab, the PNG header and the export file.
 function keepDot(s: string) { return String(s).replace(/ (·|\u203a) /g, '\u00a0$1 '); }
 
-function setStatus(text: string) {
+// A settled line is passed on to #status-said, the line a screen reader
+// hears, once nothing has replaced it for STATUS_SETTLE_MS and playback
+// is not running (#1059). "Rendering…" and each frame's line are not:
+// a burst of wheel zooms, or playback, would otherwise be read out line
+// after line, and #anim-frame says each frame already. Playback stopping
+// passes on the line it stopped on.
+const STATUS_SETTLE_MS = 700;
+let statusSayTimer: ReturnType<typeof setTimeout> | undefined;
+let statusSettled = false;
+function setStatus(text: string, settled = false) {
   const el = document.getElementById('status');
   if (el) el.textContent = keepDot(text);
+  statusSettled = settled;
+  clearTimeout(statusSayTimer);
+  if (settled) statusSayTimer = setTimeout(sayStatus, STATUS_SETTLE_MS);
+}
+function sayStatus() {
+  if (animation || !statusSettled) return;
+  const el = document.getElementById('status');
+  const said = document.getElementById('status-said');
+  if (!el || !said) return;
+  const text = el.textContent || '';
+  if (said.textContent !== text) said.textContent = text;
 }
 
 // Contour projection failures show in their own line, not #status, so a
@@ -2449,6 +2501,7 @@ function blit(payload: GridReadyMessage) {
   setStatus(
     opText + payload.width + '×' + payload.height + ' · ' +
     composeRangeText(payload.usedMin, payload.usedMax, WHOLE),
+    true,
   );
   // The last export's outcome was said of the previous image.
   setExportStatus('');
@@ -2793,6 +2846,7 @@ function handleGridReady(msg: GridReadyMessage) {
   // back the room they kept. After the requests above, whose clears
   // would keep it again.
   if (!sameScene) releaseLineRoom();
+  syncMapText();
 }
 
 // Returns whether the answer was a cancel that left the picture on
@@ -2836,7 +2890,7 @@ function handleGridError(msg: GridErrorMessage): boolean {
   setStatus(msg.rangeRefusal
     ? 'Color range not drawn: see the range fields'
     : msg.canceled === true ? (lastPayload ? 'Canceled. The picture is the one drawn before.' : 'Canceled. Nothing is drawn.')
-    : msg.nothingToDraw === true || msg.choose === true ? err : 'Error: ' + err);
+    : msg.nothingToDraw === true || msg.choose === true ? err : 'Error: ' + err, true);
   applySliceAnswer(msg.sliceGrid, msg.handleGone === true);
   // A panel whose file cannot be read names no field either (#1350),
   // and shows none: a picture left on screen would be one the heading
@@ -3239,6 +3293,7 @@ function offerMessages(list: CompareFieldOption[]) {
 // goes with setAwaitingPick, which applyUnavailable reads.
 function clearDrawn() {
   lastPayload = null;
+  syncMapText();
   drawnRequest = null;
   pictureKept = false;
   failedOver = false;

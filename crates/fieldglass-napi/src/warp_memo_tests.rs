@@ -523,7 +523,7 @@ fn a_combined_pair_shares_a_geometry_and_matches_the_session_combine() {
         })
         .collect();
     let (a, b) = (&drawable[0], &drawable[1]);
-    let (first, values) = store
+    let (first, _, values) = store
         .combined(a.0, a.1, a.2, &a.3, b.0, &b.3, "a_minus_b")
         .expect("combines");
     let second = store.slice(b.0, a.1, a.2, &b.3).expect("kept");

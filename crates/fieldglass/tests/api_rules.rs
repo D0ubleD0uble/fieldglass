@@ -345,6 +345,17 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
         "the pixel-probe result; napi converts it into its own DTO",
     ),
     (
+        "FieldSummary",
+        Class::Engine,
+        "a field's extremes and mean for the map's text (#1059); napi converts \
+         it into its own DTO",
+    ),
+    (
+        "SummaryPoint",
+        Class::Engine,
+        "where a FieldSummary extreme is; converted with it",
+    ),
+    (
         "WarpMemo",
         Class::Engine,
         "the last warp's plan, which a stateful host keeps between draws (#1233); \
