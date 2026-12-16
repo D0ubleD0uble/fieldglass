@@ -76,6 +76,7 @@ mod tables_ncep;
 /// go through [`tables`], which layers the curated entries over these.
 mod tables_wmo;
 mod tables_wmo_short;
+mod template_ranges;
 
 pub use display::{
     RunSeries, StatisticalWindow, TimeWindow, forecast_display, forecast_hours, level_type_str,

@@ -6,6 +6,7 @@
 //! committed message with octets changed by hand; `tests/fixtures/NOTICE.md`
 //! records what each changes and what eccodes makes of it.
 
+use fieldglass_core::ReaderAction;
 use fieldglass_grib2::{Finding, Grib2Reader, RULES, Rule};
 
 fn read(path: &str) -> Vec<u8> {
@@ -262,6 +263,55 @@ fn reserved_template_numbers_are_read_as_written_and_named() {
     }
 }
 
+/// Where §3 starts in a one-message buffer: past §0's 16 octets and §1
+/// (and §2, if any), by their lengths.
+fn section_3(bytes: &[u8]) -> usize {
+    let mut at = 16;
+    loop {
+        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("4")) as usize;
+        if bytes[at + 4] == 3 {
+            return at;
+        }
+        at += len;
+    }
+}
+
+/// A shape of the Earth the reader cannot read as stated is a repair named
+/// at its octets, with what was used in its place, on open (#2004).
+#[test]
+fn an_earth_shape_the_reader_replaces_is_a_repair_at_its_octets() {
+    let original = read("tests/fixtures/eta_lambert_msg0.grib2");
+    let s3 = section_3(&original);
+    let clean = Grib2Reader::from_bytes(original.clone()).expect("opens");
+    assert!(
+        clean
+            .findings()
+            .iter()
+            .all(|f| f.rule().id() != "grib2.code-table.value"),
+        "{:#?}",
+        clean.findings()
+    );
+
+    // Octet 15: a shape Code Table 3.2 reserves.
+    let mut bytes = original.clone();
+    bytes[s3 + 14] = 20;
+    let found = Grib2Reader::from_bytes(bytes).expect("opens").findings();
+    let f = one(&found, "grib2.code-table.value");
+    assert_eq!(f.action(), ReaderAction::Repaired);
+    assert_eq!(range(f), ((s3 + 14) as u64, 1));
+    assert_eq!(f.found(), Some("20"));
+    assert_eq!(f.used(), Some("6371229 m"));
+
+    // Shape 1 with its radius, octets 16-20, coded missing.
+    let mut bytes = original;
+    bytes[s3 + 14] = 1;
+    bytes[s3 + 15..s3 + 20].fill(0xFF);
+    let found = Grib2Reader::from_bytes(bytes).expect("opens").findings();
+    let f = one(&found, "grib2.code-table.value");
+    assert_eq!(range(f), ((s3 + 15) as u64, 5));
+    assert_eq!(f.found(), Some("missing"));
+}
+
 #[test]
 fn a_reserved_code_table_value_is_refused_at_section_5() {
     let found = validate("code_table_reserved");
@@ -443,7 +493,9 @@ fn a_refusal_names_the_rule_its_fatal_finding_cites() {
 
 /// Every GRIB2 fixture committed in the workspace that the reader opens and
 /// decodes without a refusal gives no `fatal` finding (#2004's acceptance),
-/// and every one it refuses cites a rule.
+/// and every one it refuses gives at least one, which cites its rule. The
+/// fixtures the reader refuses are pinned, so a clean fixture that starts
+/// being refused fails here rather than being counted as broken.
 #[test]
 fn every_committed_fixture_that_decodes_gives_no_fatal_finding() {
     let mut dirs = vec![
@@ -456,7 +508,7 @@ fn every_committed_fixture_that_decodes_gives_no_fatal_finding() {
         dirs.push("../../extension/src/test/fixtures".to_string());
     }
     let mut clean = 0;
-    let mut broken = 0;
+    let mut refused = Vec::new();
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             panic!("{dir} is not readable");
@@ -477,19 +529,61 @@ fn every_committed_fixture_that_decodes_gives_no_fatal_finding() {
                 clean += 1;
                 assert!(fatal.is_empty(), "{name}: {fatal:#?}");
             } else {
-                broken += 1;
+                assert!(
+                    !fatal.is_empty(),
+                    "{name} is refused, and validate cites no rule"
+                );
+                let rules = RULES.iter().map(|r| r.id()).collect::<Vec<_>>();
+                for f in &fatal {
+                    assert!(rules.contains(&f.rule().id()), "{name}: {f:#?}");
+                }
+                let file = path.file_name().expect("file").to_string_lossy();
+                refused.push(format!("{dir}/{file}"));
             }
         }
     }
+    refused.sort();
     assert!(clean > 100, "only {clean} clean fixtures found");
-    assert!(broken >= 13, "only {broken} broken fixtures found");
+    let mut pinned: Vec<&str> = REFUSED_FIXTURES.to_vec();
+    if cfg!(target_family = "wasm") {
+        pinned.retain(|f| !f.starts_with("../../extension"));
+    }
+    assert_eq!(refused, pinned);
 }
+
+/// The committed fixtures the reader refuses, as the directory walk names
+/// them, sorted.
+const REFUSED_FIXTURES: &[&str] = &[
+    "../fieldglass/tests/fixtures/error_classes.grib2",
+    "tests/fixtures/healpix_n4_ring_refused.grib2",
+    "tests/fixtures/spectral_complex_t63_data_short.grib2",
+    "tests/fixtures/spectral_simple_t63_data_short.grib2",
+    "tests/validator_fixtures/bitmap_previous_missing.grib2",
+    "tests/validator_fixtures/bitmap_short.grib2",
+    "tests/validator_fixtures/code_table_reserved.grib2",
+    "tests/validator_fixtures/data_packing.grib2",
+    "tests/validator_fixtures/data_short.grib2",
+    "tests/validator_fixtures/end_marker_missing.grib2",
+    "tests/validator_fixtures/pl_sum.grib2",
+    "tests/validator_fixtures/point_count.grib2",
+    "tests/validator_fixtures/point_limit.grib2",
+    "tests/validator_fixtures/repeat_begins_at_5.grib2",
+    "tests/validator_fixtures/resume_after_delimited.grib2",
+    "tests/validator_fixtures/resume_by_search.grib2",
+    "tests/validator_fixtures/section_length_past_message.grib2",
+    "tests/validator_fixtures/section_order.grib2",
+    "tests/validator_fixtures/template_value.grib2",
+    "tests/validator_fixtures/total_length_past_end.grib2",
+    "tests/validator_fixtures/total_length_too_small.grib2",
+];
 
 /// Whether entry `i` decodes, or is refused only as a template this build
 /// does not read, by the public route for its kind of field.
 fn decodes(reader: &Grib2Reader, i: usize) -> bool {
     let msg = reader.message(i).expect("entry");
-    let result = if msg.gds().spherical_harmonic().is_some() {
+    let result = if let Some(e) = msg.placement_refusal() {
+        Err(e)
+    } else if msg.gds().spherical_harmonic().is_some() {
         reader.decode_spectral_message(i).map(drop)
     } else if msg.gds().bifourier().is_some() {
         reader.decode_bifourier_message(i).map(drop)

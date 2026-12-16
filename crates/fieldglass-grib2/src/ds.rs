@@ -1432,7 +1432,8 @@ fn decode_jpeg2000_packing(
                 "JPEG 2000 packing: codestream's SIZ states a {}×{} image ({samples} samples) \
                  but {present_count} values are required",
                 siz.width, siz.height
-            )));
+            ))
+            .breaking(&crate::rules::DATA_VALUES));
         }
         check_sample_limit(&siz, 0).map_err(FieldglassError::UnsupportedSection)?;
     }
@@ -1483,7 +1484,7 @@ fn decode_jpeg2000_packing(
         return Err(FieldglassError::Parse(format!(
             "JPEG 2000 packing: codestream holds {} samples but {present_count} values are required",
             component.samples.len()
-        )));
+        )).breaking(&crate::rules::DATA_VALUES));
     }
 
     // Samples are non-negative unsigned offsets `X` (the encoder stores an
@@ -1778,7 +1779,8 @@ pub(crate) fn decode_jpeg2000_level(
             "JPEG 2000 packing: reduced codestream holds {} samples but {expected_count} values \
              are required",
             component.samples.len()
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     // The same unsigned-offset transform the full-resolution path applies. The
@@ -1890,7 +1892,8 @@ fn decode_run_length_packing(
         if run > (present_count - total) as u64 {
             return Err(FieldglassError::Parse(format!(
                 "run-length packing: decoded run overflows the {present_count} expected values"
-            )));
+            ))
+            .breaking(&crate::rules::DATA_VALUES));
         }
         total += run as usize;
         i = next;
@@ -1898,7 +1901,8 @@ fn decode_run_length_packing(
     if total != present_count {
         return Err(FieldglassError::Parse(format!(
             "run-length packing: decoded {total} values but {present_count} were expected"
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
 
     let mut decoded: Vec<Option<f64>> = Vec::with_capacity(present_count);
@@ -2169,7 +2173,8 @@ fn check_second_order_groups(
         return Err(FieldglassError::Parse(format!(
             "second-order packing: group lengths + SPD reconstruct {points} values but \
              {present_count} are required"
-        )));
+        ))
+        .breaking(&crate::rules::DATA_VALUES));
     }
     let held = (data.len() as u64).saturating_mul(8);
     if needs.offset_bits > held {
@@ -2264,6 +2269,7 @@ fn grid_count_mismatch(values: usize, expected_count: usize) -> FieldglassError 
     FieldglassError::Parse(format!(
         "§7 decoded {values} values but the grid has {expected_count} points"
     ))
+    .breaking(&crate::rules::DATA_VALUES)
 }
 
 fn value_count_mismatch(values: usize, bitmap: &[bool]) -> FieldglassError {
@@ -2271,6 +2277,7 @@ fn value_count_mismatch(values: usize, bitmap: &[bool]) -> FieldglassError {
         "§7 decoded {values} values but the §6 bitmap marks {} points present",
         count_present(bitmap)
     ))
+    .breaking(&crate::rules::DATA_VALUES)
 }
 
 /// Constant-field special case (`bits_per_value == 0`): every present point
@@ -2521,7 +2528,10 @@ mod tests {
             interleave_optional(vec![Some(1.0), None], None, 3),
         ] {
             assert!(
-                matches!(result, Err(FieldglassError::Parse(_))),
+                matches!(
+                    result.as_ref().map_err(FieldglassError::kind),
+                    Err(FieldglassError::Parse(_))
+                ),
                 "got {result:?}"
             );
         }

@@ -271,56 +271,6 @@ pub static RULES: &[&Rule] = &[
     &TEMPLATE_VALUE,
 ];
 
-/// Whether Code Table 3.1 (version 37) reserves grid definition template
-/// `n`. Read from `GRIB2_CodeFlag_3_1_CodeTable_en.csv` at tag `v37`: the
-/// reserved rows, with 32768 to 65534 for local use and 65535 missing.
-pub(crate) const fn grid_template_reserved(n: u16) -> bool {
-    matches!(
-        n,
-        6..=9
-            | 14..=19
-            | 21..=22
-            | 24..=29
-            | 34..=39
-            | 44..=49
-            | 54..=60
-            | 64..=89
-            | 91..=99
-            | 102..=109
-            | 111..=119
-            | 121..=139
-            | 141..=149
-            | 151..=999
-            | 1001..=1099
-            | 1101..=1199
-            | 1201..=32767
-    )
-}
-
-/// Whether Code Table 4.0 (version 37) reserves product definition template
-/// `n`, as [`grid_template_reserved`] reads Code Table 3.1.
-pub(crate) const fn product_template_reserved(n: u16) -> bool {
-    matches!(
-        n,
-        16..=19
-            | 21..=29
-            | 36..=39
-            | 64..=66
-            | 74..=75
-            | 208..=253
-            | 255..=999
-            | 1003..=1099
-            | 1102..=32767
-    )
-}
-
-/// Whether Code Table 5.0 (version 37) reserves data representation template
-/// `n`, as [`grid_template_reserved`] reads Code Table 3.1; 49152 to 65534
-/// are for local use.
-pub(crate) const fn data_template_reserved(n: u16) -> bool {
-    matches!(n, 5..=39 | 43..=49 | 54..=60 | 62..=199 | 201..=49151)
-}
-
 /// Which bytes a refusal of a rule is about, from the start of the section
 /// its location names.
 #[derive(Clone, Copy)]

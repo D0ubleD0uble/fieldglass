@@ -155,6 +155,95 @@ fn resolve_earth_shape(p: &[u8]) -> (f64, f64) {
     }
 }
 
+/// What [`resolve_earth_shape`] put in place of a shape-of-earth group it
+/// could not read as stated, for a finding (#2004): where in §3 the octets
+/// are, how many, what they say and what was used. `None` when the group was
+/// read as stated, and for a template that does not read it.
+///
+/// Only the templates whose geometry takes the Earth from this group, 3.12,
+/// 3.20, 3.30, 3.90 and 3.140, are asked: the others place their points by
+/// latitude and longitude and never use the axes.
+pub(crate) fn earth_shape_repair(template_number: u16, p: &[u8]) -> Option<EarthShapeRepair> {
+    if !matches!(template_number, 12 | 20 | 30 | 90 | 140) || p.len() < 16 {
+        return None;
+    }
+    // Section offsets: octet 15 is index 14, the first payload octet.
+    let shape = p[0];
+    let (major, minor) = resolve_earth_shape(p);
+    let both = |what: &str| {
+        if major == minor {
+            format!("{what} of {major} m")
+        } else {
+            format!("{what} with axes {major} m and {minor} m")
+        }
+    };
+    let missing = |scale: usize| read_scaled(p[scale], &p[scale + 1..scale + 5], 0).is_none();
+    match shape {
+        0 | 2 | 4..=6 | 8 | 9 => None,
+        1 if missing(1) => Some(EarthShapeRepair {
+            offset: 15,
+            octets: 5,
+            message: format!(
+                "shape of the Earth 1 takes its radius from octets 16-20, which code it                  missing; the reader uses the {}",
+                both("WMO mean sphere")
+            ),
+            found: "missing".to_string(),
+            used: format!("{major} m"),
+        }),
+        3 | 7 if missing(6) || missing(11) => {
+            let which = match (missing(6), missing(11)) {
+                (true, true) => "both axes",
+                (true, false) => "the major axis",
+                _ => "the minor axis",
+            };
+            Some(EarthShapeRepair {
+                offset: 20,
+                octets: 10,
+                message: format!(
+                    "shape of the Earth {shape} takes its axes from octets 21-30, which                      code {which} missing; the reader uses WGS 84's in its place, axes of                      {major} m and {minor} m"
+                ),
+                found: format!("{which} missing"),
+                used: format!("{major} m, {minor} m"),
+            })
+        }
+        1 | 3 | 7 => None,
+        v => {
+            let what = match v {
+                10 | 11 => "a shape this reader does not model",
+                192..=254 => "reserved for local use",
+                255 => "missing",
+                _ => "reserved",
+            };
+            Some(EarthShapeRepair {
+                offset: 14,
+                octets: 1,
+                message: format!(
+                    "shape of the Earth {v} is {what} in Code Table 3.2; the reader uses                      the {}",
+                    both("WMO mean sphere")
+                ),
+                found: v.to_string(),
+                used: format!("{major} m"),
+            })
+        }
+    }
+}
+
+/// A shape-of-earth group [`earth_shape_repair`] read in place of what it
+/// states.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EarthShapeRepair {
+    /// Offset of the first octet concerned from the start of §3.
+    pub(crate) offset: u64,
+    /// How many octets.
+    pub(crate) octets: u64,
+    /// The finding's text.
+    pub(crate) message: String,
+    /// What the octets state.
+    pub(crate) found: String,
+    /// What the reader used.
+    pub(crate) used: String,
+}
+
 /// Template 3.0 — regular latitude/longitude (equidistant cylindrical).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
@@ -653,9 +742,10 @@ impl HealpixTemplate {
     ///
     /// A value a code table reserves or codes missing is damage
     /// ([`FieldglassError::Parse`]); a defined value this build does not place
-    /// is [`FieldglassError::UnsupportedSection`]. The two variants are the
-    /// only ones returned, so a caller can tell damage from a statement this
-    /// build does not place by the variant alone.
+    /// is [`FieldglassError::UnsupportedSection`]. Those two are the only
+    /// kinds returned, so a caller can tell damage from a statement this
+    /// build does not place by [`FieldglassError::kind`] alone. Damage
+    /// arrives wrapped, naming the rule it breaks (#2004).
     ///
     /// "Reserves" means in the edition of the tables this build knows (WMO
     /// GRIB2 tables version 37), which is the edition this answers for. A
@@ -676,11 +766,14 @@ impl HealpixTemplate {
         let why = tables.reserved_may_be_defined();
         let version = Tables::KNOWN_VERSION;
         if self.lon_first == U32_MISSING as f64 / 1.0e6 {
-            return Some(FieldglassError::Parse(
-                "GDS template 3.150 codes Lo, the longitude of the first rhomboid, as \
+            return Some(
+                FieldglassError::Parse(
+                    "GDS template 3.150 codes Lo, the longitude of the first rhomboid, as \
                  missing, so the HEALPix grid cannot be placed"
-                    .to_string(),
-            ));
+                        .to_string(),
+                )
+                .breaking(&crate::rules::CODE_TABLE),
+            );
         }
         match self.grid_point_position {
             4 => {}
@@ -699,10 +792,13 @@ impl HealpixTemplate {
                 )));
             }
             p => {
-                return Some(FieldglassError::Parse(format!(
-                    "GDS template 3.150 states grid point position {p}, which code table 3.8 \
+                return Some(
+                    FieldglassError::Parse(format!(
+                        "GDS template 3.150 states grid point position {p}, which code table 3.8 \
                      reserves or codes missing, so the HEALPix grid cannot be placed"
-                )));
+                    ))
+                    .breaking(&crate::rules::CODE_TABLE),
+                );
             }
         }
         match self.scanning_mode {
@@ -715,10 +811,13 @@ impl HealpixTemplate {
                     why.unwrap_or_default()
                 )))
             }
-            m if m & 0x1F != 0 => Some(FieldglassError::Parse(format!(
-                "GDS template 3.150 states scanning mode {m:#010b}, which sets bits flag \
+            m if m & 0x1F != 0 => Some(
+                FieldglassError::Parse(format!(
+                    "GDS template 3.150 states scanning mode {m:#010b}, which sets bits flag \
                  table 3.13 reserves, so the HEALPix grid cannot be placed"
-            ))),
+                ))
+                .breaking(&crate::rules::CODE_TABLE),
+            ),
             m => Some(FieldglassError::UnsupportedSection(format!(
                 "GDS template 3.150 states scanning mode {m:#010b} (flag table 3.13); only \
                  0, the standard pixel order, can be placed"
@@ -1355,7 +1454,7 @@ impl GridDefinitionSection {
         if unread_list {
             return match self.optional_list_interp {
                 LIST_IS_LATITUDES => FieldglassError::UnsupportedSection(reason),
-                255 => FieldglassError::Parse(reason),
+                255 => FieldglassError::Parse(reason).breaking(&crate::rules::CODE_TABLE),
                 v => tables.reserved(
                     &format!(
                         "the interpretation of the grid's list of numbers, {v}, is reserved \
@@ -2962,6 +3061,109 @@ mod tests {
         // Space view carries only a sub-satellite point — no corner bounds.
         assert_eq!(gds.bounds(), None);
         assert_eq!(gds.template_name(), "space_view");
+    }
+
+    /// A shape-of-earth group: the shape, a radius in metres (scale 0) and
+    /// axes in the shape's own unit (scale 0); `None` codes a value missing.
+    fn earth_group(
+        shape: u8,
+        radius: Option<u32>,
+        major: Option<u32>,
+        minor: Option<u32>,
+    ) -> Vec<u8> {
+        let mut p = vec![shape];
+        for v in [radius, major, minor] {
+            match v {
+                Some(v) => {
+                    p.push(0);
+                    p.extend_from_slice(&v.to_be_bytes());
+                }
+                None => p.extend_from_slice(&[0xFF; 5]),
+            }
+        }
+        p
+    }
+
+    /// Every fallback `resolve_earth_shape` makes is reported as a repair
+    /// naming what was used, and a group read as stated is not (#2004).
+    #[test]
+    fn an_earth_shape_read_in_place_of_what_it_states_is_a_repair() {
+        let r = earth_shape_repair(30, &earth_group(1, None, None, None)).expect("radius missing");
+        assert_eq!((r.offset, r.octets), (15, 5));
+        assert_eq!(r.used, "6371229 m");
+        assert!(
+            r.message.contains("WMO mean sphere of 6371229 m"),
+            "{}",
+            r.message
+        );
+
+        let r = earth_shape_repair(20, &earth_group(7, None, Some(6_378_137), None))
+            .expect("minor axis missing");
+        assert_eq!((r.offset, r.octets), (20, 10));
+        assert_eq!(r.found, "the minor axis missing");
+        assert_eq!(r.used, "6378137 m, 6356752.314 m");
+
+        let r = earth_shape_repair(12, &earth_group(3, None, None, Some(6_356)))
+            .expect("major axis missing");
+        assert_eq!(r.found, "the major axis missing");
+        let r = earth_shape_repair(90, &earth_group(3, None, None, None)).expect("both missing");
+        assert_eq!(r.found, "both axes missing");
+
+        for (shape, what) in [
+            (20, "reserved"),
+            (200, "reserved for local use"),
+            (255, "missing"),
+            (10, "a shape this reader does not model"),
+        ] {
+            let r = earth_shape_repair(140, &earth_group(shape, None, None, None)).expect("unread");
+            assert_eq!((r.offset, r.octets), (14, 1));
+            assert_eq!(r.found, shape.to_string());
+            assert!(r.message.contains(what), "{}", r.message);
+            assert_eq!(r.used, "6371229 m");
+        }
+
+        // Read as stated: a fixed shape, a stated radius or axes, and a
+        // template that does not take the Earth from the group.
+        assert_eq!(
+            earth_shape_repair(30, &earth_group(6, None, None, None)),
+            None
+        );
+        assert_eq!(
+            earth_shape_repair(30, &earth_group(1, Some(6_371_000), None, None)),
+            None
+        );
+        assert_eq!(
+            earth_shape_repair(30, &earth_group(7, None, Some(6_378_137), Some(6_356_752))),
+            None
+        );
+        assert_eq!(
+            earth_shape_repair(0, &earth_group(255, None, None, None)),
+            None
+        );
+        assert_eq!(earth_shape_repair(30, &[1, 0xFF]), None);
+    }
+
+    /// The template numbers v37 reserves that are easy to miss between
+    /// defined neighbors: 3.1's 11 and 32, 4.0's 52 and 69, and 5.0's 52.
+    #[test]
+    fn the_generated_ranges_reserve_the_numbers_between_defined_templates() {
+        use crate::template_ranges::*;
+        for n in [6, 11, 32, 1201, 32767] {
+            assert!(grid_template_reserved(n), "3.{n}");
+        }
+        for n in [0, 10, 12, 31, 33, 150, 32768, 65535] {
+            assert!(!grid_template_reserved(n), "3.{n}");
+        }
+        for n in [52, 69, 16] {
+            assert!(product_template_reserved(n), "4.{n}");
+        }
+        for n in [51, 53, 68, 70, 254] {
+            assert!(!product_template_reserved(n), "4.{n}");
+        }
+        assert!(data_template_reserved(52));
+        for n in [51, 53, 200, 49152, 65535] {
+            assert!(!data_template_reserved(n), "5.{n}");
+        }
     }
 
     #[test]

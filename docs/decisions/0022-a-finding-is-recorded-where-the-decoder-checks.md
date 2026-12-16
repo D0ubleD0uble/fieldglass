@@ -375,7 +375,8 @@ Each later step adds to that and changes none of it:
   `Grib2Reader::validate`; a normal open is unchanged and still refuses a
   file at its first bad message. The GRIB2 rules' known divergences from
   eccodes 2.34.1 (a repeat beginning at §5, a stale §5 count of values, a
-  §7 running into the `7777`) are recorded with their committed cases in
+  §3 point count that is not Ni × Nj, which eccodes decodes and the reader
+  refuses, and a §7 running into the `7777`) are recorded with their committed cases in
   `crates/fieldglass-grib2/tests/fixtures/NOTICE.md`.
 - Whether a host shows a `suspicious` finding by default.
 - Whether 100 findings of a rule is the right cap. It is one constant, and

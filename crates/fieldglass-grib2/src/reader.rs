@@ -537,7 +537,11 @@ impl<S: ByteSource> Grib2Reader<S> {
     ///
     /// The scan's findings first, then the decodes', each in the order met,
     /// at most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
-    /// rule. An empty list means no check of this reader failed.
+    /// rule. An empty list means no check the reader makes on open, in placing
+    /// a HEALPix grid, or in decoding a field failed. The grid geometry a host
+    /// builds afterward is not built here, so what it declines is not
+    /// reported: a Gaussian band whose rows sit on no Gaussian latitude, and
+    /// Earth axes that describe no body.
     ///
     /// A finding's `message_index` counts the entries read, so a refused
     /// message has the index the next entry read takes; its `byte_offset`
@@ -577,6 +581,16 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// for every other grid.
     fn decode_any(&self, index: usize) -> Result<(), FieldglassError> {
         let msg = &self.messages[index];
+        // A HEALPix grid whose template places the pixels some way it must
+        // not is refused where a session places it, before its values.
+        if let Some(e) = msg.placement_refusal()
+            && rules::is_finding(&e)
+        {
+            return Err(
+                rules::in_section(e, GDS_SECTION_NUMBER, msg.gds.section_offset)
+                    .at(msg.grid_location()),
+            );
+        }
         if msg.gds.spherical_harmonic().is_some() {
             self.decode_spectral_message(index).map(drop)
         } else if msg.gds.bifourier().is_some() {
@@ -1329,10 +1343,13 @@ impl<S: ByteSource> Grib2Reader<S> {
             ));
         }
 
-        let (ni, nj) = msg
-            .gds
-            .dimensions()
-            .ok_or_else(|| msg.gds.no_shape_refusal(msg.tables()))?;
+        let (ni, nj) = msg.gds.dimensions().ok_or_else(|| {
+            rules::in_section(
+                msg.gds.no_shape_refusal(msg.tables()),
+                GDS_SECTION_NUMBER,
+                msg.gds.section_offset,
+            )
+        })?;
         let expected_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
                 .at(msg.grid_location())
@@ -1431,6 +1448,23 @@ impl<S: ByteSource> Grib2Reader<S> {
         .map_err(|e| msg.data_refusal(e))?;
         coefficients.counts_disagree =
             spectral_counts_disagree(sh, msg.gds.num_data_points, &msg.drs, ds_payload.len());
+        // The decode read by the truncation; the counts that disagree with it
+        // are repaired, and said so once per entry (#2004).
+        if let Some(note) = &coefficients.counts_disagree {
+            let held = (u64::from(sh.j) + 1) * (u64::from(sh.j) + 2);
+            let mut place = FieldglassErrorLocation::section(DRS_SECTION_NUMBER, msg.drs_offset);
+            place.fill_from(&msg.entry_location());
+            let finding = Finding::new(
+                &rules::DATA_COUNT,
+                ReaderAction::Repaired,
+                place,
+                note.clone(),
+            )
+            .with_expected(held.to_string())
+            .with_used(held.to_string());
+            self.store()
+                .push_once(&rules::DATA_COUNT, message_index, || finding);
+        }
         Ok(coefficients)
     }
 
@@ -1796,6 +1830,8 @@ impl<S: ByteSource> Grib2Reader<S> {
                         pixels.len(),
                         t.nside
                     ))
+                    .breaking(&rules::POINT_COUNT)
+                    .at(self.messages[message_index].grid_location())
                 })?
             }
         };
@@ -2585,6 +2621,22 @@ fn read_field<S: ByteSource + ?Sized>(
         if let Some(f) = reserved_template(tables, GDS_SECTION_NUMBER, at, gds.template_number) {
             repairs.push(f);
         }
+        if let Some(r) = crate::gds::earth_shape_repair(
+            gds.template_number,
+            section_bytes(cursor, next)?.get(14..).unwrap_or_default(),
+        ) {
+            repairs.push(
+                Finding::new(
+                    &rules::CODE_TABLE,
+                    ReaderAction::Repaired,
+                    FieldglassErrorLocation::section(GDS_SECTION_NUMBER, at + r.offset),
+                    r.message,
+                )
+                .with_byte_length(r.octets)
+                .with_found(r.found)
+                .with_used(r.used),
+            );
+        }
         inherited.gds = Some(Arc::new(gds));
         cursor.skip(next.length as usize)?;
         next = repeat_header(cursor, offset, field, PDS_SECTION_NUMBER, end_section)?;
@@ -2797,9 +2849,18 @@ fn read_field<S: ByteSource + ?Sized>(
 /// 5.40010, #307) is decoded as that template.
 fn reserved_template(tables: Tables, section: u8, at: u64, number: u16) -> Option<Finding> {
     let (table, reserved) = match section {
-        GDS_SECTION_NUMBER => ("3.1", rules::grid_template_reserved(number)),
-        PDS_SECTION_NUMBER => ("4.0", rules::product_template_reserved(number)),
-        _ => ("5.0", rules::data_template_reserved(number)),
+        GDS_SECTION_NUMBER => (
+            "3.1",
+            crate::template_ranges::grid_template_reserved(number),
+        ),
+        PDS_SECTION_NUMBER => (
+            "4.0",
+            crate::template_ranges::product_template_reserved(number),
+        ),
+        _ => (
+            "5.0",
+            crate::template_ranges::data_template_reserved(number),
+        ),
     };
     // Missing is missing in every version; a reserved number only in a
     // message that follows the tables this build knows (#1061).

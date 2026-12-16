@@ -6324,12 +6324,16 @@ fn grib2_without_geometry(gds: &fieldglass_grib2::GridDefinitionSection) -> Plac
 /// of pixels has none.
 #[cfg(feature = "grib2")]
 fn grib2_refused_placement(msg: &fieldglass_grib2::Grib2Message) -> Option<(Placement, String)> {
-    Some(match msg.placement_refusal()? {
-        fieldglass_grib2::FieldglassError::UnsupportedSection(why) => (Placement::Unsupported, why),
-        fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Refused, why),
+    let refusal = msg.placement_refusal()?;
+    // By kind: a refusal that names its rule (#2004) arrives wrapped.
+    Some(match refusal.kind() {
+        fieldglass_grib2::FieldglassError::UnsupportedSection(why) => {
+            (Placement::Unsupported, why.clone())
+        }
+        fieldglass_grib2::FieldglassError::Parse(why) => (Placement::Refused, why.clone()),
         // `placement_refusal` returns those two alone; anything else would
         // still be a refusal, and is reported as damage with its own words.
-        other => (Placement::Refused, other.to_string()),
+        _ => (Placement::Refused, refusal.to_string()),
     })
 }
 

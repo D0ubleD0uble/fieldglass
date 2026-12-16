@@ -45303,7 +45303,7 @@
             "variable": null
           },
           "rangeRefusal": null,
-          "rule": null
+          "rule": "grib2.code-table.value"
         }
       }
     },
@@ -45638,7 +45638,7 @@
             "variable": null
           },
           "rangeRefusal": null,
-          "rule": null
+          "rule": "grib2.code-table.value"
         }
       }
     },

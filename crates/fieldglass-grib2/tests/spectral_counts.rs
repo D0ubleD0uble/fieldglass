@@ -7,7 +7,7 @@
 //! `fixtures/NOTICE.md`), so the coefficients a repaired decode returns must
 //! be the original's, value for value.
 
-use fieldglass_core::FieldglassError;
+use fieldglass_core::{FieldglassError, ReaderAction};
 use fieldglass_grib2::Grib2Reader;
 
 const COMPLEX: &[u8] = include_bytes!("fixtures/spectral_complex_t63.grib2");
@@ -49,6 +49,21 @@ fn repaired(original: &[u8], crafted: &[u8], says: &[&str]) {
         note.ends_with("The coefficients were read by the truncation."),
         "{note:?}"
     );
+    repair_found(&r, &note);
+}
+
+/// The decode recorded the repair once, as a `grib2.data.count` finding
+/// whose text is the note (#2004), however often it is decoded.
+fn repair_found(r: &Grib2Reader, note: &str) {
+    r.decode_spectral_message(0).expect("decodes again");
+    let found = r.findings();
+    let repairs: Vec<_> = found
+        .iter()
+        .filter(|f| f.rule().id() == "grib2.data.count")
+        .collect();
+    assert_eq!(repairs.len(), 1, "{found:#?}");
+    assert_eq!(repairs[0].action(), ReaderAction::Repaired);
+    assert_eq!(repairs[0].message(), note);
 }
 
 #[test]
@@ -157,6 +172,7 @@ fn the_t383_fixture_says_its_stale_section_5_count() {
     let coefficients = r.decode_spectral_message(0).unwrap();
     assert_eq!(coefficients.coefficients.len(), 147_840);
     assert_eq!(coefficients.counts_disagree.as_deref(), Some(note));
+    repair_found(&r, note);
 }
 
 #[test]

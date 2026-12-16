@@ -250,7 +250,16 @@ fn a_turned_grid_says_how_it_is_turned() {
 #[test]
 fn a_placement_refusal_names_its_kind() {
     use fieldglass_grib2::FieldglassError;
-    let refusal = |r: Grib2Reader<Vec<u8>>| template(&r).placement_refusal();
+    // By kind: damage names its rule, so it arrives wrapped (#2004).
+    let refusal = |r: Grib2Reader<Vec<u8>>| {
+        template(&r).placement_refusal().map(|e| match e.kind() {
+            FieldglassError::Parse(m) => FieldglassError::Parse(m.clone()),
+            FieldglassError::UnsupportedSection(m) => {
+                FieldglassError::UnsupportedSection(m.clone())
+            }
+            _ => e,
+        })
+    };
     assert!(matches!(
         refusal(with_lo(u32::MAX)),
         Some(FieldglassError::Parse(_))
