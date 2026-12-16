@@ -2306,6 +2306,15 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **A chunk B-tree read once per node** (#2126). Only a damaged or
+  hand-built index has a node named twice or at the wrong level, and no
+  fixture of a manual pass has one; a valid file reads as before.
+  `crates/fieldglass-netcdf/tests/hdf5_chunk_records.rs` builds each case
+  from `hdf5_duplicate_chunk_records.h5`: a root that names itself and a leaf
+  at the wrong level are refused naming both levels, and a tree of five
+  shared nodes reads `[7]` with each node read once. The fuzz seed
+  `timeout_chunk_btree_self_naming_leaf.h5` keeps the timeout's input.
+
 - **#2125, the drawer and file list on VS Code 1.85.** The release run's
   Electron suite on VS Code 1.85.0 checks it: the map-first, narrow-toolbar
   and one-editor suites measure the drawer, the list and the Bounds fields
