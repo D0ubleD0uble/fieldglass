@@ -31,6 +31,7 @@
     "netcdf",
     "zarr",
     "geotiff",
+    "bufr",
     "meteorology",
     "weather",
     "forecast"
@@ -77,6 +78,12 @@
           },
           {
             "filenamePattern": "*.zarr.zip"
+          },
+          {
+            "filenamePattern": "*.bufr"
+          },
+          {
+            "filenamePattern": "*.bfr"
           }
         ],
         "priority": "default"
@@ -130,7 +137,7 @@
         },
         {
           "command": "fieldglass.openInFieldglass",
-          "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i",
+          "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5|bufr|bfr)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i",
           "group": "navigation@51"
         },
         {
