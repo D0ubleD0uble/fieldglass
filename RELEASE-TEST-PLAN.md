@@ -1999,6 +1999,10 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   runners compare them, both runners check that each name is a method on
   their `Handle`, and `one-handle.test.ts` checks it through the built addon.
 
+- **#1077, library examples and docs.rs badges.** Library only: nothing in the
+  extension changes. `crates/fieldglass/tests/examples.rs` runs each example
+  over its committed fixture, and a nightly `cargo doc` with `--cfg docsrs`
+  shows the "Available on crate feature" badges.
 - **#1071, `findMessages` and `variable`.** They are API only: the extension
   calls neither, and nothing in its UI changes. `tests/find_by_name.rs` checks
   them on committed fixtures against what `grib_ls -w` keeps, and the
@@ -2314,6 +2318,15 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   table; `tests/local_tables.rs` checks every bundled key against eccodes'
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
+
+- **A chunk B-tree read once per node** (#2126). Only a damaged or
+  hand-built index has a node named twice or at the wrong level, and no
+  fixture of a manual pass has one; a valid file reads as before.
+  `crates/fieldglass-netcdf/tests/hdf5_chunk_records.rs` builds each case
+  from `hdf5_duplicate_chunk_records.h5`: a root that names itself and a leaf
+  at the wrong level are refused naming both levels, and a tree of five
+  shared nodes reads `[7]` with each node read once. The fuzz seed
+  `timeout_chunk_btree_self_naming_leaf.h5` keeps the timeout's input.
 
 - **#2125, the drawer and file list on VS Code 1.85.** The release run's
   Electron suite on VS Code 1.85.0 checks it: the map-first, narrow-toolbar

@@ -82,7 +82,7 @@
 //! behavior checked against libaec 1.1.7 (`decode.c`).
 //!
 //! [ADR-0012]: https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0012-own-the-aec-decoder.md
-
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
 
 mod bits;

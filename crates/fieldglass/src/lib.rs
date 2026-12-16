@@ -196,6 +196,7 @@
 //! which records the suite and the cases kept beside it; that run
 //! then fails on purpose, so a re-record is never mistaken for a pass. Verify
 //! with `cargo test -p fieldglass --features conformance`, with no name filter.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // A `Session` with no decoder behind it can only ever refuse, so the mistake is
 // worth a message at compile time rather than an `UnsupportedFormat` at every
@@ -462,3 +463,25 @@ pub use fieldglass_core::warp::Resampling;
 pub use fieldglass_core::quoted;
 #[cfg(feature = "render")]
 pub use shader::{GLSL, shader_index, shader_mask, shader_values};
+
+/// Compiles and runs the README's code blocks as doc tests, so the crates.io
+/// front page cannot drift from the API it describes (#1077), as the format
+/// crates' READMEs cannot (#539).
+///
+/// Gated on every default feature, so a build that declines one is not asked
+/// to compile a README that may use it. `#[cfg(doctest)]` keeps the type out of
+/// every other build.
+#[cfg(all(
+    doctest,
+    feature = "grib1",
+    feature = "grib2",
+    feature = "netcdf",
+    feature = "zarr",
+    feature = "geotiff",
+    feature = "render",
+    feature = "analysis",
+    feature = "fetchplan",
+    feature = "view"
+))]
+#[doc = include_str!("../README.md")]
+struct ReadmeSnippet;

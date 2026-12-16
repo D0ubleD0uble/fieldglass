@@ -28,6 +28,7 @@ exclude = ["tests/", "examples/bench_decode.rs"]
 # feature taken off the default list must not take its documentation with it.
 [package.metadata.docs.rs]
 all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 # `default-features = false` on purpose (ADR-0006, planned/01-crates.md): the
@@ -227,6 +228,14 @@ conformance = ["dep:serde_json", "grib1", "grib2", "netcdf", "geotiff", "bufr", 
 [[example]]
 name = "what_is_in_this_file"
 required-features = ["grib2"]
+
+[[example]]
+name = "find_it_by_name"
+required-features = ["grib2"]
+
+[[example]]
+name = "open_a_zarr_directory"
+required-features = ["zarr"]
 
 [[example]]
 name = "what_was_the_value_here"
