@@ -98,6 +98,14 @@ suite("BUFR page logic, without Electron (#1998)", () => {
     assert.match(pointsSummary(points, "K", 2), /^3 stations, 2 outside this view and 1 with no value\./);
   });
 
+  test("a station Web Mercator can't draw, a South Pole one, is counted outside the view", () => {
+    // `pointsMap` gives it no pixel on Web Mercator; the page counts each
+    // station with none as outside this view.
+    const pole = { message: 0, subset: 0, lat: -90, lon: 0, value: 230 };
+    const text = pointsSummary([pole, { message: 0, subset: 1, lat: -75, lon: 20, value: 240 }], "K", 1);
+    assert.match(text, /^2 stations, 1 outside this view\. Minimum 230 K at .*\(message 0, subset 0\)/, text);
+  });
+
   test("reports with no position are counted under the map", () => {
     assert.strictEqual(leftOutText(9, []), "9 reports with this element have no position, so they aren't drawn.");
     assert.strictEqual(leftOutText(1, []), "1 report with this element has no position, so it isn't drawn.");

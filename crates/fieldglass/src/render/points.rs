@@ -110,15 +110,35 @@ impl PointsMap {
 /// side of 180° get one map rather than one around the world.
 #[must_use]
 pub fn points_backdrop(lat: &[f64], lon: &[f64]) -> GridGeometry {
-    GridGeometry::LatLon(backdrop_params(lat, lon))
+    GridGeometry::LatLon(backdrop_params(lat, lon, 90.0))
 }
 
+/// The latitude a backdrop for `options`' target frames stations up to.
+/// Web Mercator draws no latitude past ±85.0511°, so its window is framed as
+/// if a station beyond were at ±85°: the map is drawn around the band
+/// nearest the stations, and a station past it is outside this view, as a
+/// point outside any window is, rather than the whole map refused.
+fn lat_limit(options: &RenderOptions) -> f64 {
+    if options.projection == Projection::WebMercator {
+        MERCATOR_FRAME_LAT
+    } else {
+        90.0
+    }
+}
+
+/// [`lat_limit`] for Web Mercator: inside its ±85.0511° band, with room for
+/// the window's margin to reach into it.
+const MERCATOR_FRAME_LAT: f64 = 85.0;
+
 /// [`points_backdrop`]'s grid.
-fn backdrop_params(lat: &[f64], lon: &[f64]) -> LatLonParams {
+fn backdrop_params(lat: &[f64], lon: &[f64], lat_limit: f64) -> LatLonParams {
     let Some(st) = Stations::of(lat, lon) else {
         return global();
     };
-    let lats = (st.lat_min, st.lat_max);
+    let lats = (
+        st.lat_min.clamp(-lat_limit, lat_limit),
+        st.lat_max.clamp(-lat_limit, lat_limit),
+    );
     let (west, east_span) = (st.west, st.east_span);
     let margin = |span: f64| (span * MARGIN_SHARE).max(MARGIN_MIN_DEG);
     let lon_margin = margin(east_span);
@@ -232,7 +252,7 @@ impl Stations {
         let lat_max = lats.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         #[allow(clippy::cast_precision_loss)] // a count of points
         let lat_mean = lats.iter().sum::<f64>() / lats.len() as f64;
-        let (west, east) = enclosing_lon_arc(&mut lons);
+        let (west, east) = enclosing_lon_arc(&lons)?;
         Some(Self {
             lat_min,
             lat_max,
@@ -337,7 +357,7 @@ pub fn points_map(
     options: &RenderOptions,
 ) -> Result<PointsMap, Error> {
     same_length(lat, lon, values.len())?;
-    let params = backdrop_params(lat, lon);
+    let params = backdrop_params(lat, lon, lat_limit(options));
     let options = &centered(options, lat, lon);
     let resolved = ResolvedOptions::parse(options)?;
     let extremes = fieldglass_core::colormap::min_max_ignoring_mask(values.iter().copied());
@@ -436,7 +456,7 @@ pub fn points_overlay(
     ring_lengths: &[u32],
 ) -> Result<ProjectedPolylines, Error> {
     same_length(lat, lon, lon.len())?;
-    let params = backdrop_params(lat, lon);
+    let params = backdrop_params(lat, lon, lat_limit(options));
     let options = centered(options, lat, lon);
     let geometry = GridGeometry::LatLon(params);
     overlay_polylines(&backdrop_source(&geometry), &options, latlon, ring_lengths)
@@ -453,7 +473,7 @@ mod tests {
     }
 
     fn params(lat: &[f64], lon: &[f64]) -> LatLonParams {
-        backdrop_params(lat, lon)
+        backdrop_params(lat, lon, 90.0)
     }
 
     /// German stations get a window over Germany with a margin, not the
@@ -638,6 +658,28 @@ mod tests {
         assert_eq!(on_raster(-1e-9, 360.0), Some(0.0));
         assert_eq!(on_raster(360.01, 360.0), None);
         assert_eq!(on_raster(-0.01, 360.0), None);
+    }
+
+    /// Stations past Web Mercator's ±85.0511° band draw a map around the band
+    /// nearest them, with those stations outside it, rather than refuse the
+    /// map; stations inside the band are still placed.
+    #[test]
+    fn stations_past_the_mercator_band_are_outside_the_view() {
+        let o = options(Projection::WebMercator);
+        let pole = points_map(&[-90.0], &[0.0], &[Some(1.0)], &o).unwrap();
+        assert!(pole.pixels()[0].is_none(), "{:?}", pole.pixels());
+        assert!(pole.width() > 0 && pole.height() > 1);
+        let line = points_overlay(&[-90.0], &[0.0], &o, &[-80.0, 0.0, -84.0, 10.0], &[2]);
+        assert!(line.is_ok(), "{line:?}");
+        let mixed = points_map(
+            &[-90.0, -89.0, -75.0, 88.0],
+            &[0.0, 40.0, 20.0, 10.0],
+            &[Some(1.0), Some(2.0), Some(3.0), Some(4.0)],
+            &o,
+        )
+        .unwrap();
+        let placed: Vec<bool> = mixed.pixels().iter().map(Option::is_some).collect();
+        assert_eq!(placed, [false, false, true, false]);
     }
 
     /// A point outside a manual window, or on the far side of a globe, has no

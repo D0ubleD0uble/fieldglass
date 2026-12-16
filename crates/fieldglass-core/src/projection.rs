@@ -538,8 +538,8 @@ pub trait PlanarGridProjector {
         }
 
         // The longitude extent is the minimum enclosing arc of the perimeter
-        // samples; see [`enclosing_lon_arc`].
-        let (lon_min, lon_max) = enclosing_lon_arc(&mut lons);
+        // samples; see [`enclosing_lon_arc_of_samples`].
+        let (lon_min, lon_max) = enclosing_lon_arc_of_samples(&mut lons);
         Some(LonLatBox::new(lat_min, lat_max, lon_min, lon_max))
     }
 }
@@ -848,6 +848,44 @@ fn placed_affine(projection_resolves: bool, proj: &dyn PlanarGridProjector) -> O
     })
 }
 
+/// The narrowest arc of longitude that holds every longitude in `lons`, in
+/// degrees, as `(west, east)` with `west <= east`, or `None` when `lons` has
+/// no longitude that is a number.
+///
+/// Longitudes may be given in any range; each is taken modulo 360, so -170
+/// and 190 are the same longitude. NaN is skipped. `lons` is not changed.
+///
+/// The arc is the whole circle less the widest gap between neighboring
+/// longitudes, so for points either side of the antimeridian it is the short
+/// arc across it, not the long one through Greenwich. Its middle,
+/// `(west + east) / 2`, is in `[-180, 180]`, so an arc across the
+/// antimeridian has `west < -180` or `east > 180`: `[170, 190]` comes back
+/// as `(-190.0, -170.0)`. `east - west` is the arc's width, 0 for a single
+/// longitude, and less than 360: points all round the globe give the circle
+/// less its widest gap.
+///
+/// ```
+/// use fieldglass_core::projection::enclosing_lon_arc;
+///
+/// assert_eq!(enclosing_lon_arc(&[10.0, 30.0, 20.0]), Some((10.0, 30.0)));
+/// // Either side of the antimeridian: the 20° arc across it.
+/// let (west, east) = enclosing_lon_arc(&[175.0, -175.0]).unwrap();
+/// assert_eq!((west, east), (-185.0, -175.0));
+/// assert_eq!(enclosing_lon_arc(&[]), None);
+/// ```
+#[must_use]
+pub fn enclosing_lon_arc(lons: &[f64]) -> Option<(f64, f64)> {
+    let mut wrapped: Vec<f64> = lons
+        .iter()
+        .filter(|l| !l.is_nan())
+        .map(|l| l.rem_euclid(360.0))
+        .collect();
+    if wrapped.is_empty() {
+        return None;
+    }
+    Some(enclosing_lon_arc_of_samples(&mut wrapped))
+}
+
 /// Tightest longitude span (degrees) enclosing a set of perimeter-sample
 /// longitudes, each already wrapped into `[0, 360)`. Returns
 /// `(lon_min, lon_max)` recentered so the midpoint lies in `[-180, 180]`.
@@ -872,10 +910,7 @@ fn placed_affine(projection_resolves: bool, proj: &dyn PlanarGridProjector) -> O
 /// samples directly. Every caller filters its perimeter walk down to the
 /// projectable samples and returns early when none survive, which is the check
 /// that keeps this unreachable.
-///
-/// Public since #1998, whose station map frames a set of points with it.
-#[must_use]
-pub fn enclosing_lon_arc(lons: &mut [f64]) -> (f64, f64) {
+pub(crate) fn enclosing_lon_arc_of_samples(lons: &mut [f64]) -> (f64, f64) {
     debug_assert!(!lons.is_empty(), "an arc needs at least one sample");
     lons.sort_by(|a, b| a.total_cmp(b));
     let n = lons.len();
@@ -5575,17 +5610,40 @@ mod reduced_inverse_tests {
 mod enclosing_lon_arc_tests {
     use super::enclosing_lon_arc;
 
+    /// No longitude, or only NaN, is no arc.
+    #[test]
+    fn no_longitude_is_no_arc() {
+        assert_eq!(enclosing_lon_arc(&[]), None);
+        assert_eq!(enclosing_lon_arc(&[f64::NAN]), None);
+        assert_eq!(enclosing_lon_arc(&[f64::NAN, 20.0]), Some((20.0, 20.0)));
+    }
+
+    /// A longitude is taken modulo 360, and the caller's slice is left as it
+    /// was given.
+    #[test]
+    fn longitudes_wrap_and_the_slice_is_untouched() {
+        let given = [-170.0, 190.0, 200.0, -160.0];
+        let before = given;
+        assert_eq!(
+            enclosing_lon_arc(&given),
+            enclosing_lon_arc(&[190.0, 190.0, 200.0, 200.0])
+        );
+        assert_eq!(given, before);
+        // 720 is 0 again: the arc is 350 to 360, not one that runs backwards.
+        assert_eq!(enclosing_lon_arc(&[0.0, 350.0, 720.0]), Some((-10.0, 0.0)));
+    }
+
     /// Points either side of the antimeridian enclose the short arc across
     /// it, not the long one through Greenwich.
     #[test]
     fn the_arc_crosses_the_antimeridian_when_that_is_shorter() {
         // 170 to 190 east, a 20° arc, its midpoint recentered onto -180.
-        let (min, max) = enclosing_lon_arc(&mut [170.0, 190.0, 175.0]);
+        let (min, max) = enclosing_lon_arc(&[170.0, 190.0, 175.0]).unwrap();
         assert!(
             (min + 190.0).abs() < 1e-12 && (max + 170.0).abs() < 1e-12,
             "{min} {max}"
         );
-        let (min, max) = enclosing_lon_arc(&mut [350.0, 10.0]);
+        let (min, max) = enclosing_lon_arc(&[350.0, 10.0]).unwrap();
         assert!(
             (min + 10.0).abs() < 1e-12 && (max - 10.0).abs() < 1e-12,
             "{min} {max}"
@@ -5595,7 +5653,7 @@ mod enclosing_lon_arc_tests {
     /// One sample is an arc of no width; samples on one side keep their order.
     #[test]
     fn a_single_point_and_a_plain_arc() {
-        assert_eq!(enclosing_lon_arc(&mut [42.0]), (42.0, 42.0));
-        assert_eq!(enclosing_lon_arc(&mut [30.0, 10.0, 20.0]), (10.0, 30.0));
+        assert_eq!(enclosing_lon_arc(&[42.0]), Some((42.0, 42.0)));
+        assert_eq!(enclosing_lon_arc(&[30.0, 10.0, 20.0]), Some((10.0, 30.0)));
     }
 }
