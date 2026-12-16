@@ -850,10 +850,11 @@ fn placed_affine(projection_resolves: bool, proj: &dyn PlanarGridProjector) -> O
 
 /// The narrowest arc of longitude that holds every longitude in `lons`, in
 /// degrees, as `(west, east)` with `west <= east`, or `None` when `lons` has
-/// no longitude that is a number.
+/// no finite longitude.
 ///
 /// Longitudes may be given in any range; each is taken modulo 360, so -170
-/// and 190 are the same longitude. NaN is skipped. `lons` is not changed.
+/// and 190 are the same longitude. A value that isn't finite (NaN or an
+/// infinity) is skipped. `lons` is not changed.
 ///
 /// The arc is the whole circle less the widest gap between neighboring
 /// longitudes, so for points either side of the antimeridian it is the short
@@ -877,7 +878,7 @@ fn placed_affine(projection_resolves: bool, proj: &dyn PlanarGridProjector) -> O
 pub fn enclosing_lon_arc(lons: &[f64]) -> Option<(f64, f64)> {
     let mut wrapped: Vec<f64> = lons
         .iter()
-        .filter(|l| !l.is_nan())
+        .filter(|l| l.is_finite())
         .map(|l| l.rem_euclid(360.0))
         .collect();
     if wrapped.is_empty() {
@@ -5610,12 +5611,24 @@ mod reduced_inverse_tests {
 mod enclosing_lon_arc_tests {
     use super::enclosing_lon_arc;
 
-    /// No longitude, or only NaN, is no arc.
+    /// No longitude, or only values that aren't finite, is no arc; a value
+    /// that isn't finite beside finite ones is skipped.
     #[test]
     fn no_longitude_is_no_arc() {
         assert_eq!(enclosing_lon_arc(&[]), None);
         assert_eq!(enclosing_lon_arc(&[f64::NAN]), None);
         assert_eq!(enclosing_lon_arc(&[f64::NAN, 20.0]), Some((20.0, 20.0)));
+        assert_eq!(enclosing_lon_arc(&[f64::INFINITY]), None);
+        assert_eq!(enclosing_lon_arc(&[f64::NEG_INFINITY]), None);
+        assert_eq!(enclosing_lon_arc(&[f64::INFINITY, f64::NEG_INFINITY]), None);
+        assert_eq!(
+            enclosing_lon_arc(&[f64::INFINITY, 10.0, 20.0]),
+            Some((10.0, 20.0))
+        );
+        assert_eq!(
+            enclosing_lon_arc(&[10.0, f64::NEG_INFINITY]),
+            Some((10.0, 10.0))
+        );
     }
 
     /// A longitude is taken modulo 360, and the caller's slice is left as it
