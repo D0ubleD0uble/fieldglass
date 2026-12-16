@@ -738,8 +738,59 @@ export interface Handle {
    *  arguments that call takes; the promise settles as it returns or throws.
    *  An abort of `signal` stops the work at its next row or chunk, but work
    *  that has started still settles: the caller rejects on the abort itself.
-   *  Internal: `AsyncOffThread` is its one caller. */
+   *  Internal, and no longer called: `AsyncOffThread` runs the `*Async`
+   *  methods below (#1085). */
   runOffThread(method: string, args: unknown[], signal?: AbortSignal | null): Promise<unknown>;
+  // The `*Async` methods (#1085): each long call above, run on a libuv pool
+  // thread, with its arguments and then `asyncOptions`. Each resolves to what
+  // the synchronous call returns and rejects with what it throws; see
+  // {@link AsyncOptions} for `signal`.
+  decodeAsync(index: number, options?: DecodeOptions | null, asyncOptions?: AsyncOptions | null): Promise<DecodedGrid>;
+  decodeSliceAsync(slice: SliceRequest, options?: DecodeOptions | null, asyncOptions?: AsyncOptions | null): Promise<DecodedGrid>;
+  decodeLineAsync(line: LineRequest, options?: DecodeOptions | null, asyncOptions?: AsyncOptions | null): Promise<LineResult>;
+  decodeLineCombinedAsync(
+    line: CombinedLines,
+    options?: DecodeOptions | null,
+    asyncOptions?: AsyncOptions | null,
+  ): Promise<LineResult>;
+  decodeDisplayAsync(index: number, options?: DisplayDecodeOptions | null, asyncOptions?: AsyncOptions | null): Promise<DisplayGrid>;
+  renderGridAsync(target: GridTarget, options: RenderOptions, asyncOptions?: AsyncOptions | null): Promise<RenderedGrid>;
+  renderDisplayGridAsync(
+    field: DisplayGrid,
+    fullStats: Stats | null,
+    options: RenderOptions,
+    asyncOptions?: AsyncOptions | null,
+  ): Promise<RenderedGrid>;
+  projectOverlayAsync(
+    target: GridTarget,
+    options: RenderOptions,
+    lines: Polylines,
+    asyncOptions?: AsyncOptions | null,
+  ): Promise<ProjectedOverlay>;
+  projectContoursAsync(
+    target: GridTarget,
+    options: RenderOptions,
+    spacing?: ContourSpacing | null,
+    asyncOptions?: AsyncOptions | null,
+  ): Promise<ProjectedOverlay>;
+  projectVectorsAsync(pair: VectorPair, options: RenderOptions, asyncOptions?: AsyncOptions | null): Promise<ProjectedVectors>;
+  probePixelAsync(
+    target: GridTarget,
+    options: RenderOptions,
+    px: number,
+    py: number,
+    asyncOptions?: AsyncOptions | null,
+  ): Promise<ProbeResult | null>;
+  zonalMeanAsync(target: GridTarget, asyncOptions?: AsyncOptions | null): Promise<LineResult>;
+  exportCsvAsync(field: GridField, format: "matrix" | "long", asyncOptions?: AsyncOptions | null): Promise<Uint8Array>;
+}
+
+/** The last argument of every `*Async` method (#1085). A `signal` already
+ *  aborted rejects at once with `signal.reason`, and nothing starts. An
+ *  abort while the call waits or runs stops the work at its next row or
+ *  chunk, and the call rejects with `signal.reason` once it has stopped. */
+export interface AsyncOptions {
+  signal?: AbortSignal;
 }
 
 /** A message decoded to draw, from {@link Handle.decodeDisplay} (#1082).
