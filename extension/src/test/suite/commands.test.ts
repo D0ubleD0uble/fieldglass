@@ -32,7 +32,7 @@ interface Manifest {
   contributes: {
     commands: Array<{ command: string; title: string; category?: string; icon?: string }>;
     menus: Record<string, Array<{ command: string; when?: string; group?: string }>>;
-    keybindings: Array<{ command: string; key: string; mac?: string; when?: string }>;
+    keybindings?: Array<{ command: string; key: string; mac?: string; when?: string }>;
     configuration: { title: string; properties: Record<string, { type: string; default: unknown; enum?: string[]; minimum?: number }> };
     customEditors: Array<{ viewType: string; displayName: string; priority?: string; selector: Array<{ filenamePattern: string }> }>;
     languages?: unknown;
@@ -167,9 +167,12 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
     for (const m of title) assert.ok(commands.find((c) => c.command === m.command)?.icon, `${m.command} has no icon for the title bar`);
   });
 
-  test("Export… has a keybinding, only on a map", () => {
-    const bindings = manifest().contributes.keybindings;
-    assert.deepStrictEqual(bindings, [{ command: EXPORT_COMMAND, key: "ctrl+alt+e", mac: "cmd+alt+e", when: MAP_WHEN }]);
+  test("Export… ships with no default keybinding", () => {
+    // Owner decision, 2026-12-16: Ctrl+Alt+E is AltGr+E, which types the euro
+    // sign on many layouts, and Ctrl+K E is VS Code's Focus Open Editors. The
+    // user binds a key of their own to Fieldglass: Export… if they want one.
+    const bindings = manifest().contributes.keybindings ?? [];
+    assert.deepStrictEqual(bindings.filter((b) => b.command === EXPORT_COMMAND), [], "Export… has a default keybinding");
   });
 
   test("the Export menu offers every export command, and only those", () => {
@@ -603,6 +606,7 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
         viewColumn: vscode.ViewColumn.One,
         reveal: () => undefined,
         onDidDispose: (f: () => void) => (disposed.push(f), { dispose: () => undefined }),
+        onDidChangeViewState: () => ({ dispose: () => undefined }),
         webview: {
           postMessage: async (m: Msg) => (posted.push(m), true),
           onDidReceiveMessage: (f: Listener) => (heard.push(f), { dispose: () => undefined }),

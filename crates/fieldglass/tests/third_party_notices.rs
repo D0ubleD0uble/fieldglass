@@ -121,29 +121,55 @@ fn every_crate_notice_is_in_its_published_package() {
 #[cfg(not(target_family = "wasm"))]
 const NATURAL_EARTH_CREDIT: &str = "Natural Earth 1:110m coastline, border, lake and river layers";
 
-/// Files in `extension/media/` that are this project's own, not third-party
-/// data. Anything else there must be named in the extension's NOTICE.
+/// Files in `extension/media/`, by their path under it, that are this
+/// project's own, not third-party data. Anything else there, in any folder,
+/// must be named in the extension's NOTICE. The `walkthrough/` pictures were
+/// drawn for the Get Started walkthrough (#1069); each is listed, so a file
+/// added beside them is not exempt.
 #[cfg(not(target_family = "wasm"))]
-const OWN_MEDIA: &[&str] = &["screenshot.png"];
+const OWN_MEDIA: &[&str] = &[
+    "screenshot.png",
+    "walkthrough/export.svg",
+    "walkthrough/open.svg",
+    "walkthrough/probe.svg",
+];
 
-/// Every data file the extension bundles in `media/` is named in its NOTICE,
-/// so a new layer can't ship uncredited.
+/// Every file under `dir`, by its `/`-separated path relative to `dir`.
+#[cfg(not(target_family = "wasm"))]
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        let entries = std::fs::read_dir(&next)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", next.display()));
+        for entry in entries {
+            let path = entry.expect("directory entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let relative = path.strip_prefix(dir).expect("under the folder read");
+                let parts: Vec<String> = relative
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                found.push(parts.join("/"));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Every data file the extension bundles in `media/`, in any folder, is
+/// named in its NOTICE, so a new layer can't ship uncredited.
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_extension_notice_names_every_bundled_media_file() {
     let media = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extension/media");
-    let mut files: Vec<String> = std::fs::read_dir(&media)
-        .unwrap_or_else(|e| panic!("cannot read {}: {e}", media.display()))
-        .map(|entry| {
-            entry
-                .expect("directory entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
+    let files: Vec<String> = files_under(&media)
+        .into_iter()
         .filter(|name| !OWN_MEDIA.contains(&name.as_str()))
         .collect();
-    files.sort();
     assert!(
         files.len() >= 4,
         "extension/media/ lost its Natural Earth layers? found {files:?}"
@@ -164,6 +190,30 @@ fn the_extension_notice_names_every_bundled_media_file() {
         assert!(
             media.join(own).is_file(),
             "OWN_MEDIA lists {own}, which is gone"
+        );
+    }
+}
+
+/// Every file the extension bundles in `samples/` is third-party data (the
+/// walkthrough's sample, #1069) and is named in its NOTICE. The folder's own
+/// `NOTICE.md`, which records how each sample was made, is the exception.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn the_extension_notice_names_every_bundled_sample() {
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extension/samples");
+    let files: Vec<String> = files_under(&samples)
+        .into_iter()
+        .filter(|name| name != "NOTICE.md")
+        .collect();
+    assert!(
+        !files.is_empty(),
+        "extension/samples/ lost the walkthrough's sample? found {files:?}"
+    );
+    let notice = notice_of(EXTENSION);
+    for file in &files {
+        assert!(
+            notice.contains(&format!("samples/{file}")),
+            "extension/samples/{file} ships in the VSIX and is not named in extension/NOTICE",
         );
     }
 }
