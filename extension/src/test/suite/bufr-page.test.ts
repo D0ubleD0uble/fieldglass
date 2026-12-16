@@ -120,6 +120,11 @@ const DRIVER = `
         byId(m.id).dispatchEvent(new Event('change', { bubbles: true }));
       }
       if (m.type === 'test:focus') document.querySelector(m.selector).focus();
+      // A message as if posted from m.origin, or from the page's own origin
+      // for null, as VS Code's webview host posts them.
+      if (m.type === 'test:deliver') {
+        window.dispatchEvent(new MessageEvent('message', { data: m.message, origin: m.origin === null ? window.origin : m.origin }));
+      }
       if (m.type === 'test:key') {
         document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: m.key, bubbles: true, cancelable: true }));
       }
@@ -420,6 +425,23 @@ suite("A BUFR file in the editor (#1998)", function () {
       await page.act({ type: "test:click", selector: 'button.pager[aria-label="Previous messages"]' });
       s = await page.read();
       assert.match(s.messages[0], /^Message 0 /);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test("a message from another origin is ignored", async () => {
+    const page = await openBufr("synop_compressed.bufr", fixture("synop_compressed.bufr"));
+    try {
+      const report = await page.next("report", 0);
+      const forged = { type: "report", seq: report.seq, message: 0, subset: 0, error: "forged" };
+      let s = (await page.act({ type: "test:deliver", origin: "https://example.com", message: forged })).state;
+      assert.ok(!s.reportStatus.includes("forged"), s.reportStatus);
+      assert.ok(s.rows.length > 0, "the report's table is still there");
+      // The same message from the page's own origin is heard: the channel
+      // the check guards is the one the host uses.
+      s = (await page.act({ type: "test:deliver", origin: null, message: forged })).state;
+      assert.strictEqual(s.reportStatus, "This report can't be read: forged");
     } finally {
       await page.close();
     }

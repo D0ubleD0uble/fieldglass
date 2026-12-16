@@ -588,9 +588,13 @@ canvas.addEventListener("click", (ev) => {
 // A theme change redraws in the new colors.
 new MutationObserver(() => paint()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
+// A page hears messages only from VS Code's webview host, which posts them
+// from the page's own origin. A message from any other origin is not the
+// host's, so the page does nothing with it.
 window.addEventListener("message", (ev: MessageEvent) => {
+  if (ev.origin !== window.origin) return;
   const m = ev.data as { type?: string } & Record<string, unknown>;
-  if (!m || typeof m !== "object") return;
+  if (!m || typeof m.type !== "string") return;
   if (m.type === "report") showReport(m as unknown as Parameters<typeof showReport>[0]);
   else if (m.type === "drawn") showDrawn(m as unknown as Drawn);
 });
