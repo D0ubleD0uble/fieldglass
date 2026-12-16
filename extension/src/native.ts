@@ -311,7 +311,8 @@ export interface RenderedGrid {
   truncation: SpectralTruncation | null;
   /** The values drawn in brief, the whole field's and not the window's
    *  (#1059), which the map's text for a screen reader is written from.
-   *  `null` when no grid point has a value. */
+   *  `null` when no grid point has a value, and for a display grid
+   *  ({@link Handle.renderDisplayGrid}), whose values are not the file's. */
   summary: FieldSummary | null;
 }
 
