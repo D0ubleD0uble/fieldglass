@@ -131,6 +131,13 @@ const COMPARED: &[Op] = &[
     Op::ReadView,
     Op::ViewInPng,
     Op::PngWithView,
+    // A BUFR file's reports and points (#1997): `reportMessages`, `report`,
+    // `reportElements`, `featureTypes` and `points`, compared whole.
+    Op::ReportMessages,
+    Op::Report,
+    Op::ReportElements,
+    Op::FeatureTypes,
+    Op::Points,
 ];
 
 /// The ops this host answers with the API's own DTO, so the recording is
@@ -144,6 +151,11 @@ const UNPROJECTED: &[Op] = &[
     Op::ReadView,
     Op::ViewInPng,
     Op::PngWithView,
+    Op::ReportMessages,
+    Op::Report,
+    Op::ReportElements,
+    Op::FeatureTypes,
+    Op::Points,
 ];
 
 /// The ops whose recorded keys this host answers every one of, each with the
@@ -448,6 +460,16 @@ fn observe(case: &Case) -> Option<Value> {
             .find_messages(serde_json::to_value(&args.filter).expect("a filter serializes"))
             .map(|kept| json!(kept)),
         Op::Variable => handle.variable(args.name.as_deref().expect("a variable case names it")),
+        // A BUFR file's (#1997), each exactly as the addon hands it to
+        // JavaScript, and the points request as JavaScript sends it.
+        Op::ReportMessages => handle.report_messages(),
+        Op::Report => handle.report(
+            args.index,
+            args.subset.expect("a report case names its subset"),
+        ),
+        Op::ReportElements => handle.report_elements(),
+        Op::FeatureTypes => handle.feature_types(),
+        Op::Points => handle.points(args.points.clone().unwrap_or(Value::Null)),
         Op::DecodeDisplay => handle
             .decode_display(args.index, display_options(args))
             .and_then(|display| display_value(&display)),
@@ -668,9 +690,11 @@ fn every_call_a_wrong_addressing_refusal_names_is_a_handle_method() {
         }
         checked.push(case.id.clone());
     }
+    // Four of them BUFR's (#1997): a message and a decode call on a file of
+    // reports, and a report and a points call on a message stream.
     assert_eq!(
         checked.len(),
-        8,
+        12,
         "the wrong_addressing cases reached: {checked:?}"
     );
 }

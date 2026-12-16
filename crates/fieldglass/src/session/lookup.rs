@@ -897,17 +897,30 @@ impl Session {
     /// # Errors
     ///
     /// [`Error::WrongAddressing`] for an array dataset, which holds variables:
-    /// call [`Session::variable`]. [`Error::InvalidOption`] for a condition
+    /// call [`Session::variable`]. A BUFR file's refusal names
+    /// `report_messages`. [`Error::InvalidOption`] for a condition
     /// that lists no values, or an empty one; a `level` that is not a number;
     /// a `step` that is not a step or a period; and a `typeOfLevel` eccodes
     /// never gives. A value `missing` is never refused.
     pub fn find_messages(&self, filter: &MessageFilter) -> Result<Vec<u32>, Error> {
-        if self.addressing() == Addressing::Variables {
-            return Err(wrong_addressing(
-                Addressing::Variables,
-                "find_messages",
-                "variable",
-            ));
+        match self.addressing() {
+            Addressing::Variables => {
+                return Err(wrong_addressing(
+                    Addressing::Variables,
+                    "find_messages",
+                    "variable",
+                ));
+            }
+            // A BUFR file's messages are reports, which no filter of field
+            // keys reads (#1997).
+            Addressing::Features => {
+                return Err(wrong_addressing(
+                    Addressing::Features,
+                    "find_messages",
+                    "report_messages",
+                ));
+            }
+            _ => {}
         }
         filter.check()?;
         let filter = filter.compile();
@@ -960,14 +973,26 @@ impl Session {
     /// [`Error::NoSuchVariable`] when no variable is called `name`,
     /// [`Error::AmbiguousVariable`] when its end names several and its whole
     /// names none, and [`Error::WrongAddressing`] for a message stream: call
-    /// [`Session::find_messages`].
+    /// [`Session::find_messages`]. A BUFR file's refusal names
+    /// `report_elements`.
     pub fn variable(&self, name: &str) -> Result<VariableInfo, Error> {
-        if self.addressing() == Addressing::Messages {
-            return Err(wrong_addressing(
-                Addressing::Messages,
-                "variable",
-                "find_messages",
-            ));
+        match self.addressing() {
+            Addressing::Messages => {
+                return Err(wrong_addressing(
+                    Addressing::Messages,
+                    "variable",
+                    "find_messages",
+                ));
+            }
+            // A BUFR file's elements are found by descriptor and rank (#1997).
+            Addressing::Features => {
+                return Err(wrong_addressing(
+                    Addressing::Features,
+                    "variable",
+                    "report_elements",
+                ));
+            }
+            _ => {}
         }
         variable_named(&self.variables(), name)
     }

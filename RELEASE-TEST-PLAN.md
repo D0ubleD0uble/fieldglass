@@ -1996,9 +1996,10 @@ pasted image in another program, and how the white and transparent PNGs look.
       Variable…, Export…, Export Image…, Reset View, Zoom In and the rest are
       listed. With a text file active, they are not. Failure looks like a map
       command listed on a text file, or missing on the map.
-- [ ] **Title bar and keybinding.** The editor's title bar shows an export
-      icon and a compare icon. The export icon and Ctrl+Alt+E (Cmd+Alt+E on
-      macOS) both open one list of five exports.
+- [ ] **Title bar, and no shortcut.** The editor's title bar shows an export
+      icon and a compare icon. The export icon opens one list of five
+      exports. Export… has no default shortcut: in Keyboard Shortcuts,
+      "Fieldglass: Export…" has no keybinding until you add one.
 - [ ] **priority** **Export Image… on each background.** Run it three times,
       picking Theme, White and Transparent, in a dark theme. Open each PNG in
       an image viewer that shows transparency. Theme looks as before. White is
@@ -2168,6 +2169,49 @@ ERSST `sst` map.
 itself are mouse-only until #1066. A disabled control's reason is reached by
 the reader's own cursor, not by Tab (section 31).
 
+
+## 38. Get Started, the sample file, and a file Fieldglass can't read (#1069)
+
+`extension/src/test/suite/onboarding.test.ts` holds the walkthrough's three
+steps against the commands VS Code has registered, opens the sample with the
+walkthrough's command, probes it and steps it a month on, and writes the page
+for an unknown file, an empty file and a file opened while the reader fails.
+What no test sees is the Welcome page itself: the pictures in each theme, the
+buttons running beside the map, and the real Open With picker.
+
+**`F: extension/samples/ersst_v5_2023_sst.nc`** (opened by the walkthrough),
+and any text file renamed `notes.grib2`.
+
+- [ ] **priority** **The walkthrough opens on install, with no notification.**
+      Install the VSIX into a fresh profile with the window focused. VS Code
+      opens *Get Started with Fieldglass* by itself, because its
+      `workbench.welcomePage.walkthroughs.openOnInstall` setting is on by
+      default, and no notification asks you to take a tour. Close it, then
+      reopen it: run *Welcome: Open Walkthrough…* from the Command Palette and
+      pick *Get Started with Fieldglass*. Either way it has three steps, *Open the sample file*, *Probe a value and step through
+      time*, *Export the map*, each with one button.
+- [ ] **priority** **Open Sample File.** Press it: the sample opens beside the
+      walkthrough on its map, sea surface temperature for January 2023, with
+      `sst` listed beside it. The step is ticked.
+- [ ] **Step Forward.** Click the map: the readout gives a value in °C. Go
+      back to the walkthrough and press the second step's *Step Forward*: the
+      map comes to the front if it was hidden, moves to April, and the step is
+      ticked. Do it once more with the window narrowed until the walkthrough
+      and the map share one group. Failure looks like a notification that the
+      command works on a map Fieldglass draws.
+- [ ] **Export Map.** Press the third step's button: the Export list opens on
+      the sample's map, and the step is ticked. If you bound a key to
+      *Fieldglass: Export…*, the button's tip names it.
+- [ ] **The pictures follow the theme.** Look at each step's picture in Dark
+      Modern, Light Modern, and both high contrast themes: the frame, text and
+      lists are drawn in the theme's colors, and nothing is unreadable. The
+      map's own colors stay the same in every theme.
+- [ ] **A file Fieldglass can't read.** Open `notes.grib2`: the page says
+      Fieldglass doesn't recognize its format, gives *Detected format:
+      Unknown* and its size, lists the formats Fieldglass reads, and shows its
+      first bytes. Press *Open With…*: VS Code's own list of editors opens for
+      the file. Pick *Text Editor*: the file opens as text.
+
 ---
 
 ## No manual check
@@ -2181,6 +2225,15 @@ the reader's own cursor, not by Tab (section 31).
   checks every rule against a committed fixture and eccodes' `grib_dump -O`,
   and the conformance case `grib2_rule/0/decode` holds both hosts to the
   thrown error's `rule`.
+
+- **#1997, BUFR through `Session`, the Node addon and `@fieldglass/wasm/full`.**
+  API only: the extension has no BUFR page yet (#1998), so a BUFR file still
+  opens nowhere in VS Code. `crates/fieldglass/tests/bufr_session.rs` checks
+  every report and every point of the reader's fixtures against the
+  `.values.json` eccodes 2.48 wrote, the conformance suite's `bufr/` cases
+  hold the addon's `conformance_host` and the full entry's
+  `tests/node/conformance.mjs` to one answer, and the default entry's run
+  checks it carries none of it.
 
 - **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
   extension never shows this error's text, since it asks `addressing` first.

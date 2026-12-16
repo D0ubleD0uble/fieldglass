@@ -76,13 +76,13 @@ use fieldglass_core::cf::{RenderableArray, values_out_of_range};
 use fieldglass_core::projection::LatLonParams;
 use fieldglass_core::{FieldglassError, GridGeometry};
 
-#[cfg(any(feature = "grib1", feature = "grib2"))]
+#[cfg(any(feature = "grib1", feature = "grib2", feature = "bufr"))]
 use super::wrong_addressing;
 use super::{
     Arrays, DecodeOptions, Reader, Session, array_units, axes_past_any_degree, build_field,
     physical_region,
 };
-#[cfg(any(feature = "grib1", feature = "grib2"))]
+#[cfg(any(feature = "grib1", feature = "grib2", feature = "bufr"))]
 use crate::api::Addressing;
 use crate::api::{Field, Scan};
 use crate::error::Error;
@@ -611,13 +611,15 @@ impl Session {
         variable: u32,
         called: &str,
     ) -> Result<(&Arrays, RenderableArray), Error> {
-        #[cfg(not(any(feature = "grib1", feature = "grib2")))]
+        #[cfg(not(any(feature = "grib1", feature = "grib2", feature = "bufr")))]
         let _ = called;
         match &self.reader {
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => Err(wrong_addressing(Addressing::Messages, called, "decode")),
             #[cfg(feature = "grib2")]
             Reader::Grib2(_) => Err(wrong_addressing(Addressing::Messages, called, "decode")),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(Addressing::Features, called, "report")),
             Reader::Arrays(a) => {
                 let mut vars = fieldglass_core::cf::renderable_arrays(a.source.group());
                 let count = u32::try_from(vars.len()).unwrap_or(u32::MAX);

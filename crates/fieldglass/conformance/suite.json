@@ -59132,6 +59132,6429 @@
           "rangeRefusal": null
         }
       }
+    },
+    {
+      "id": "bufr/temp/open",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "addressing": "features",
+        "count": 0,
+        "format": "bufr"
+      }
+    },
+    {
+      "id": "bufr/temp/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": 78,
+          "compressed": false,
+          "dataCategory": 2,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": 14,
+          "lengthBytes": 4525,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 31,
+          "masterTableVersionUsed": 31,
+          "observed": true,
+          "offsetBytes": 0,
+          "refusal": null,
+          "subCentre": 64,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 11,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "bufr/temp/feature_types",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "featureTypes",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        "point"
+      ]
+    },
+    {
+      "id": "bufr/tracks/open",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "addressing": "features",
+        "count": 0,
+        "format": "bufr"
+      }
+    },
+    {
+      "id": "bufr/tracks/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": 2,
+          "lengthBytes": 4244,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 0,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 1,
+          "internationalSubcategory": 2,
+          "lengthBytes": 2580,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 4244,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 2,
+          "internationalSubcategory": 2,
+          "lengthBytes": 2580,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 6824,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 3,
+          "internationalSubcategory": 2,
+          "lengthBytes": 2404,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 9404,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 4,
+          "internationalSubcategory": 2,
+          "lengthBytes": 4945,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 11808,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 5,
+          "internationalSubcategory": 2,
+          "lengthBytes": 3543,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 16753,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 6,
+          "internationalSubcategory": 2,
+          "lengthBytes": 4244,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 20296,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 7,
+          "internationalSubcategory": 2,
+          "lengthBytes": 1178,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 24540,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 8,
+          "internationalSubcategory": 2,
+          "lengthBytes": 477,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 25718,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 9,
+          "internationalSubcategory": 2,
+          "lengthBytes": 1791,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 26195,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 10,
+          "internationalSubcategory": 2,
+          "lengthBytes": 3719,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 27986,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "bufr/tracks/feature_types",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "featureTypes",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        "point"
+      ]
+    },
+    {
+      "id": "bufr/ensemble/open",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_ensemble.bufr",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "addressing": "features",
+        "count": 0,
+        "format": "bufr"
+      }
+    },
+    {
+      "id": "bufr/ensemble/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_ensemble.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 7,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": 0,
+          "lengthBytes": 6570,
+          "localSubcategory": 32,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 35,
+          "masterTableVersionUsed": 35,
+          "observed": false,
+          "offsetBytes": 0,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 3,
+          "typicalTime": {
+            "day": 12,
+            "hour": 0,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "bufr/ensemble/feature_types",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_ensemble.bufr",
+      "op": "featureTypes",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        "point"
+      ]
+    },
+    {
+      "id": "bufr/synop_compressed/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/synop_compressed.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": 4,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": 2,
+          "lengthBytes": 673,
+          "localSubcategory": 0,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 13,
+          "masterTableVersionUsed": 13,
+          "observed": true,
+          "offsetBytes": 0,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 13,
+          "typicalTime": {
+            "day": 13,
+            "hour": 12,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "bufr/synop_compressed/report_elements",
+      "fixture": "fieldglass-bufr/tests/fixtures/synop_compressed.bufr",
+      "op": "reportElements",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "elements": [
+          {
+            "element": {
+              "descriptor": 1001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "WMO block number",
+            "reports": 13,
+            "unit": "Numeric"
+          },
+          {
+            "element": {
+              "descriptor": 1002,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "WMO station number",
+            "reports": 13,
+            "unit": "Numeric"
+          },
+          {
+            "element": {
+              "descriptor": 1015,
+              "rank": 1
+            },
+            "kind": "character",
+            "name": "Station or site name",
+            "reports": 13,
+            "unit": "CCITT IA5"
+          },
+          {
+            "element": {
+              "descriptor": 2001,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Type of station",
+            "reports": 13,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 4001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Year",
+            "reports": 13,
+            "unit": "a"
+          },
+          {
+            "element": {
+              "descriptor": 4002,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Month",
+            "reports": 13,
+            "unit": "mon"
+          },
+          {
+            "element": {
+              "descriptor": 4003,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Day",
+            "reports": 13,
+            "unit": "d"
+          },
+          {
+            "element": {
+              "descriptor": 4004,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Hour",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 4005,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Minute",
+            "reports": 13,
+            "unit": "min"
+          },
+          {
+            "element": {
+              "descriptor": 5001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Latitude (high accuracy)",
+            "reports": 13,
+            "unit": "deg"
+          },
+          {
+            "element": {
+              "descriptor": 6001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Longitude (high accuracy)",
+            "reports": 13,
+            "unit": "deg"
+          },
+          {
+            "element": {
+              "descriptor": 7030,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Height of station ground above mean sea level",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 7031,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Height of barometer above mean sea level",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 10004,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Pressure",
+            "reports": 13,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 10051,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Pressure reduced to mean sea level",
+            "reports": 1,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 10061,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "3-hour pressure change",
+            "reports": 13,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 10063,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Characteristic of pressure tendency",
+            "reports": 13,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 10062,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "24-hour pressure change",
+            "reports": 0,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 7004,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Pressure",
+            "reports": 12,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 10009,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Geopotential height",
+            "reports": 12,
+            "unit": "gpm"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 13,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 12103,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Dewpoint temperature",
+            "reports": 13,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 13003,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Relative humidity",
+            "reports": 0,
+            "unit": "%"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 20001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Horizontal visibility",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 13023,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Total precipitation past 24 hours",
+            "reports": 0,
+            "unit": "kg m-2"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 4
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 0,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 20010,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Cloud cover (total)",
+            "reports": 0,
+            "unit": "%"
+          },
+          {
+            "element": {
+              "descriptor": 8002,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Vertical significance (surface observations)",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20011,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Cloud amount",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20013,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Height of base of cloud",
+            "reports": 0,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 20012,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Cloud type",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20012,
+              "rank": 2
+            },
+            "kind": "code_table",
+            "name": "Cloud type",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20012,
+              "rank": 3
+            },
+            "kind": "code_table",
+            "name": "Cloud type",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 8002,
+              "rank": 2
+            },
+            "kind": "code_table",
+            "name": "Vertical significance (surface observations)",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20054,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "True direction from which a phenomenon or clouds are moving or in which they are observed",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 8002,
+              "rank": 3
+            },
+            "kind": "code_table",
+            "name": "Vertical significance (surface observations)",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20054,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "True direction from which a phenomenon or clouds are moving or in which they are observed",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 8002,
+              "rank": 4
+            },
+            "kind": "code_table",
+            "name": "Vertical significance (surface observations)",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20054,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "True direction from which a phenomenon or clouds are moving or in which they are observed",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 8002,
+              "rank": 5
+            },
+            "kind": "code_table",
+            "name": "Vertical significance (surface observations)",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 5021,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Bearing or azimuth",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 7021,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Elevation",
+            "reports": 0,
+            "unit": "deg"
+          },
+          {
+            "element": {
+              "descriptor": 20012,
+              "rank": 4
+            },
+            "kind": "code_table",
+            "name": "Cloud type",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 5021,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Bearing or azimuth",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 7021,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Elevation",
+            "reports": 0,
+            "unit": "deg"
+          },
+          {
+            "element": {
+              "descriptor": 20062,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "State of the ground (with or without snow)",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 13013,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Total snow depth",
+            "reports": 0,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 12113,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Ground minimum temperature, past 12 hours",
+            "reports": 0,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 20003,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Present weather",
+            "reports": 13,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 20004,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Past weather (1)",
+            "reports": 13,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 20005,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Past weather (2)",
+            "reports": 13,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 14031,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Total sunshine",
+            "reports": 0,
+            "unit": "min"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 14031,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Total sunshine",
+            "reports": 0,
+            "unit": "min"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 5
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 4
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 13011,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Total precipitation/total water equivalent",
+            "reports": 13,
+            "unit": "kg m-2"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 5
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 13011,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Total precipitation/total water equivalent",
+            "reports": 0,
+            "unit": "kg m-2"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 6
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 6
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 7
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 12111,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Maximum temperature, at height and over period specified",
+            "reports": 0,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 8
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 9
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 12112,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Minimum temperature, at height and over period specified",
+            "reports": 0,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 7
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 13,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 2002,
+              "rank": 1
+            },
+            "kind": "flag_table",
+            "name": "Type of instrumentation for wind measurement",
+            "reports": 13,
+            "unit": "Flag table"
+          },
+          {
+            "element": {
+              "descriptor": 8021,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Time significance",
+            "reports": 13,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 4025,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 13,
+            "unit": "min"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 13,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11002,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Wind speed",
+            "reports": 13,
+            "unit": "m/s"
+          },
+          {
+            "element": {
+              "descriptor": 8021,
+              "rank": 2
+            },
+            "kind": "code_table",
+            "name": "Time significance",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 4025,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "min"
+          },
+          {
+            "element": {
+              "descriptor": 11043,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Maximum wind gust direction",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11041,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Maximum wind gust speed",
+            "reports": 0,
+            "unit": "m/s"
+          },
+          {
+            "element": {
+              "descriptor": 4025,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "min"
+          },
+          {
+            "element": {
+              "descriptor": 11043,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Maximum wind gust direction",
+            "reports": 0,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11041,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Maximum wind gust speed",
+            "reports": 0,
+            "unit": "m/s"
+          },
+          {
+            "element": {
+              "descriptor": 7032,
+              "rank": 8
+            },
+            "kind": "numeric",
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "reports": 0,
+            "unit": "m"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 10
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 2004,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Type of instrumentation for evaporation measurement or type of crop for which evapotranspiration is reported",
+            "reports": 0,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 13033,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Evaporation/evapotranspiration",
+            "reports": 0,
+            "unit": "kg m-2"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 11
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 14002,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Long-wave radiation, integrated over period specified",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14004,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Short-wave radiation, integrated over period specified",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14016,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Net radiation, integrated over period specified",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14028,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "GLOBAL SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14029,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "DIFFUSE SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14030,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "DIRECT SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 12
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 14002,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Long-wave radiation, integrated over period specified",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14004,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Short-wave radiation, integrated over period specified",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14016,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Net radiation, integrated over period specified",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14028,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "GLOBAL SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14029,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "DIFFUSE SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 14030,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "DIRECT SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+            "reports": 0,
+            "unit": "J m-2"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 13
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 4024,
+              "rank": 14
+            },
+            "kind": "numeric",
+            "name": "Time period or displacement",
+            "reports": 0,
+            "unit": "h"
+          },
+          {
+            "element": {
+              "descriptor": 12049,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Temperature change over specified period",
+            "reports": 0,
+            "unit": "K"
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "id": "bufr/compressed/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/compressed.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": 255,
+          "lengthBytes": 155,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 0,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 3,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 1,
+          "internationalSubcategory": 255,
+          "lengthBytes": 175,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 155,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 2,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 2,
+          "internationalSubcategory": 255,
+          "lengthBytes": 79,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 330,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 3,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 3,
+          "internationalSubcategory": 0,
+          "lengthBytes": 73,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 409,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 3,
+          "typicalTime": {
+            "day": 13,
+            "hour": 6,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 4,
+          "internationalSubcategory": 0,
+          "lengthBytes": 60,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 482,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 2,
+          "typicalTime": {
+            "day": 13,
+            "hour": 6,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 5,
+          "internationalSubcategory": 0,
+          "lengthBytes": 83,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 542,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 3,
+          "typicalTime": {
+            "day": 13,
+            "hour": 6,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 6,
+          "internationalSubcategory": 0,
+          "lengthBytes": 60,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 625,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 2,
+          "typicalTime": {
+            "day": 13,
+            "hour": 6,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 7,
+          "internationalSubcategory": 0,
+          "lengthBytes": 57,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 685,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 2,
+          "typicalTime": {
+            "day": 13,
+            "hour": 6,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": true,
+          "dataCategory": 0,
+          "edition": 4,
+          "index": 8,
+          "internationalSubcategory": 0,
+          "lengthBytes": 86,
+          "localSubcategory": 255,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 742,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 2,
+          "typicalTime": {
+            "day": 13,
+            "hour": 6,
+            "minute": 0,
+            "month": 12,
+            "second": 0,
+            "year": 2026,
+            "yearOfCentury": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "bufr/compressed/report_elements",
+      "fixture": "fieldglass-bufr/tests/fixtures/compressed.bufr",
+      "op": "reportElements",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "elements": [
+          {
+            "element": {
+              "descriptor": 1015,
+              "rank": 1
+            },
+            "kind": "character",
+            "name": "Station or site name",
+            "reports": 4,
+            "unit": "CCITT IA5"
+          },
+          {
+            "element": {
+              "descriptor": 2001,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Type of station",
+            "reports": 2,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 15,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 12103,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Dewpoint temperature",
+            "reports": 0,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 7004,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Pressure",
+            "reports": 11,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 6,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 10,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 2,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 2002,
+              "rank": 1
+            },
+            "kind": "flag_table",
+            "name": "Type of instrumentation for wind measurement",
+            "reports": 2,
+            "unit": "Flag table"
+          },
+          {
+            "element": {
+              "descriptor": 31031,
+              "rank": 1
+            },
+            "kind": "flag_table",
+            "name": "Data present indicator",
+            "reports": 3,
+            "unit": "Flag table"
+          }
+        ],
+        "skipped": [
+          {
+            "fromSubset": 0,
+            "message": 7,
+            "refusal": {
+              "descriptor": null,
+              "error": {
+                "code": "decode",
+                "detail": "parse error: subset 0: the subsets of a compressed message must share each delayed replication count, and delayed replication factor 0 31 001 gives subset 0 1 and subset 1 2",
+                "location": {
+                  "byteOffset": 685,
+                  "fieldInMessage": null,
+                  "messageIndex": 7,
+                  "section": null,
+                  "template": null,
+                  "variable": null
+                },
+                "rule": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "bufr/replications/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/replications.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": 255,
+          "lengthBytes": 69,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 0,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 1,
+          "internationalSubcategory": 255,
+          "lengthBytes": 79,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 69,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 2,
+          "internationalSubcategory": 255,
+          "lengthBytes": 65,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 148,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 3,
+          "internationalSubcategory": 255,
+          "lengthBytes": 60,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 213,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 4,
+          "internationalSubcategory": 255,
+          "lengthBytes": 77,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 273,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 5,
+          "internationalSubcategory": 255,
+          "lengthBytes": 81,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 350,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 1,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        },
+        {
+          "centre": 98,
+          "compressed": false,
+          "dataCategory": 1,
+          "edition": 4,
+          "index": 6,
+          "internationalSubcategory": 255,
+          "lengthBytes": 78,
+          "localSubcategory": 110,
+          "localTableVersion": 0,
+          "masterTable": 0,
+          "masterTableVersion": 38,
+          "masterTableVersionUsed": 38,
+          "observed": true,
+          "offsetBytes": 431,
+          "refusal": null,
+          "subCentre": 0,
+          "subsetCount": 3,
+          "typicalTime": {
+            "day": 31,
+            "hour": 0,
+            "minute": 2,
+            "month": 10,
+            "second": 0,
+            "year": 2012,
+            "yearOfCentury": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "bufr/replications/report_elements",
+      "fixture": "fieldglass-bufr/tests/fixtures/replications.bufr",
+      "op": "reportElements",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "elements": [
+          {
+            "element": {
+              "descriptor": 7004,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Pressure",
+            "reports": 8,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 6,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 4,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 7004,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Pressure",
+            "reports": 4,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 2,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 12101,
+              "rank": 4
+            },
+            "kind": "numeric",
+            "name": "Temperature/air temperature",
+            "reports": 1,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 12103,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Dewpoint temperature",
+            "reports": 7,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 7004,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Pressure",
+            "reports": 2,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 2,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 1,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 3
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 1,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 4
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 1,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 11001,
+              "rank": 5
+            },
+            "kind": "numeric",
+            "name": "Wind direction",
+            "reports": 1,
+            "unit": "degree true"
+          },
+          {
+            "element": {
+              "descriptor": 2032,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Indicator for digitization",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 8034,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Temperature/salinity measurement qualifier",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 7065,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Water pressure",
+            "reports": 1,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 8080,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Qualifier for GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 33050,
+              "rank": 1
+            },
+            "kind": "code_table",
+            "name": "Global GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 22045,
+              "rank": 1
+            },
+            "kind": "numeric",
+            "name": "Sea/water temperature",
+            "reports": 1,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 8080,
+              "rank": 2
+            },
+            "kind": "code_table",
+            "name": "Qualifier for GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 33050,
+              "rank": 2
+            },
+            "kind": "code_table",
+            "name": "Global GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 7065,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Water pressure",
+            "reports": 1,
+            "unit": "Pa"
+          },
+          {
+            "element": {
+              "descriptor": 8080,
+              "rank": 3
+            },
+            "kind": "code_table",
+            "name": "Qualifier for GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 33050,
+              "rank": 3
+            },
+            "kind": "code_table",
+            "name": "Global GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 22045,
+              "rank": 2
+            },
+            "kind": "numeric",
+            "name": "Sea/water temperature",
+            "reports": 1,
+            "unit": "K"
+          },
+          {
+            "element": {
+              "descriptor": 8080,
+              "rank": 4
+            },
+            "kind": "code_table",
+            "name": "Qualifier for GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 33050,
+              "rank": 4
+            },
+            "kind": "code_table",
+            "name": "Global GTSPP quality flag",
+            "reports": 1,
+            "unit": "Code table"
+          },
+          {
+            "element": {
+              "descriptor": 8034,
+              "rank": 2
+            },
+            "kind": "code_table",
+            "name": "Temperature/salinity measurement qualifier",
+            "reports": 1,
+            "unit": "Code table"
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "id": "bufr/synop_compressed/feature_types",
+      "fixture": "fieldglass-bufr/tests/fixtures/synop_compressed.bufr",
+      "op": "featureTypes",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        "point"
+      ]
+    },
+    {
+      "id": "bufr/synop_compressed/report/0/2",
+      "fixture": "fieldglass-bufr/tests/fixtures/synop_compressed.bufr",
+      "op": "report",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 2
+      },
+      "expect": {
+        "entries": [
+          {
+            "descriptor": 1001,
+            "kind": "element",
+            "meanings": null,
+            "name": "WMO block number",
+            "rank": 1,
+            "unit": "Numeric",
+            "value": {
+              "kind": "number",
+              "number": 37.0
+            }
+          },
+          {
+            "descriptor": 1002,
+            "kind": "element",
+            "meanings": null,
+            "name": "WMO station number",
+            "rank": 1,
+            "unit": "Numeric",
+            "value": {
+              "kind": "number",
+              "number": 682.0
+            }
+          },
+          {
+            "descriptor": 1015,
+            "kind": "element",
+            "meanings": null,
+            "name": "Station or site name",
+            "rank": 1,
+            "unit": "CCITT IA5",
+            "value": {
+              "kind": "text",
+              "text": "AMASIA  "
+            }
+          },
+          {
+            "descriptor": 2001,
+            "kind": "element",
+            "meanings": [
+              "Manned"
+            ],
+            "name": "Type of station",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 1.0
+            }
+          },
+          {
+            "descriptor": 4001,
+            "kind": "element",
+            "meanings": null,
+            "name": "Year",
+            "rank": 1,
+            "unit": "a",
+            "value": {
+              "kind": "number",
+              "number": 2026.0
+            }
+          },
+          {
+            "descriptor": 4002,
+            "kind": "element",
+            "meanings": null,
+            "name": "Month",
+            "rank": 1,
+            "unit": "mon",
+            "value": {
+              "kind": "number",
+              "number": 12.0
+            }
+          },
+          {
+            "descriptor": 4003,
+            "kind": "element",
+            "meanings": null,
+            "name": "Day",
+            "rank": 1,
+            "unit": "d",
+            "value": {
+              "kind": "number",
+              "number": 13.0
+            }
+          },
+          {
+            "descriptor": 4004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Hour",
+            "rank": 1,
+            "unit": "h",
+            "value": {
+              "kind": "number",
+              "number": 12.0
+            }
+          },
+          {
+            "descriptor": 4005,
+            "kind": "element",
+            "meanings": null,
+            "name": "Minute",
+            "rank": 1,
+            "unit": "min",
+            "value": {
+              "kind": "number",
+              "number": 0.0
+            }
+          },
+          {
+            "descriptor": 5001,
+            "kind": "element",
+            "meanings": null,
+            "name": "Latitude (high accuracy)",
+            "rank": 1,
+            "unit": "deg",
+            "value": {
+              "kind": "number",
+              "number": 40.95
+            }
+          },
+          {
+            "descriptor": 6001,
+            "kind": "element",
+            "meanings": null,
+            "name": "Longitude (high accuracy)",
+            "rank": 1,
+            "unit": "deg",
+            "value": {
+              "kind": "number",
+              "number": 43.7835
+            }
+          },
+          {
+            "descriptor": 7030,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of station ground above mean sea level",
+            "rank": 1,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 1876.0
+            }
+          },
+          {
+            "descriptor": 7031,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of barometer above mean sea level",
+            "rank": 1,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 1876.0
+            }
+          },
+          {
+            "descriptor": 10004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Pressure",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "number",
+              "number": 81210.0
+            }
+          },
+          {
+            "descriptor": 10051,
+            "kind": "element",
+            "meanings": null,
+            "name": "Pressure reduced to mean sea level",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 10061,
+            "kind": "element",
+            "meanings": null,
+            "name": "3-hour pressure change",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "number",
+              "number": -60.0
+            }
+          },
+          {
+            "descriptor": 10063,
+            "kind": "element",
+            "meanings": [
+              "Decreasing (steadily or unsteadily)"
+            ],
+            "name": "Characteristic of pressure tendency",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 7.0
+            }
+          },
+          {
+            "descriptor": 10062,
+            "kind": "element",
+            "meanings": null,
+            "name": "24-hour pressure change",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Pressure",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "number",
+              "number": 85000.0
+            }
+          },
+          {
+            "descriptor": 10009,
+            "kind": "element",
+            "meanings": null,
+            "name": "Geopotential height",
+            "rank": 1,
+            "unit": "gpm",
+            "value": {
+              "kind": "number",
+              "number": 1512.0
+            }
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 1,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 2.0
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 272.55
+            }
+          },
+          {
+            "descriptor": 12103,
+            "kind": "element",
+            "meanings": null,
+            "name": "Dewpoint temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 271.45
+            }
+          },
+          {
+            "descriptor": 13003,
+            "kind": "element",
+            "meanings": null,
+            "name": "Relative humidity",
+            "rank": 1,
+            "unit": "%",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 2,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 2.0
+            }
+          },
+          {
+            "descriptor": 20001,
+            "kind": "element",
+            "meanings": null,
+            "name": "Horizontal visibility",
+            "rank": 1,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 50000.0
+            }
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 3,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 2.0
+            }
+          },
+          {
+            "descriptor": 13023,
+            "kind": "element",
+            "meanings": null,
+            "name": "Total precipitation past 24 hours",
+            "rank": 1,
+            "unit": "kg m-2",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 4,
+            "unit": "m",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20010,
+            "kind": "element",
+            "meanings": null,
+            "name": "Cloud cover (total)",
+            "rank": 1,
+            "unit": "%",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 8002,
+            "kind": "element",
+            "meanings": null,
+            "name": "Vertical significance (surface observations)",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20011,
+            "kind": "element",
+            "meanings": null,
+            "name": "Cloud amount",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20013,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of base of cloud",
+            "rank": 1,
+            "unit": "m",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20012,
+            "kind": "element",
+            "meanings": null,
+            "name": "Cloud type",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20012,
+            "kind": "element",
+            "meanings": null,
+            "name": "Cloud type",
+            "rank": 2,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20012,
+            "kind": "element",
+            "meanings": null,
+            "name": "Cloud type",
+            "rank": 3,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "count": 0,
+            "descriptor": 101000,
+            "factor": 31001,
+            "kind": "replication",
+            "repetitions": []
+          },
+          {
+            "count": 0,
+            "descriptor": 105000,
+            "factor": 31001,
+            "kind": "replication",
+            "repetitions": []
+          },
+          {
+            "count": 3,
+            "descriptor": 102003,
+            "factor": null,
+            "kind": "replication",
+            "repetitions": [
+              [
+                {
+                  "descriptor": 8002,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Vertical significance (surface observations)",
+                  "rank": 2,
+                  "unit": "Code table",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 20054,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "True direction from which a phenomenon or clouds are moving or in which they are observed",
+                  "rank": 1,
+                  "unit": "degree true",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ],
+              [
+                {
+                  "descriptor": 8002,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Vertical significance (surface observations)",
+                  "rank": 3,
+                  "unit": "Code table",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 20054,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "True direction from which a phenomenon or clouds are moving or in which they are observed",
+                  "rank": 2,
+                  "unit": "degree true",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ],
+              [
+                {
+                  "descriptor": 8002,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Vertical significance (surface observations)",
+                  "rank": 4,
+                  "unit": "Code table",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 20054,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "True direction from which a phenomenon or clouds are moving or in which they are observed",
+                  "rank": 3,
+                  "unit": "degree true",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ]
+            ]
+          },
+          {
+            "descriptor": 8002,
+            "kind": "element",
+            "meanings": null,
+            "name": "Vertical significance (surface observations)",
+            "rank": 5,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 5021,
+            "kind": "element",
+            "meanings": null,
+            "name": "Bearing or azimuth",
+            "rank": 1,
+            "unit": "degree true",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7021,
+            "kind": "element",
+            "meanings": null,
+            "name": "Elevation",
+            "rank": 1,
+            "unit": "deg",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20012,
+            "kind": "element",
+            "meanings": null,
+            "name": "Cloud type",
+            "rank": 4,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 5021,
+            "kind": "element",
+            "meanings": null,
+            "name": "Bearing or azimuth",
+            "rank": 2,
+            "unit": "degree true",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7021,
+            "kind": "element",
+            "meanings": null,
+            "name": "Elevation",
+            "rank": 2,
+            "unit": "deg",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20062,
+            "kind": "element",
+            "meanings": null,
+            "name": "State of the ground (with or without snow)",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 13013,
+            "kind": "element",
+            "meanings": null,
+            "name": "Total snow depth",
+            "rank": 1,
+            "unit": "m",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 12113,
+            "kind": "element",
+            "meanings": null,
+            "name": "Ground minimum temperature, past 12 hours",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 20003,
+            "kind": "element",
+            "meanings": [
+              "No significant phenomenon to report, present and past weather omitted"
+            ],
+            "name": "Present weather",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 508.0
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 1,
+            "unit": "h",
+            "value": {
+              "kind": "number",
+              "number": -6.0
+            }
+          },
+          {
+            "descriptor": 20004,
+            "kind": "element",
+            "meanings": [
+              "No significant weather observed"
+            ],
+            "name": "Past weather (1)",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 10.0
+            }
+          },
+          {
+            "descriptor": 20005,
+            "kind": "element",
+            "meanings": [
+              "No significant weather observed"
+            ],
+            "name": "Past weather (2)",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 10.0
+            }
+          },
+          {
+            "count": 2,
+            "descriptor": 101002,
+            "factor": null,
+            "kind": "replication",
+            "repetitions": [
+              [
+                {
+                  "descriptor": 4024,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 2,
+                  "unit": "h",
+                  "value": {
+                    "kind": "number",
+                    "number": -1.0
+                  }
+                },
+                {
+                  "descriptor": 14031,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Total sunshine",
+                  "rank": 1,
+                  "unit": "min",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ],
+              [
+                {
+                  "descriptor": 4024,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 3,
+                  "unit": "h",
+                  "value": {
+                    "kind": "number",
+                    "number": -24.0
+                  }
+                },
+                {
+                  "descriptor": 14031,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Total sunshine",
+                  "rank": 2,
+                  "unit": "min",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ]
+            ]
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 5,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 2.0
+            }
+          },
+          {
+            "count": 2,
+            "descriptor": 102002,
+            "factor": null,
+            "kind": "replication",
+            "repetitions": [
+              [
+                {
+                  "descriptor": 4024,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 4,
+                  "unit": "h",
+                  "value": {
+                    "kind": "number",
+                    "number": -12.0
+                  }
+                },
+                {
+                  "descriptor": 13011,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Total precipitation/total water equivalent",
+                  "rank": 1,
+                  "unit": "kg m-2",
+                  "value": {
+                    "kind": "number",
+                    "number": 0.0
+                  }
+                }
+              ],
+              [
+                {
+                  "descriptor": 4024,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 5,
+                  "unit": "h",
+                  "value": {
+                    "kind": "number",
+                    "number": -1.0
+                  }
+                },
+                {
+                  "descriptor": 13011,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Total precipitation/total water equivalent",
+                  "rank": 2,
+                  "unit": "kg m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ]
+            ]
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 6,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 2.0
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 6,
+            "unit": "h",
+            "value": {
+              "kind": "number",
+              "number": -12.0
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 7,
+            "unit": "h",
+            "value": {
+              "kind": "number",
+              "number": 0.0
+            }
+          },
+          {
+            "descriptor": 12111,
+            "kind": "element",
+            "meanings": null,
+            "name": "Maximum temperature, at height and over period specified",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 8,
+            "unit": "h",
+            "value": {
+              "kind": "number",
+              "number": -12.0
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 9,
+            "unit": "h",
+            "value": {
+              "kind": "number",
+              "number": 0.0
+            }
+          },
+          {
+            "descriptor": 12112,
+            "kind": "element",
+            "meanings": null,
+            "name": "Minimum temperature, at height and over period specified",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 7,
+            "unit": "m",
+            "value": {
+              "kind": "number",
+              "number": 10.0
+            }
+          },
+          {
+            "descriptor": 2002,
+            "kind": "element",
+            "meanings": [
+              "Certified instruments"
+            ],
+            "name": "Type of instrumentation for wind measurement",
+            "rank": 1,
+            "unit": "Flag table",
+            "value": {
+              "kind": "number",
+              "number": 8.0
+            }
+          },
+          {
+            "descriptor": 8021,
+            "kind": "element",
+            "meanings": [
+              "Time averaged"
+            ],
+            "name": "Time significance",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 2.0
+            }
+          },
+          {
+            "descriptor": 4025,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 1,
+            "unit": "min",
+            "value": {
+              "kind": "number",
+              "number": -10.0
+            }
+          },
+          {
+            "descriptor": 11001,
+            "kind": "element",
+            "meanings": null,
+            "name": "Wind direction",
+            "rank": 1,
+            "unit": "degree true",
+            "value": {
+              "kind": "number",
+              "number": 10.0
+            }
+          },
+          {
+            "descriptor": 11002,
+            "kind": "element",
+            "meanings": null,
+            "name": "Wind speed",
+            "rank": 1,
+            "unit": "m/s",
+            "value": {
+              "kind": "number",
+              "number": 0.0
+            }
+          },
+          {
+            "descriptor": 8021,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time significance",
+            "rank": 2,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "count": 2,
+            "descriptor": 103002,
+            "factor": null,
+            "kind": "replication",
+            "repetitions": [
+              [
+                {
+                  "descriptor": 4025,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 2,
+                  "unit": "min",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 11043,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Maximum wind gust direction",
+                  "rank": 1,
+                  "unit": "degree true",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 11041,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Maximum wind gust speed",
+                  "rank": 1,
+                  "unit": "m/s",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ],
+              [
+                {
+                  "descriptor": 4025,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 3,
+                  "unit": "min",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 11043,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Maximum wind gust direction",
+                  "rank": 2,
+                  "unit": "degree true",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 11041,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Maximum wind gust speed",
+                  "rank": 2,
+                  "unit": "m/s",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ]
+            ]
+          },
+          {
+            "descriptor": 7032,
+            "kind": "element",
+            "meanings": null,
+            "name": "Height of sensor above local ground (or deck of marine platform)",
+            "rank": 8,
+            "unit": "m",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 10,
+            "unit": "h",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 2004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Type of instrumentation for evaporation measurement or type of crop for which evapotranspiration is reported",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 13033,
+            "kind": "element",
+            "meanings": null,
+            "name": "Evaporation/evapotranspiration",
+            "rank": 1,
+            "unit": "kg m-2",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "count": 2,
+            "descriptor": 101002,
+            "factor": null,
+            "kind": "replication",
+            "repetitions": [
+              [
+                {
+                  "descriptor": 4024,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 11,
+                  "unit": "h",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14002,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Long-wave radiation, integrated over period specified",
+                  "rank": 1,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14004,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Short-wave radiation, integrated over period specified",
+                  "rank": 1,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14016,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Net radiation, integrated over period specified",
+                  "rank": 1,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14028,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "GLOBAL SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+                  "rank": 1,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14029,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "DIFFUSE SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD",
+                  "rank": 1,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14030,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "DIRECT SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+                  "rank": 1,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ],
+              [
+                {
+                  "descriptor": 4024,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Time period or displacement",
+                  "rank": 12,
+                  "unit": "h",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14002,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Long-wave radiation, integrated over period specified",
+                  "rank": 2,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14004,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Short-wave radiation, integrated over period specified",
+                  "rank": 2,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14016,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Net radiation, integrated over period specified",
+                  "rank": 2,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14028,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "GLOBAL SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+                  "rank": 2,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14029,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "DIFFUSE SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD",
+                  "rank": 2,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                },
+                {
+                  "descriptor": 14030,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "DIRECT SOLAR RADIATION (HIGH ACCURACY), INTEGRATED OVER PERIOD S",
+                  "rank": 2,
+                  "unit": "J m-2",
+                  "value": {
+                    "kind": "missing"
+                  }
+                }
+              ]
+            ]
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 13,
+            "unit": "h",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 4024,
+            "kind": "element",
+            "meanings": null,
+            "name": "Time period or displacement",
+            "rank": 14,
+            "unit": "h",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 12049,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature change over specified period",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "missing"
+            }
+          }
+        ],
+        "message": 0,
+        "subset": 2
+      }
+    },
+    {
+      "id": "bufr/replications/report/4/0",
+      "fixture": "fieldglass-bufr/tests/fixtures/replications.bufr",
+      "op": "report",
+      "args": {
+        "index": 4,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 0
+      },
+      "expect": {
+        "entries": [
+          {
+            "count": 3,
+            "descriptor": 104000,
+            "factor": 31001,
+            "kind": "replication",
+            "repetitions": [
+              [
+                {
+                  "descriptor": 7004,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Pressure",
+                  "rank": 1,
+                  "unit": "Pa",
+                  "value": {
+                    "kind": "number",
+                    "number": 100000.0
+                  }
+                },
+                {
+                  "count": 2,
+                  "descriptor": 101000,
+                  "factor": 31001,
+                  "kind": "replication",
+                  "repetitions": [
+                    [
+                      {
+                        "descriptor": 12101,
+                        "kind": "element",
+                        "meanings": null,
+                        "name": "Temperature/air temperature",
+                        "rank": 1,
+                        "unit": "K",
+                        "value": {
+                          "kind": "number",
+                          "number": 280.1
+                        }
+                      }
+                    ],
+                    [
+                      {
+                        "descriptor": 12101,
+                        "kind": "element",
+                        "meanings": null,
+                        "name": "Temperature/air temperature",
+                        "rank": 2,
+                        "unit": "K",
+                        "value": {
+                          "kind": "number",
+                          "number": 280.2
+                        }
+                      }
+                    ]
+                  ]
+                }
+              ],
+              [
+                {
+                  "descriptor": 7004,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Pressure",
+                  "rank": 2,
+                  "unit": "Pa",
+                  "value": {
+                    "kind": "number",
+                    "number": 85000.0
+                  }
+                },
+                {
+                  "count": 0,
+                  "descriptor": 101000,
+                  "factor": 31001,
+                  "kind": "replication",
+                  "repetitions": []
+                }
+              ],
+              [
+                {
+                  "descriptor": 7004,
+                  "kind": "element",
+                  "meanings": null,
+                  "name": "Pressure",
+                  "rank": 3,
+                  "unit": "Pa",
+                  "value": {
+                    "kind": "number",
+                    "number": 70000.0
+                  }
+                },
+                {
+                  "count": 1,
+                  "descriptor": 101000,
+                  "factor": 31001,
+                  "kind": "replication",
+                  "repetitions": [
+                    [
+                      {
+                        "descriptor": 12101,
+                        "kind": "element",
+                        "meanings": null,
+                        "name": "Temperature/air temperature",
+                        "rank": 3,
+                        "unit": "K",
+                        "value": {
+                          "kind": "number",
+                          "number": 270.1
+                        }
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "descriptor": 12103,
+            "kind": "element",
+            "meanings": null,
+            "name": "Dewpoint temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 250.5
+            }
+          }
+        ],
+        "message": 4,
+        "subset": 0
+      }
+    },
+    {
+      "id": "bufr/replications/report/6/1",
+      "fixture": "fieldglass-bufr/tests/fixtures/replications.bufr",
+      "op": "report",
+      "args": {
+        "index": 6,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 1
+      },
+      "expect": {
+        "entries": [
+          {
+            "count": 0,
+            "descriptor": 101000,
+            "factor": 31001,
+            "kind": "replication",
+            "repetitions": []
+          },
+          {
+            "descriptor": 7004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Pressure",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "number",
+              "number": 85000.0
+            }
+          },
+          {
+            "descriptor": 12103,
+            "kind": "element",
+            "meanings": null,
+            "name": "Dewpoint temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 251.5
+            }
+          }
+        ],
+        "message": 6,
+        "subset": 1
+      }
+    },
+    {
+      "id": "bufr/operators/report/1/0",
+      "fixture": "fieldglass-bufr/tests/fixtures/operators.bufr",
+      "op": "report",
+      "args": {
+        "index": 1,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 0
+      },
+      "expect": {
+        "entries": [
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": -10.5
+            }
+          },
+          {
+            "descriptor": 7004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Pressure",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "number",
+              "number": -5000.0
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 2,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 0.25
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 3,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 250.0
+            }
+          }
+        ],
+        "message": 1,
+        "subset": 0
+      }
+    },
+    {
+      "id": "bufr/operators/report/4/0",
+      "fixture": "fieldglass-bufr/tests/fixtures/operators.bufr",
+      "op": "report",
+      "args": {
+        "index": 4,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 0
+      },
+      "expect": {
+        "entries": [
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 287.12
+            }
+          },
+          {
+            "descriptor": 205004,
+            "kind": "element",
+            "meanings": null,
+            "name": null,
+            "rank": null,
+            "unit": null,
+            "value": {
+              "kind": "text",
+              "text": "WMO "
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 2,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 287.13
+            }
+          },
+          {
+            "descriptor": 205002,
+            "kind": "element",
+            "meanings": null,
+            "name": null,
+            "rank": null,
+            "unit": null,
+            "value": {
+              "kind": "text",
+              "text": "ab"
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 3,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 287.14
+            }
+          }
+        ],
+        "message": 4,
+        "subset": 0
+      }
+    },
+    {
+      "id": "bufr/operators/report/5/0",
+      "fixture": "fieldglass-bufr/tests/fixtures/operators.bufr",
+      "op": "report",
+      "args": {
+        "index": 5,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 0
+      },
+      "expect": {
+        "entries": [
+          {
+            "descriptor": 63255,
+            "kind": "element",
+            "meanings": null,
+            "name": null,
+            "rank": null,
+            "unit": null,
+            "value": {
+              "bits": 20,
+              "kind": "skipped"
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 287.12
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 2,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 4000.0
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 3,
+            "unit": "K",
+            "value": {
+              "kind": "number",
+              "number": 287.14
+            }
+          }
+        ],
+        "message": 5,
+        "subset": 0
+      }
+    },
+    {
+      "id": "bufr/compressed/report/0/1",
+      "fixture": "fieldglass-bufr/tests/fixtures/compressed.bufr",
+      "op": "report",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 1
+      },
+      "expect": {
+        "entries": [
+          {
+            "descriptor": 1015,
+            "kind": "element",
+            "meanings": null,
+            "name": "Station or site name",
+            "rank": 1,
+            "unit": "CCITT IA5",
+            "value": {
+              "kind": "text",
+              "text": "BRAVO\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+            }
+          },
+          {
+            "descriptor": 2001,
+            "kind": "element",
+            "meanings": [
+              "Manned"
+            ],
+            "name": "Type of station",
+            "rank": 1,
+            "unit": "Code table",
+            "value": {
+              "kind": "number",
+              "number": 1.0
+            }
+          },
+          {
+            "descriptor": 12101,
+            "kind": "element",
+            "meanings": null,
+            "name": "Temperature/air temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 12103,
+            "kind": "element",
+            "meanings": null,
+            "name": "Dewpoint temperature",
+            "rank": 1,
+            "unit": "K",
+            "value": {
+              "kind": "missing"
+            }
+          },
+          {
+            "descriptor": 7004,
+            "kind": "element",
+            "meanings": null,
+            "name": "Pressure",
+            "rank": 1,
+            "unit": "Pa",
+            "value": {
+              "kind": "number",
+              "number": 85000.0
+            }
+          },
+          {
+            "descriptor": 11001,
+            "kind": "element",
+            "meanings": null,
+            "name": "Wind direction",
+            "rank": 1,
+            "unit": "degree true",
+            "value": {
+              "kind": "number",
+              "number": 20.0
+            }
+          }
+        ],
+        "message": 0,
+        "subset": 1
+      }
+    },
+    {
+      "id": "bufr/tracks/points/pressure",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 10051,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 10051,
+          "rank": 1
+        },
+        "lat": [
+          -7.5,
+          -11.4
+        ],
+        "lon": [
+          -170.9,
+          73.2
+        ],
+        "mask": [
+          1,
+          1
+        ],
+        "message": [
+          0,
+          1
+        ],
+        "name": "Pressure reduced to mean sea level",
+        "positionless": 9,
+        "skipped": [],
+        "stats": {
+          "max": 99900.0,
+          "min": 95700.0,
+          "validCount": 2
+        },
+        "subset": [
+          0,
+          0
+        ],
+        "unit": "Pa",
+        "values": {
+          "data": [
+            99900.0,
+            95700.0
+          ],
+          "dtype": "f32"
+        }
+      }
+    },
+    {
+      "id": "bufr/tracks/points/pressure/message_3",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 10051,
+            "rank": 1
+          },
+          "message": 3
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 10051,
+          "rank": 1
+        },
+        "lat": [],
+        "lon": [],
+        "mask": [],
+        "message": [],
+        "name": "Pressure reduced to mean sea level",
+        "positionless": 1,
+        "skipped": [],
+        "stats": {
+          "max": null,
+          "min": null,
+          "validCount": 0
+        },
+        "subset": [],
+        "unit": "Pa",
+        "values": {
+          "data": [],
+          "dtype": "f32"
+        }
+      }
+    },
+    {
+      "id": "bufr/tracks/points/wind_rank_10",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 11012,
+            "rank": 10
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 11012,
+          "rank": 10
+        },
+        "lat": [
+          -7.5,
+          -11.4
+        ],
+        "lon": [
+          -170.9,
+          73.2
+        ],
+        "mask": [
+          1,
+          1
+        ],
+        "message": [
+          0,
+          1
+        ],
+        "name": "Wind speed at 10 m",
+        "positionless": 8,
+        "skipped": [],
+        "stats": {
+          "max": 43.7,
+          "min": 27.8,
+          "validCount": 2
+        },
+        "subset": [
+          0,
+          0
+        ],
+        "unit": "m/s",
+        "values": {
+          "data": [
+            27.8,
+            43.7
+          ],
+          "dtype": "f64"
+        }
+      }
+    },
+    {
+      "id": "bufr/ensemble/points/pressure",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_ensemble.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 10051,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 10051,
+          "rank": 1
+        },
+        "lat": [],
+        "lon": [],
+        "mask": [],
+        "message": [],
+        "name": "Pressure reduced to mean sea level",
+        "positionless": 3,
+        "skipped": [],
+        "stats": {
+          "max": null,
+          "min": null,
+          "validCount": 0
+        },
+        "subset": [],
+        "unit": "Pa",
+        "values": {
+          "data": [],
+          "dtype": "f32"
+        }
+      }
+    },
+    {
+      "id": "bufr/temp/points/temperature",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 12101,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 12101,
+          "rank": 1
+        },
+        "lat": [
+          48.70488
+        ],
+        "lon": [
+          9.741
+        ],
+        "mask": [
+          1
+        ],
+        "message": [
+          0
+        ],
+        "name": "Temperature/air temperature",
+        "positionless": 0,
+        "skipped": [],
+        "stats": {
+          "max": 203.85,
+          "min": 203.85,
+          "validCount": 1
+        },
+        "subset": [
+          0
+        ],
+        "unit": "K",
+        "values": {
+          "data": [
+            203.85
+          ],
+          "dtype": "f64"
+        }
+      }
+    },
+    {
+      "id": "bufr/temp/points/temperature_40",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 12101,
+            "rank": 40
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 12101,
+          "rank": 40
+        },
+        "lat": [
+          48.70488
+        ],
+        "lon": [
+          9.741
+        ],
+        "mask": [
+          1
+        ],
+        "message": [
+          0
+        ],
+        "name": "Temperature/air temperature",
+        "positionless": 0,
+        "skipped": [],
+        "stats": {
+          "max": 201.61,
+          "min": 201.61,
+          "validCount": 1
+        },
+        "subset": [
+          0
+        ],
+        "unit": "K",
+        "values": {
+          "data": [
+            201.61
+          ],
+          "dtype": "f64"
+        }
+      }
+    },
+    {
+      "id": "bufr/synop_compressed/points/temperature",
+      "fixture": "fieldglass-bufr/tests/fixtures/synop_compressed.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 12101,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 12101,
+          "rank": 1
+        },
+        "lat": [
+          41.0243,
+          41.1167,
+          40.95,
+          40.8367,
+          40.5592,
+          40.3852,
+          40.29,
+          40.1357,
+          40.489,
+          40.2045,
+          39.6892,
+          39.5188,
+          39.5175
+        ],
+        "lon": [
+          43.8725,
+          44.2742,
+          43.7835,
+          44.434,
+          45.005,
+          43.8892,
+          44.339,
+          44.0418,
+          44.7567,
+          45.7587,
+          45.707,
+          46.0245,
+          46.3363
+        ],
+        "mask": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "message": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "name": "Temperature/air temperature",
+        "positionless": 0,
+        "skipped": [],
+        "stats": {
+          "max": 282.65,
+          "min": 269.85,
+          "validCount": 13
+        },
+        "subset": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "unit": "K",
+        "values": {
+          "data": [
+            272.45,
+            277.65,
+            272.55,
+            278.35,
+            274.75,
+            272.55,
+            274.05,
+            275.65,
+            272.65,
+            271.55,
+            269.85,
+            278.45,
+            282.65
+          ],
+          "dtype": "f64"
+        }
+      }
+    },
+    {
+      "id": "bufr/compressed/points/skipped",
+      "fixture": "fieldglass-bufr/tests/fixtures/compressed.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 12101,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "element": {
+          "descriptor": 12101,
+          "rank": 1
+        },
+        "lat": [],
+        "lon": [],
+        "mask": [],
+        "message": [],
+        "name": "Temperature/air temperature",
+        "positionless": 20,
+        "skipped": [
+          {
+            "fromSubset": 0,
+            "message": 7,
+            "refusal": {
+              "descriptor": null,
+              "error": {
+                "code": "decode",
+                "detail": "parse error: subset 0: the subsets of a compressed message must share each delayed replication count, and delayed replication factor 0 31 001 gives subset 0 1 and subset 1 2",
+                "location": {
+                  "byteOffset": 685,
+                  "fieldInMessage": null,
+                  "messageIndex": 7,
+                  "section": null,
+                  "template": null,
+                  "variable": null
+                },
+                "rule": null
+              }
+            }
+          }
+        ],
+        "stats": {
+          "max": null,
+          "min": null,
+          "validCount": 0
+        },
+        "subset": [],
+        "unit": "K",
+        "values": {
+          "data": [],
+          "dtype": "f32"
+        }
+      }
+    },
+    {
+      "id": "bufr/error/points/unknown_key",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 10051,
+            "rank": 1
+          },
+          "messages": [
+            0
+          ]
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/points/rank_0",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 10051,
+            "rank": 0
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/points/not_an_element",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 301011,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/points/text",
+      "fixture": "fieldglass-bufr/tests/fixtures/synop_compressed.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 1015,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/points/no_such_message",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 10051,
+            "rank": 1
+          },
+          "message": 11
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "no_such_message",
+          "count": 11,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 11,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/report/no_such_message",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_tracks.bufr",
+      "op": "report",
+      "args": {
+        "index": 11,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 0
+      },
+      "expect": {
+        "error": {
+          "code": "no_such_message",
+          "count": 11,
+          "hasHelp": true,
+          "hasMessage": true,
+          "index": 11,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/report/no_such_subset",
+      "fixture": "fieldglass-bufr/tests/fixtures/ecmwf_tc_ensemble.bufr",
+      "op": "report",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "subset": 3
+      },
+      "expect": {
+        "error": {
+          "code": "invalid_option",
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/message_on_reports",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "message",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "called": "message",
+          "code": "wrong_addressing",
+          "expected": "features",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "reportMessages",
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/decode_on_reports",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "decode",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": "auto",
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "called": "decode",
+          "code": "wrong_addressing",
+          "expected": "features",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "report",
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/variables_on_reports",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "variables",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "bufr/truncated/report_messages",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_temp.bufr",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": 16,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "centre": null,
+          "compressed": null,
+          "dataCategory": null,
+          "edition": 4,
+          "index": 0,
+          "internationalSubcategory": null,
+          "lengthBytes": 4525,
+          "localSubcategory": null,
+          "localTableVersion": null,
+          "masterTable": null,
+          "masterTableVersion": null,
+          "masterTableVersionUsed": null,
+          "observed": null,
+          "offsetBytes": 0,
+          "refusal": {
+            "descriptor": null,
+            "error": {
+              "code": "decode",
+              "detail": "parse error: section 0 states a length of 4525 bytes, and the source ends 16 bytes after the message starts",
+              "location": {
+                "byteOffset": 0,
+                "fieldInMessage": null,
+                "messageIndex": 0,
+                "section": null,
+                "template": null,
+                "variable": null
+              },
+              "rule": null
+            }
+          },
+          "subCentre": null,
+          "subsetCount": null,
+          "typicalTime": null
+        }
+      ]
+    },
+    {
+      "id": "bufr/synop_heading/open",
+      "fixture": "fieldglass-bufr/tests/fixtures/dwd_synop.bufr",
+      "op": "open",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported_format",
+          "hasHelp": false,
+          "hasMessage": true,
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/report_messages_on_messages",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "reportMessages",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": {
+        "error": {
+          "called": "reportMessages",
+          "code": "wrong_addressing",
+          "expected": "messages",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "message",
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "bufr/error/points_on_messages",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "points",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "points": {
+          "element": {
+            "descriptor": 12101,
+            "rank": 1
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "called": "points",
+          "code": "wrong_addressing",
+          "expected": "messages",
+          "hasHelp": false,
+          "hasMessage": true,
+          "instead": "decode",
+          "rangeRefusal": null
+        }
+      }
     }
   ]
 }

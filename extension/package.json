@@ -388,14 +388,56 @@
         "command": "fieldglass.animationLast",
         "title": "Animation: Last Step",
         "category": "Fieldglass"
+      },
+      {
+        "command": "fieldglass.openSample",
+        "title": "Open Sample File",
+        "category": "Fieldglass"
       }
     ],
-    "keybindings": [
+    "walkthroughs": [
       {
-        "command": "fieldglass.export",
-        "key": "ctrl+alt+e",
-        "mac": "cmd+alt+e",
-        "when": "activeCustomEditorId =~ /^fieldglass\\.viewer/ || activeWebviewPanelId == 'fieldglass.render'"
+        "id": "fieldglass.gettingStarted",
+        "title": "Get Started with Fieldglass",
+        "description": "Open a sea surface temperature file, read values off its map, step through its months and export what you see.",
+        "steps": [
+          {
+            "id": "openSample",
+            "title": "Open the sample file",
+            "description": "The sample is sea surface temperature from NOAA for four months of 2023. Fieldglass opens it on its map, with the file's contents beside it.\nYour own files open the same way: double-click one, or right-click it in the Explorer and choose Open in Fieldglass.\n[Open Sample File](command:toSide:fieldglass.openSample)",
+            "media": {
+              "svg": "media/walkthrough/open.svg",
+              "altText": "Fieldglass's editor: a world map of sea surface temperature, with the file's contents listed beside it."
+            },
+            "completionEvents": [
+              "onCommand:fieldglass.openSample"
+            ]
+          },
+          {
+            "id": "probeAndStep",
+            "title": "Probe a value and step through time",
+            "description": "Click the map to read the value under the pointer, with its latitude and longitude.\nThe Animate section of the map's Controls steps through the file's months, one at a time or with Play. Step Forward does the same from here or from the Command Palette.\n[Step Forward](command:fieldglass.animationForward?%7B%22recentMap%22%3Atrue%7D)",
+            "media": {
+              "svg": "media/walkthrough/probe.svg",
+              "altText": "A click on the map reads the value there, and the playback buttons step through the months."
+            },
+            "completionEvents": [
+              "onCommand:fieldglass.animationForward"
+            ]
+          },
+          {
+            "id": "export",
+            "title": "Export the map",
+            "description": "Export\u2026 in the editor's title bar saves the map as a PNG or its values as a CSV, copies the image, or saves the view to open again later.\n[Export Map](command:fieldglass.export?%7B%22recentMap%22%3Atrue%7D)",
+            "media": {
+              "svg": "media/walkthrough/export.svg",
+              "altText": "Export in the editor's title bar lists the exports: an image, the data as CSV, a copy of the image, and the view."
+            },
+            "completionEvents": [
+              "onCommand:fieldglass.export"
+            ]
+          }
+        ]
       }
     ],
     "configuration": {

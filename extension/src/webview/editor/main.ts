@@ -1,7 +1,8 @@
 // The file page's script (#1809): the headers that stay at the top as the
 // page scrolls, and the dormant P1 edit boxes. The page is the editor's only
 // for a file with nothing to draw (#1055), so it has no Render buttons. Its
-// one button is Choose Grid File…, for an ICON field whose grid isn't open. It is
+// buttons are Choose Grid File…, for an ICON field whose grid isn't open, and
+// Open With…, for a file Fieldglass can't show (#1069). It is
 // bundled into `out/webview/editor.js` (`npm run compile`), which the page
 // written by `renderHtml` in provider.ts loads under its CSP nonce, and reads
 // that page's own data from the page.
@@ -166,6 +167,11 @@ function attach() {
   // files hold it.
   document.querySelectorAll<HTMLButtonElement>('button.choose-grid').forEach((el) => {
     el.addEventListener('click', () => post({ type: 'chooseGridFile' }));
+  });
+  // A file Fieldglass can't show (#1069): the provider opens VS Code's
+  // Reopen Editor With… on this editor.
+  document.querySelectorAll<HTMLButtonElement>('button.open-with').forEach((el) => {
+    el.addEventListener('click', () => post({ type: 'openWith' }));
   });
   if (editable) {
     // Forecast-period inputs send an edit on commit (Enter / blur).

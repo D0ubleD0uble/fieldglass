@@ -74,6 +74,17 @@ SHARED: dict[str, str] = {
     "variable": "name: string",
 }
 
+# `Handle` methods the addon and the browser module's full entry bind, and the
+# default entry must not: BUFR's (#1997), which ships only in
+# `@fieldglass/wasm/full` (owner decision, 2026-12-15).
+FULL_SHARED: dict[str, str] = {
+    "reportMessages": "",
+    "report": "message: number, subset: number",
+    "reportElements": "",
+    "featureTypes": "",
+    "points": "request: PointsRequest",
+}
+
 # Exported functions both hosts have, with their parameters.
 SHARED_FUNCTIONS: dict[str, str] = {
     "open": "bytes: Uint8Array",
@@ -292,7 +303,8 @@ def check(host: str, text: str, full: bool = False) -> list[str]:
     methods = members(body)
     exported = functions(code)
 
-    for name, params in SHARED.items():
+    shared = SHARED | (FULL_SHARED if host == "napi" or full else {})
+    for name, params in shared.items():
         if name not in methods:
             problems.append(f"Handle.{name} is shared and missing")
         elif methods[name] != normalize(params):
@@ -308,7 +320,10 @@ def check(host: str, text: str, full: bool = False) -> list[str]:
             )
 
     for name in methods:
-        if name in SHARED:
+        if name in shared:
+            continue
+        if name in FULL_SHARED:
+            problems.append(f"Handle.{name} is only the full entry's; the default entry must not have it")
             continue
         if name in other_only:
             problems.append(

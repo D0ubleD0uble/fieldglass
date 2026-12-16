@@ -263,6 +263,23 @@ pub enum Op {
     /// the length of the PNG written and the view [`crate::view_in_png`] reads
     /// back from it, or the refusal. No session is opened.
     PngWithView,
+    /// [`Session::report_messages`]: every message of a BUFR file as sections
+    /// 0 to 3 describe it (#1997). Bound as `reportMessages()` on both hosts.
+    ReportMessages,
+    /// [`Session::report`] of message [`Args::index`], subset
+    /// [`Args::subset`]: one report's entries (#1997). Bound as
+    /// `report(message, subset)` on both hosts.
+    Report,
+    /// [`Session::report_elements`]: each element the reports carry, by
+    /// descriptor and rank (#1997). Bound as `reportElements()`.
+    ReportElements,
+    /// [`Session::feature_types`]: which feature types the session presents
+    /// (#1997). Bound as `featureTypes()`.
+    FeatureTypes,
+    /// [`Session::points`] of [`Args::points`], the request as a host sends
+    /// it: one element at every report with a position (#1997). Bound as
+    /// `points(request)`.
+    Points,
 }
 
 /// Everything a runner needs to reproduce one call.
@@ -400,6 +417,15 @@ pub struct Args {
     /// hundred cases before it are recorded as they were.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<Value>,
+    /// The subset of message [`Args::index`] that [`Op::Report`] reads
+    /// (#1997). Left out of a case that reads none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subset: Option<u32>,
+    /// The request [`Op::Points`] sends, as a host sends it (#1997), so a
+    /// case can pin what every host does with a key it doesn't know. Left
+    /// out of a case that sends none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub points: Option<Value>,
 }
 
 /// One case: an operation on a fixture, and what it produced.
@@ -2299,6 +2325,265 @@ pub fn cases() -> Vec<Case> {
         });
     }
     out.extend(view_cases());
+    out.extend(bufr_cases());
+    out
+}
+
+/// BUFR fixtures, relative to `crates/`.
+const BUFR: &str = "fieldglass-bufr/tests/fixtures/";
+
+/// BUFR's reports and points (#1997, ADR-0020): a message cut from DWD's
+/// radiosonde file, ECMWF's cyclone tracks (eleven uncompressed messages) and
+/// the ensemble's (one compressed message of three subsets), and the small
+/// files `fieldglass-bufr` checks its decode on. The values are eccodes'
+/// (`tests/bufr_session.rs` holds the session to each `.values.json`), and
+/// the points are what a host draws.
+///
+/// DWD's SYNOP file starts with a WMO abbreviated heading before its first
+/// `BUFR`, and, as GRIB is, BUFR is recognized by its first bytes, so its
+/// one case records the refusal the heading gets.
+fn bufr_cases() -> Vec<Case> {
+    let mut out = Vec::new();
+    let mut push = |id: &str, file: &str, op: Op, args: Args| {
+        out.push(Case {
+            id: format!("bufr/{id}"),
+            fixture: format!("{BUFR}{file}.bufr"),
+            op,
+            args,
+        });
+    };
+    let points = |request: Value| Args {
+        points: Some(request),
+        ..Args::default()
+    };
+    let key = |descriptor: u32, rank: u32| json!({ "descriptor": descriptor, "rank": rank });
+    for (tag, file) in [
+        ("temp", "dwd_temp"),
+        ("tracks", "ecmwf_tc_tracks"),
+        ("ensemble", "ecmwf_tc_ensemble"),
+    ] {
+        push(&format!("{tag}/open"), file, Op::Open, Args::default());
+        push(
+            &format!("{tag}/report_messages"),
+            file,
+            Op::ReportMessages,
+            Args::default(),
+        );
+        push(
+            &format!("{tag}/feature_types"),
+            file,
+            Op::FeatureTypes,
+            Args::default(),
+        );
+    }
+    // A real file's report runs to hundreds of entries, a track's to
+    // thousands, so the reports and listings recorded here are the small
+    // files the reader's decode is checked on, which still cover every kind
+    // of entry. `compressed` holds a message both eccodes and the reader
+    // refuse, so its listing records the refusal and its elements the skip.
+    for (tag, file) in [
+        ("synop_compressed", "synop_compressed"),
+        ("compressed", "compressed"),
+        ("replications", "replications"),
+    ] {
+        push(
+            &format!("{tag}/report_messages"),
+            file,
+            Op::ReportMessages,
+            Args::default(),
+        );
+        push(
+            &format!("{tag}/report_elements"),
+            file,
+            Op::ReportElements,
+            Args::default(),
+        );
+    }
+    push(
+        "synop_compressed/feature_types",
+        "synop_compressed",
+        Op::FeatureTypes,
+        Args::default(),
+    );
+    // Reports with each kind of entry: a station of a compressed SYNOP
+    // message; delayed replications, nested, one with a factor of 0; 2 03's
+    // new reference values, applied; 2 05's characters; an element 2 06
+    // skips; and a subset of a compressed message whose text and missing
+    // values vary.
+    for (id, file, index, subset) in [
+        ("synop_compressed/report/0/2", "synop_compressed", 0, 2),
+        ("replications/report/4/0", "replications", 4, 0),
+        ("replications/report/6/1", "replications", 6, 1),
+        ("operators/report/1/0", "operators", 1, 0),
+        ("operators/report/4/0", "operators", 4, 0),
+        ("operators/report/5/0", "operators", 5, 0),
+        ("compressed/report/0/1", "compressed", 0, 1),
+    ] {
+        push(
+            id,
+            file,
+            Op::Report,
+            Args {
+                index,
+                subset: Some(subset),
+                ..Args::default()
+            },
+        );
+    }
+    // The central pressure (0 10 051) at its first rank, over every message
+    // and over one; the wind speed at the 10th rank (0 11 012), whose reports
+    // carry fewer ranks or none in some messages; the ensemble's, from three
+    // subsets of one compressed message.
+    push(
+        "tracks/points/pressure",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(10051, 1) })),
+    );
+    push(
+        "tracks/points/pressure/message_3",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(10051, 1), "message": 3 })),
+    );
+    push(
+        "tracks/points/wind_rank_10",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(11012, 10) })),
+    );
+    push(
+        "ensemble/points/pressure",
+        "ecmwf_tc_ensemble",
+        Op::Points,
+        points(json!({ "element": key(10051, 1) })),
+    );
+    // A sounding's temperature at its first and its 40th level: one report,
+    // so one point each.
+    push(
+        "temp/points/temperature",
+        "dwd_temp",
+        Op::Points,
+        points(json!({ "element": key(12101, 1) })),
+    );
+    push(
+        "temp/points/temperature_40",
+        "dwd_temp",
+        Op::Points,
+        points(json!({ "element": key(12101, 40) })),
+    );
+    // A compressed SYNOP message's stations: thirteen points, one message.
+    push(
+        "synop_compressed/points/temperature",
+        "synop_compressed",
+        Op::Points,
+        points(json!({ "element": key(12101, 1) })),
+    );
+    // Over a file with a message refused: the rest drawn, the one skipped.
+    push(
+        "compressed/points/skipped",
+        "compressed",
+        Op::Points,
+        points(json!({ "element": key(12101, 1) })),
+    );
+
+    // Refusals a host must give in the same words.
+    push(
+        "error/points/unknown_key",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(10051, 1), "messages": [0] })),
+    );
+    push(
+        "error/points/rank_0",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(10051, 0) })),
+    );
+    push(
+        "error/points/not_an_element",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(301011, 1) })),
+    );
+    push(
+        "error/points/text",
+        "synop_compressed",
+        Op::Points,
+        points(json!({ "element": key(1015, 1) })),
+    );
+    push(
+        "error/points/no_such_message",
+        "ecmwf_tc_tracks",
+        Op::Points,
+        points(json!({ "element": key(10051, 1), "message": 11 })),
+    );
+    push(
+        "error/report/no_such_message",
+        "ecmwf_tc_tracks",
+        Op::Report,
+        Args {
+            index: 11,
+            subset: Some(0),
+            ..Args::default()
+        },
+    );
+    push(
+        "error/report/no_such_subset",
+        "ecmwf_tc_ensemble",
+        Op::Report,
+        Args {
+            index: 0,
+            subset: Some(3),
+            ..Args::default()
+        },
+    );
+    // A message call on a BUFR session, and a report call on a GRIB one.
+    push(
+        "error/message_on_reports",
+        "dwd_temp",
+        Op::Message,
+        Args::default(),
+    );
+    push(
+        "error/decode_on_reports",
+        "dwd_temp",
+        Op::Decode,
+        Args {
+            dtype: Some(Dtype::Auto),
+            ..Args::default()
+        },
+    );
+    push(
+        "variables_on_reports",
+        "dwd_temp",
+        Op::Variables,
+        Args::default(),
+    );
+    // A section 0 alone, from a file cut short: listed, with why.
+    push(
+        "truncated/report_messages",
+        "dwd_temp",
+        Op::ReportMessages,
+        Args {
+            truncate: Some(16),
+            ..Args::default()
+        },
+    );
+    // The SYNOP file starts with a WMO heading, before its first `BUFR`.
+    push("synop_heading/open", "dwd_synop", Op::Open, Args::default());
+    out.push(Case {
+        id: "bufr/error/report_messages_on_messages".to_string(),
+        fixture: format!("{G2}{}", SUBJECTS[0].1),
+        op: Op::ReportMessages,
+        args: Args::default(),
+    });
+    out.push(Case {
+        id: "bufr/error/points_on_messages".to_string(),
+        fixture: format!("{G2}{}", SUBJECTS[0].1),
+        op: Op::Points,
+        args: points(json!({ "element": key(12101, 1) })),
+    });
     out
 }
 
@@ -3542,6 +3827,24 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
                 Error::invalid_option("a variable case states its name".to_string())
             })?;
             value_of(&session.variable(name)?)
+        }
+        Op::ReportMessages => value_of(&session.report_messages()?),
+        Op::Report => {
+            let subset = case.args.subset.ok_or_else(|| {
+                Error::invalid_option("a report case states its subset".to_string())
+            })?;
+            value_of(&session.report(case.args.index, subset)?)
+        }
+        Op::ReportElements => value_of(&session.report_elements()?),
+        Op::FeatureTypes => value_of(&session.feature_types()?),
+        Op::Points => {
+            // Read as a host's binding reads what its caller sent: a key it
+            // doesn't know is `invalid_option`, as every host refuses it.
+            let sent = case.args.points.clone().unwrap_or(Value::Null);
+            let request: crate::PointsRequest = serde_json::from_value(sent).map_err(|e| {
+                Error::invalid_option(format!("could not read the points request: {e}"))
+            })?;
+            value_of(&session.points(&request)?)
         }
     };
     Ok(value)

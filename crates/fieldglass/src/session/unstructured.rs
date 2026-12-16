@@ -709,6 +709,14 @@ impl Session {
                     .with_hint("this session holds none"),
             );
         }
+        // Nor has a BUFR file, whose messages are reports (#1997).
+        #[cfg(feature = "bufr")]
+        if matches!(self.reader, Reader::Bufr(_)) {
+            return Err(
+                Error::wrong_addressing(crate::Addressing::Features, "attach_grid", None)
+                    .with_hint("this session holds none"),
+            );
+        }
         let source: Bytes = Box::new(source);
         let staged = match detect_source(&source)? {
             CoreFormat::Grib2 => {

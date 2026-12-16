@@ -26,7 +26,7 @@ def napi_file(*, extra: str = "", drop: str | None = None, swap: tuple[str, str]
               functions: str = "") -> str:
     """A napi `index.d.ts` that keeps the contract, unless told otherwise."""
     lines = []
-    for name, params in chk.SHARED.items():
+    for name, params in (chk.SHARED | chk.FULL_SHARED).items():
         if name == drop:
             continue
         if swap and name == swap[0]:
@@ -122,8 +122,30 @@ class Rules(unittest.TestCase):
         wasm = wasm.replace("export declare class Handle {", "export class Handle {")
         for name in chk.NAPI_ONLY:
             wasm = wasm.replace(f"  {name}(): unknown\n", "")
+        full = wasm
+        for name, params in chk.FULL_SHARED.items():
+            wasm = wasm.replace(f"  {name}({params}): unknown\n", "")
         self.assertEqual(chk.check("wasm", wasm), [], "the default entry has no store")
-        self.assertTrue(any("openStore is missing" in p for p in chk.check("wasm", wasm, full=True)))
+        self.assertTrue(any("openStore is missing" in p for p in chk.check("wasm", full, full=True)))
+
+    def test_the_full_entry_s_methods_are_the_addon_s_and_the_full_entry_s_alone(self):
+        # BUFR's calls (#1997): the addon and the full entry must have each, and
+        # the default entry must not.
+        napi = napi_file()
+        wasm = napi.replace("export declare function ", "export function ")
+        for name in chk.NAPI_ONLY_FUNCTIONS:
+            wasm = wasm.replace(f"export function {name}(): unknown\n", "")
+        wasm = wasm.replace("export declare class Handle {", "export class Handle {")
+        for name in chk.NAPI_ONLY:
+            wasm = wasm.replace(f"  {name}(): unknown\n", "")
+        self.assertEqual(chk.check("wasm", wasm, full=True), [])
+        default = wasm.replace("export function openStore(path: string): Handle\n", "")
+        problems = chk.check("wasm", default)
+        for name in chk.FULL_SHARED:
+            self.assertTrue(any(f"Handle.{name} is only the full entry's" in p for p in problems), problems)
+        for host, text, full in (("napi", napi, False), ("wasm", wasm, True)):
+            problems = chk.check(host, text.replace("  points(request: PointsRequest): unknown\n", ""), full)
+            self.assertTrue(any("Handle.points is shared and missing" in p for p in problems), (host, problems))
 
     def test_the_lists_do_not_overlap(self):
         shared = set(chk.SHARED)

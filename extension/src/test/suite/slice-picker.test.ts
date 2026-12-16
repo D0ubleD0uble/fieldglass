@@ -118,6 +118,7 @@ function withSlicePanel(p: FieldglassEditorProvider, open: () => void): FakePane
         return Promise.resolve(true);
       },
     },
+    onDidChangeViewState: () => ({ dispose: () => undefined }),
     onDidDispose: () => ({ dispose: () => undefined }),
     reveal: () => undefined,
     dispose: () => undefined,

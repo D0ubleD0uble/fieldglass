@@ -324,6 +324,23 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "attach_grid/one_half_attached_twice_with_other_values",
     "attach_grid/one_half_twice_in_a_file",
     "attach_grid/places_nothing",
+    // BUFR (#1997): a message or field call on a session of reports, and a
+    // report call on a GRIB one; a points request with a key no host
+    // knows, a rank of 0, a sequence for an element, a text element, or a
+    // message past the file; a report past the file or its message; and
+    // DWD's SYNOP file, whose WMO heading puts its first `BUFR` past byte 0.
+    "bufr/error/decode_on_reports",
+    "bufr/error/message_on_reports",
+    "bufr/error/points/no_such_message",
+    "bufr/error/points/not_an_element",
+    "bufr/error/points/rank_0",
+    "bufr/error/points/text",
+    "bufr/error/points/unknown_key",
+    "bufr/error/points_on_messages",
+    "bufr/error/report/no_such_message",
+    "bufr/error/report/no_such_subset",
+    "bufr/error/report_messages_on_messages",
+    "bufr/synop_heading/open",
     // A call on a closed handle (#1203).
     "closed/decode",
     "closed/variables",

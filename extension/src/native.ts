@@ -26,7 +26,7 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, ComponentFrame, DecodeOptions, DimensionInfo, DisplayDecodeOptions, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, ProbeProvenance, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical, ViewSpec } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, ComponentFrame, DecodeOptions, DimensionInfo, DisplayDecodeOptions, FeatureType, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, PointFeatures, PointsRequest, ProbeProvenance, Report, ReportElements, ReportMessage, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical, ViewSpec } from "./api.generated";
 
 export type {
   Addressing,
@@ -648,6 +648,18 @@ export interface Handle {
    *  `ambiguous_variable` with the `candidates`, an unknown name
    *  `no_such_variable`, and a message stream `wrong_addressing`. */
   variable(name: string): VariableInfo;
+  /** A BUFR file's messages as sections 0 to 3 describe them, each with why it
+   *  can't be read if it can't (#1997). Any other file throws
+   *  `wrong_addressing`. */
+  reportMessages(): ReportMessage[];
+  /** One report of a BUFR file: subset `subset` of message `message`. */
+  report(message: number, subset: number): Report;
+  /** Every element a BUFR file's reports carry, by descriptor and rank. */
+  reportElements(): ReportElements;
+  /** `["point"]` when a BUFR file's reports carry a position. */
+  featureTypes(): FeatureType[];
+  /** One element at every report of a BUFR file that has a position. */
+  points(request: PointsRequest): PointFeatures;
   /** The arrays the container holds and this build will not read (#709), each
    *  with the reader's reason and a `cause` code (#1129). */
   leftOut(): LeftOutArray[];

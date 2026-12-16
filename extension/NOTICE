@@ -459,6 +459,13 @@ The map overlays in media/ are third-party data too:
     `media/lakes-110m.json` and `media/rivers-110m.json`). Public domain; no
     notice is required. https://www.naturalearthdata.com/about/terms-of-use/
 
+The sample file in samples/ is third-party data as well:
+
+  * `samples/ersst_v5_2023_sst.nc`, four months of NOAA's Extended
+    Reconstructed Sea Surface Temperature v5 (ERSST v5) for 2023, from NOAA
+    NCEI (https://doi.org/10.7289/V5T72FNM). A work of the U.S. Government,
+    in the public domain. `samples/NOTICE.md` says how it was made.
+
 The icons on the extension's pages are Microsoft's Codicons, from the npm
 package @vscode/codicons 0.0.46-24 (https://github.com/microsoft/vscode-codicons),
 whose font is copied unchanged into `out/webview/codicons/`:

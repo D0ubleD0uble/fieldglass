@@ -385,6 +385,13 @@ impl Handle {
             fieldglass::Format::Zip => Inner::Zarr(ZarrStore::from_session(
                 fieldglass::Session::open(bytes).into_refusal()?,
             )),
+            // A BUFR file (#1997): a session addressed by features, held in
+            // the handle that holds a session, as a GeoTIFF's is. The
+            // session answers `addressing` and refuses every call of the
+            // other two modes itself.
+            fieldglass::Format::Bufr => Inner::Zarr(ZarrStore::from_session(
+                fieldglass::Session::open(bytes).into_refusal()?,
+            )),
             // Asked of the session so the refusal is the one every host gives
             // for the same bytes, with its `unsupported_format` code.
             _ => {
@@ -594,15 +601,39 @@ impl Handle {
     /// `instead`, as `Session` refuses it.
     fn messages(&self, called: &str, instead: &str) -> Result<Shared, RenderError> {
         let shared = self.inner()?;
-        if matches!(&*shared.read(), Inner::Grib1(_) | Inner::Grib2(_)) {
+        let mode = mode_of(&shared.read());
+        let instead = instead_in(&mode, instead);
+        if mode == Addressing::Messages {
             Ok(shared)
         } else {
             Err(RenderError::from(wrong_addressing(
-                Addressing::Variables,
+                mode,
                 called,
                 Some(instead),
             )))
         }
+    }
+}
+
+/// How the container `inner` holds is addressed: a store's handle holds a
+/// GeoTIFF's, a zipped store's or a BUFR file's session too, so it is asked.
+fn mode_of(inner: &Inner) -> Addressing {
+    match inner {
+        Inner::Grib1(_) | Inner::Grib2(_) => Addressing::Messages,
+        Inner::Netcdf(_) => Addressing::Variables,
+        Inner::Zarr(h) => h.session.addressing(),
+    }
+}
+
+/// The call to make instead of a message call, `instead` being the one a
+/// container of variables takes, in a session addressed by `mode`. A BUFR
+/// file's (#1997) are `Session`'s own: `report_messages` for a listing and
+/// `report` for a field.
+fn instead_in<'a>(mode: &Addressing, instead: &'a str) -> &'a str {
+    match mode {
+        Addressing::Features if matches!(instead, "variables" | "variable") => "report_messages",
+        Addressing::Features => "report",
+        _ => instead,
     }
 }
 
@@ -625,15 +656,16 @@ const NO_AXES: &str = "a message has no axes to read along";
 /// call is right, so there is no other call to make; the hint says what to
 /// pass.
 fn wrong_target(inner: &Inner, called: &str) -> RenderError {
-    let (mode, hint) = match inner {
-        Inner::Grib1(_) | Inner::Grib2(_) => (
-            Addressing::Messages,
-            "pass a message index, not a slice { variable, yDim, xDim, sliceIndices }",
-        ),
-        Inner::Netcdf(_) | Inner::Zarr(_) => (
-            Addressing::Variables,
-            "pass a slice { variable, yDim, xDim, sliceIndices }, not a message index",
-        ),
+    let mode = mode_of(inner);
+    let hint = match mode {
+        Addressing::Messages => {
+            "pass a message index, not a slice { variable, yDim, xDim, sliceIndices }"
+        }
+        Addressing::Variables => {
+            "pass a slice { variable, yDim, xDim, sliceIndices }, not a message index"
+        }
+        // A BUFR file's reports (#1997) are neither.
+        _ => "this session holds reports, which have no map target",
     };
     RenderError::from(wrong_addressing(mode, called, None).with_hint(hint))
 }
@@ -964,6 +996,12 @@ impl RequestType for PaletteSubject {
     }
 }
 
+impl RequestType for fieldglass::PointsRequest {
+    fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
+        serde_json::from_value(value)
+    }
+}
+
 impl RequestType for MessageFilter {
     fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         serde_json::from_value(value)
@@ -1151,14 +1189,15 @@ impl Handle {
         drop(share);
     }
 
-    /// `"grib1"`, `"grib2"`, `"netcdf"`, `"zarr"` or `"geotiff"`.
+    /// `"grib1"`, `"grib2"`, `"netcdf"`, `"zarr"`, `"geotiff"` or `"bufr"`.
     #[napi(js_name = "format", ts_return_type = "SourceFormat")]
     pub fn format_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
         self.format().map_err(|e| e.throw(&env))
     }
 
     /// `"messages"` for a GRIB file, `"variables"` for a NetCDF file or a
-    /// store. Ask this first: it says which calls apply.
+    /// store, `"features"` for a BUFR file. Ask this first: it says which
+    /// calls apply.
     #[napi(js_name = "addressing", ts_return_type = "Addressing")]
     pub fn addressing_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
         self.addressing().map_err(|e| e.throw(&env))
@@ -1371,6 +1410,56 @@ impl Handle {
     #[napi(js_name = "variable", ts_return_type = "VariableInfo")]
     pub fn variable_for_js(&self, env: Env, name: String) -> napi::Result<serde_json::Value> {
         self.variable(&name).map_err(|e| e.throw(&env))
+    }
+
+    /// Every message of a BUFR file as its sections 0 to 3 describe it, the
+    /// API's `ReportMessage[]` as the browser module's `reportMessages()`
+    /// returns it (#1997): a message that can't be read is listed with its
+    /// `refusal`. A GRIB, NetCDF or other container throws
+    /// `wrong_addressing`.
+    #[napi(js_name = "reportMessages", ts_return_type = "ReportMessage[]")]
+    pub fn report_messages_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
+        self.report_messages().map_err(|e| e.throw(&env))
+    }
+
+    /// Subset `subset` of BUFR message `message`, both from 0: one report's
+    /// entries, the API's `Report` (#1997). A message past the file throws
+    /// `no_such_message`, a subset past the message's `invalid_option`.
+    #[napi(js_name = "report", ts_return_type = "Report")]
+    pub fn report_for_js(
+        &self,
+        env: Env,
+        message: u32,
+        subset: u32,
+    ) -> napi::Result<serde_json::Value> {
+        self.report(message, subset).map_err(|e| e.throw(&env))
+    }
+
+    /// The elements a BUFR file's reports carry, by descriptor and rank, the
+    /// API's `ReportElements` (#1997).
+    #[napi(js_name = "reportElements", ts_return_type = "ReportElements")]
+    pub fn report_elements_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
+        self.report_elements().map_err(|e| e.throw(&env))
+    }
+
+    /// Which feature types a BUFR file presents, the API's `FeatureType[]`:
+    /// `["point"]` when its reports carry a position (#1997).
+    #[napi(js_name = "featureTypes", ts_return_type = "FeatureType[]")]
+    pub fn feature_types_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
+        self.feature_types().map_err(|e| e.throw(&env))
+    }
+
+    /// One element at every report of a BUFR file that has a position, the
+    /// API's `PointFeatures`, from `request`, `{ element: { descriptor, rank
+    /// }, message? }` (#1997). An unknown key, a key that is no element, a
+    /// rank of 0 or a text element throws `invalid_option`.
+    #[napi(js_name = "points", ts_return_type = "PointFeatures")]
+    pub fn points_for_js(
+        &self,
+        env: Env,
+        #[napi(ts_arg_type = "PointsRequest")] request: serde_json::Value,
+    ) -> napi::Result<serde_json::Value> {
+        self.points(request).map_err(|e| e.throw(&env))
     }
 
     /// A NetCDF file's dimensions, global attributes and variables, for the
@@ -1726,10 +1815,7 @@ impl Handle {
 
     /// See `addressing_for_js`.
     pub(crate) fn addressing(&self) -> Result<serde_json::Value, RenderError> {
-        let addressing = match &*self.inner()?.read() {
-            Inner::Grib1(_) | Inner::Grib2(_) => Addressing::Messages,
-            Inner::Netcdf(_) | Inner::Zarr(_) => Addressing::Variables,
-        };
+        let addressing = mode_of(&self.inner()?.read());
         to_js(serde_json::to_value(addressing))
     }
 
@@ -1800,10 +1886,11 @@ impl Handle {
         let stream = match &mut *inner {
             Inner::Grib1(h) => &mut h.stream,
             Inner::Grib2(h) => &mut h.stream,
-            // As `Session::attach_grid` refuses a container of variables.
-            Inner::Netcdf(_) | Inner::Zarr(_) => {
+            // As `Session::attach_grid` refuses a container of variables, or
+            // a BUFR file's reports (#1997).
+            other @ (Inner::Netcdf(_) | Inner::Zarr(_)) => {
                 return Err(RenderError::from(
-                    wrong_addressing(Addressing::Variables, "attach_grid", None)
+                    wrong_addressing(mode_of(other), "attach_grid", None)
                         .with_hint("this session holds none"),
                 ));
             }
@@ -1880,6 +1967,74 @@ impl Handle {
         to_js(serde_json::to_value(dimensions))
     }
 
+    /// `call` on the handle's session, whatever it holds: a BUFR file's
+    /// answers it, and every other refuses it in `Session`'s words (#1997).
+    ///
+    /// A NetCDF file is refused here, as `Session` refuses a container of
+    /// variables, with `called` and `instead`, and without opening its store:
+    /// a file whose store can't be read still answers `wrong_addressing` for a
+    /// call of the other mode, not the store's own error.
+    fn on_session(
+        &self,
+        called: &str,
+        instead: Option<&str>,
+        call: impl FnOnce(&fieldglass::Session) -> Result<serde_json::Value, RenderError>,
+    ) -> Result<serde_json::Value, RenderError> {
+        match &*self.inner()?.read() {
+            Inner::Grib1(h) => call(&h.stream.session),
+            Inner::Grib2(h) => call(&h.stream.session),
+            Inner::Netcdf(_) => Err(RenderError::from(wrong_addressing(
+                Addressing::Variables,
+                called,
+                instead,
+            ))),
+            Inner::Zarr(h) => call(&h.session),
+        }
+    }
+
+    /// See `report_messages_for_js`.
+    pub(crate) fn report_messages(&self) -> Result<serde_json::Value, RenderError> {
+        self.on_session("report_messages", Some("variables"), |s| {
+            to_js(serde_json::to_value(s.report_messages()?))
+        })
+    }
+
+    /// See `report_for_js`.
+    pub(crate) fn report(
+        &self,
+        message: u32,
+        subset: u32,
+    ) -> Result<serde_json::Value, RenderError> {
+        self.on_session("report", Some("decode_slice"), |s| {
+            to_js(serde_json::to_value(s.report(message, subset)?))
+        })
+    }
+
+    /// See `report_elements_for_js`.
+    pub(crate) fn report_elements(&self) -> Result<serde_json::Value, RenderError> {
+        self.on_session("report_elements", Some("variables"), |s| {
+            to_js(serde_json::to_value(s.report_elements()?))
+        })
+    }
+
+    /// See `feature_types_for_js`.
+    pub(crate) fn feature_types(&self) -> Result<serde_json::Value, RenderError> {
+        self.on_session("feature_types", None, |s| {
+            to_js(serde_json::to_value(s.feature_types()?))
+        })
+    }
+
+    /// See `points_for_js`.
+    pub(crate) fn points(
+        &self,
+        request: serde_json::Value,
+    ) -> Result<serde_json::Value, RenderError> {
+        let request: fieldglass::PointsRequest = read_request(request, "points request")?;
+        self.on_session("points", Some("decode_slice"), |s| {
+            to_js(serde_json::to_value(s.points(&request)?))
+        })
+    }
+
     /// See `vector_pairing_for_js`.
     pub(crate) fn vector_pairing(&self, u: u32, v: u32) -> Result<serde_json::Value, RenderError> {
         let pairing = match &*self.inner()?.read() {
@@ -1954,12 +2109,12 @@ impl Handle {
         options: Option<serde_json::Value>,
     ) -> Result<DecodedGrid, RenderError> {
         let options = decode_options(options)?;
-        on_messages!(&*self.inner()?.read(), |h| h.decode(index, &options)).ok_or_else(|| {
-            RenderError::from(wrong_addressing(
-                Addressing::Variables,
-                "decode",
-                Some("decode_slice"),
-            ))
+        let inner = self.inner()?;
+        let inner = inner.read();
+        on_messages!(&*inner, |h| h.decode(index, &options)).ok_or_else(|| {
+            let mode = mode_of(&inner);
+            let instead = instead_in(&mode, "decode_slice");
+            RenderError::from(wrong_addressing(mode, "decode", Some(instead)))
         })?
     }
 
@@ -4407,6 +4562,56 @@ mod tests {
             handle.vector_mismatch(0, 1).expect_err("closed"),
         ] {
             assert_eq!(code(&e), Some("closed"), "{e}");
+        }
+    }
+
+    /// BUFR's calls on a NetCDF file are refused as `Session` refuses them on
+    /// a container of variables (#1997), with the same `called` and `instead`,
+    /// whether or not the file's store opened: one whose session refused it
+    /// still answers `wrong_addressing`, not the store's own error.
+    #[test]
+    fn a_feature_call_on_a_netcdf_file_is_wrong_addressing_with_or_without_its_store() {
+        let mut storeless = NetcdfFile::from_vec(ERSST.to_vec()).expect("opens");
+        storeless.store = Err(Error::invalid_option("a store this test refused"));
+        let handles = [
+            Handle::from_vec(ERSST.to_vec()).expect("opens"),
+            Handle {
+                inner: shared(Inner::Netcdf(Box::new(storeless))),
+            },
+        ];
+        for (which, handle) in handles.iter().enumerate() {
+            let request = json!({ "element": { "descriptor": 12101, "rank": 1 } });
+            let refusals = [
+                (
+                    "report_messages",
+                    Some("variables"),
+                    handle.report_messages(),
+                ),
+                ("report", Some("decode_slice"), handle.report(0, 0)),
+                (
+                    "report_elements",
+                    Some("variables"),
+                    handle.report_elements(),
+                ),
+                ("feature_types", None, handle.feature_types()),
+                ("points", Some("decode_slice"), handle.points(request)),
+            ];
+            for (called, instead, result) in refusals {
+                let e = result.expect_err(called);
+                match e.api() {
+                    Some(Error::WrongAddressing {
+                        expected,
+                        called: said,
+                        instead: told,
+                        ..
+                    }) => {
+                        assert_eq!(expected, "variables", "{which} {called}");
+                        assert_eq!(said, called, "{which}");
+                        assert_eq!(told.as_deref(), instead, "{which} {called}");
+                    }
+                    other => panic!("{which} {called}: {other:?}"),
+                }
+            }
         }
     }
 }

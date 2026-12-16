@@ -51,6 +51,10 @@ macro_rules! api_type {
         )*
     };
 }
+// The BUFR session's wire types (#1997) live with the calls that return them,
+// in a module behind the `bufr` feature, and take the same derives.
+#[cfg(feature = "bufr")]
+pub(crate) use api_type;
 
 api_type! {
     /// The container a session was opened from.
@@ -92,21 +96,27 @@ api_type! {
         /// (#1980, behind the `geotiff` feature).
         #[serde(rename = "geotiff")]
         GeoTiff,
+        /// A WMO FM 94 BUFR file of observations, editions 3 and 4, read as
+        /// reports rather than fields (#1997, behind the `bufr` feature).
+        Bufr,
     }
 
-    /// How a container is addressed: what a caller asks for to get a field.
+    /// How a container is addressed: what a caller asks for.
     ///
-    /// The two shapes are not a detail of the format, they are what the format
-    /// *is*. GRIB is a stream of self-describing messages, so a message index
-    /// is the whole address. NetCDF and Zarr hold named variables of two or
-    /// more dimensions, so a field is a variable plus which axes are the
+    /// The three shapes are not a detail of the format, they are what the
+    /// format *is*. GRIB is a stream of self-describing messages, so a message
+    /// index is the whole address. NetCDF and Zarr hold named variables of two
+    /// or more dimensions, so a field is a variable plus which axes are the
     /// horizontal pair plus where the caller is standing on the others — four
-    /// things, and no ordering of them is more natural than another.
+    /// things, and no ordering of them is more natural than another. BUFR holds
+    /// observations, not grids: reports, each a tree of named values, and the
+    /// features they describe, such as stations on a map (ADR-0020).
     ///
-    /// A host asks this once, on open, and then knows which half of
+    /// A host asks this once, on open, and then knows which part of
     /// [`crate::Session`] applies. Everything downstream of a decode —
     /// `render`, `probe`, `contours`, `combine`, `warp`, `palette` — takes a
-    /// [`Field`] and is the same for both.
+    /// [`Field`] and is the same for messages and variables. A session
+    /// addressed by features has no field.
     #[serde(rename_all = "snake_case")]
     pub enum Addressing {
         /// A flat list of messages: [`crate::Session::count`],
@@ -116,6 +126,10 @@ api_type! {
         /// [`crate::Session::variables`], [`crate::Session::dimensions`],
         /// [`crate::Session::decode_slice`].
         Variables,
+        /// Reports and the features they describe (#1997): the session's
+        /// `report_messages`, `report`, `report_elements`, `feature_types`
+        /// and `points`, which a build has with the `bufr` feature.
+        Features,
     }
 
     /// One dimension of an array dataset, as the file names it.
