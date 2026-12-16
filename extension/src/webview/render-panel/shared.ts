@@ -75,6 +75,20 @@ export interface PanelPageData {
   /** Whether a GRIB message in the file can be the drawn one's V component:
    *  another message on its grid (#1856). */
   vOffered: boolean;
+  /** What the page starts from when it has no view of its own: the user's
+   *  settings (#1062). */
+  defaults: MapDefaults | null;
+}
+
+/** What a newly opened map starts from, from the user's settings (#1062):
+ *  the projection, as the picker's option values are spelled, and which of
+ *  the coastlines, borders and graticule are on. The page reads it once,
+ *  and only when it has no view of its own. */
+export interface MapDefaults {
+  projection: string;
+  coastlines: boolean;
+  borders: boolean;
+  graticule: boolean;
 }
 
 /** What the Vectors row says of a message whose u/v run along its grid's axes
@@ -2118,4 +2132,126 @@ export function composeVectorMismatchNote(
     parts.push("U is " + mismatch.derivedForecast[0] + " and V " + mismatch.derivedForecast[1] + ".");
   }
   return parts.join(" ");
+}
+
+// --- Commands (#1062) -------------------------------------------------
+// Every action the panel offers as a button is also a command, so the
+// palette, a keybinding or a walkthrough can run it. The provider asks the
+// active panel's page to run one (`runCommand`), and the page runs it as
+// the button would, refusals and all.
+
+/** What a command asks of the page. */
+export type PanelAction =
+  | "exportImage"
+  | "exportCsv"
+  | "copyImage"
+  | "copyView"
+  | "saveView"
+  | "compare"
+  | "probeValue"
+  | "resetView"
+  | "zoomIn"
+  | "zoomOut"
+  | "toggleControls"
+  | "toggleContents"
+  | "openInNewPanel"
+  | "cancel"
+  | "animationPlayPause"
+  | "animationFirst"
+  | "animationBack"
+  | "animationForward"
+  | "animationLast"
+  | "listFields"
+  | "drawField";
+
+/** Every {@link PanelAction}, for a check of a message's action. */
+export const PANEL_ACTIONS: readonly PanelAction[] = [
+  "exportImage",
+  "exportCsv",
+  "copyImage",
+  "copyView",
+  "saveView",
+  "compare",
+  "probeValue",
+  "resetView",
+  "zoomIn",
+  "zoomOut",
+  "toggleControls",
+  "toggleContents",
+  "openInNewPanel",
+  "cancel",
+  "animationPlayPause",
+  "animationFirst",
+  "animationBack",
+  "animationForward",
+  "animationLast",
+  "listFields",
+  "drawField",
+];
+
+/** What the animation commands say on a panel with no animation. */
+export const NO_ANIMATION =
+  "This panel has no animation. A NetCDF or Zarr variable animates along a dimension with more than one step.";
+
+/** The actions the page runs by pressing one of its own buttons, by the
+ *  button's id, and what to say when the panel has no such button. */
+export const BUTTON_ACTIONS: Readonly<Partial<Record<PanelAction, { button: string; missing: string }>>> = {
+  exportCsv: { button: "export-csv", missing: "This panel has no Export CSV." },
+  copyView: { button: "copy-view", missing: "This panel has no Copy View as JSON." },
+  saveView: { button: "save-view", missing: "This panel has no Save View." },
+  resetView: { button: "zoom-reset", missing: "This panel has no view to reset." },
+  zoomIn: { button: "zoom-in", missing: "This panel has no zoom." },
+  zoomOut: { button: "zoom-out", missing: "This panel has no zoom." },
+  toggleControls: { button: "drawer-toggle", missing: "This panel has no controls to show or hide." },
+  toggleContents: {
+    button: "inventory-toggle",
+    missing: "This panel has no list of the file's contents. The file's own editor has one.",
+  },
+  openInNewPanel: {
+    button: "open-new-panel",
+    missing: "This panel is already a panel of its own. Open in New Panel is on a file's editor.",
+  },
+  cancel: { button: "cancel-work", missing: "Nothing is being drawn now." },
+  animationPlayPause: { button: "anim-play", missing: NO_ANIMATION },
+  animationFirst: { button: "anim-first", missing: NO_ANIMATION },
+  animationBack: { button: "anim-back", missing: NO_ANIMATION },
+  animationForward: { button: "anim-forward", missing: NO_ANIMATION },
+  animationLast: { button: "anim-last", missing: NO_ANIMATION },
+};
+
+/** A PNG's background (owner decision on #1068): the theme's, as on
+ *  screen, where the map area takes the editor's background and the rest
+ *  is white; white throughout; or transparent throughout. */
+export type ExportBackground = "theme" | "white" | "transparent";
+
+export const EXPORT_BACKGROUNDS: readonly ExportBackground[] = ["theme", "white", "transparent"];
+
+/** Whether `v` is one of {@link EXPORT_BACKGROUNDS}. */
+export function isExportBackground(v: unknown): v is ExportBackground {
+  return typeof v === "string" && (EXPORT_BACKGROUNDS as readonly string[]).includes(v);
+}
+
+/** How a PNG on `background` is filled: the page around the map and the
+ *  map area itself (`null` leaves them transparent), the ring drawn round
+ *  its text so dark text reads on whatever the PNG is laid over (`null`
+ *  for none), and what the color bar's no-data swatch is filled with,
+ *  which is what a cell with no value shows in the PNG. `themed` is the
+ *  editor's background. */
+export function exportBackdrop(
+  background: ExportBackground,
+  themed: string,
+): { page: string | null; map: string | null; halo: string | null; noData: string } {
+  if (background === "white") return { page: "#ffffff", map: "#ffffff", halo: null, noData: "#ffffff" };
+  if (background === "transparent") return { page: null, map: null, halo: "#ffffff", noData: "rgba(0, 0, 0, 0)" };
+  return { page: "#ffffff", map: themed, halo: null, noData: themed };
+}
+
+/** A field the page can draw, as Render Variable… offers it: `key` names
+ *  it back to the page, `label` and `description` are the list row's name
+ *  and summary (units, shape), and `current` marks the one drawn. */
+export interface FieldChoice {
+  key: string;
+  label: string;
+  description: string;
+  current: boolean;
 }

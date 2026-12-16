@@ -14,6 +14,7 @@ import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import { notYetReason } from "./grid-names";
 import { INVENTORY_CSS } from "./inventory";
+import { mapDefaults } from "./settings";
 import { steppedWidthCss } from "./stepped-width";
 import type { PickerColormap } from "./color-tables";
 import type { ViewSource } from "./webview/render-panel/view-record";
@@ -1091,6 +1092,7 @@ export function renderImagePanelHtml(
     messageKey: slice || picking ? null : compareFields?.find((f) => f.index === meta.index)?.key ?? null,
     source: extra.source ?? null,
     vOffered: !slice && (compareFields ?? []).length >= 2 && !(compareFields ?? []).every((f) => f.notV),
+    defaults: mapDefaults(),
   };
   const script = pageScriptTags(webview, cspNonce, "render-panel", data);
   const viewer = extra.inventory !== undefined;

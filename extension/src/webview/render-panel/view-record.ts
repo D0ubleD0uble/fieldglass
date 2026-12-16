@@ -35,7 +35,7 @@ import type {
   ViewSelection as SpecSelection,
   ViewSpec,
 } from "../../api.generated";
-import { isWorldProjection } from "./shared";
+import { isWorldProjection, type MapDefaults } from "./shared";
 
 /** The record version this build writes and reads. */
 export const VIEW_RECORD_VERSION = 1;
@@ -192,6 +192,10 @@ export interface ViewRecord {
     pausedRange?: number[];
     pausedPage?: number;
     focusAfterPick?: boolean;
+    /** A difference with another open map that Compare With… chose (#1070):
+     *  the operation, the host's name for that map, and the words the page
+     *  names it by. Not part of a view: it names a panel, not a file. */
+    compareWith?: { op: string; view: string; caption: string };
   };
 }
 
@@ -489,6 +493,22 @@ export function shareableView(record: ViewRecord): ViewRecord {
   const out = { ...record };
   delete out.page;
   return out;
+}
+
+/** The view a page with none of its own starts from (#1062): the user's
+ *  default projection and overlays, restored as a saved view is, so a
+ *  setting reaches every control a saved choice would. `null` when every
+ *  setting is the page's own default, so nothing changes. */
+export function defaultsRecord(d: MapDefaults | null): ViewRecord | null {
+  if (!d) return null;
+  const record: ViewRecord = { version: VIEW_RECORD_VERSION };
+  if (d.projection !== "source") record.projection = { target: d.projection };
+  const layers: Record<string, SavedLayer> = {};
+  if (d.coastlines) layers.coastline = { on: true };
+  if (d.borders) layers.borders = { on: true };
+  if (d.graticule) layers.graticule = { on: true };
+  if (Object.keys(layers).length > 0) record.overlays = { layers };
+  return record.projection || record.overlays ? record : null;
 }
 
 /** The ViewSpec version this build writes (ADR-0023): Rust's
@@ -827,6 +847,15 @@ export function recordOfView(spec: ViewSpec, variables?: readonly RecordVariable
   return record;
 }
 
+/** A difference with another map as a page saved it (#1070), or
+ *  `undefined` for anything else. */
+function crossRider(v: unknown): { op: string; view: string; caption: string } | undefined {
+  const c = v as { op?: unknown; view?: unknown; caption?: unknown } | null | undefined;
+  return c && typeof c.op === "string" && typeof c.view === "string" && typeof c.caption === "string"
+    ? { op: c.op, view: c.view, caption: c.caption }
+    : undefined;
+}
+
 /** A state saved before #1065, read into this version's groups. Its keys
  *  were the controls' own, at the top level. */
 function fromLegacy(s: Obj, variables?: readonly RecordVariable[]): ViewRecord {
@@ -900,6 +929,7 @@ function fromLegacy(s: Obj, variables?: readonly RecordVariable[]): ViewRecord {
       pausedRange: Array.isArray(s.pausedRange) ? (s.pausedRange as number[]) : undefined,
       pausedPage: typeof s.pausedPage === "number" ? s.pausedPage : undefined,
       focusAfterPick: bool(s.focusAfterPick),
+      compareWith: crossRider(s.compareWith),
     }),
   };
   // The slice was held by position, with the variable's name beside it

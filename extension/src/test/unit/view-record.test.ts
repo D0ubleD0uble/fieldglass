@@ -8,6 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import {
+  defaultsRecord,
   dimensionKeys,
   IDENTITY_KEYS,
   recordOfView,
@@ -625,5 +626,36 @@ suite("A saved record as a ViewSpec (#1528)", () => {
     assert.deepStrictEqual(world.projection, { target: "robinson", worldMeridian: "150" });
     const polar = recordOfView({ projection: { target: "polar_stereographic", preset: "north", centerLon: 10 } });
     assert.deepStrictEqual(polar.projection, { target: "polar_stereographic", polarPreset: "north", centralMeridian: "10" });
+  });
+});
+
+// The view a page with none of its own starts from: the user's settings
+// (#1062), as a saved view the page restores.
+suite("Default view from the settings (#1062)", () => {
+  const off = { projection: "source", coastlines: false, borders: false, graticule: false };
+
+  test("is nothing when every setting is the page's own default", () => {
+    assert.strictEqual(defaultsRecord(null), null);
+    assert.strictEqual(defaultsRecord(off), null);
+  });
+
+  test("names the projection and the overlays turned on, and nothing else", () => {
+    assert.deepStrictEqual(defaultsRecord({ ...off, projection: "mollweide" }), {
+      version: VIEW_RECORD_VERSION,
+      projection: { target: "mollweide" },
+    });
+    assert.deepStrictEqual(defaultsRecord({ ...off, coastlines: true, graticule: true }), {
+      version: VIEW_RECORD_VERSION,
+      overlays: { layers: { coastline: { on: true }, graticule: { on: true } } },
+    });
+    assert.deepStrictEqual(defaultsRecord({ ...off, borders: true }), {
+      version: VIEW_RECORD_VERSION,
+      overlays: { layers: { borders: { on: true } } },
+    });
+  });
+
+  test("reads back as the record the page restores", () => {
+    const record = defaultsRecord({ projection: "robinson", coastlines: true, borders: true, graticule: false });
+    assert.deepStrictEqual(readViewRecord(record), { status: "read", record });
   });
 });

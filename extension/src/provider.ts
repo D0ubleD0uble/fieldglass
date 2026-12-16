@@ -6,10 +6,15 @@ import {
   IMPORT_COLOR_TABLE_COMMAND,
   importColorTableFile,
   importedColorTable,
+  importedColorTables,
   importedPickerColormaps,
+  removeImportedColorTables,
   useColorTableStore,
   type PickerColormap,
 } from "./color-tables";
+import { CompareViews, isCross, type CrossCompare, type CrossRider } from "./compare-views";
+import { PanelCommandRunner } from "./panel-commands";
+import { csvWarnBytes, defaultColormap } from "./settings";
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
@@ -94,6 +99,7 @@ import {
   composeTitleLine,
   composeTruncationNote,
   CSV_FIELD_A_NOTE,
+  composeSliceNote,
   derivedLabel,
   heldSliceParts,
   memberLabel,
@@ -252,12 +258,14 @@ function axesOf(spec: SliceSpec): SliceAxes {
 }
 
 /** What a slice panel draws: its slice, or that slice combined with Field B,
- *  a slice of `variableIndexB` on the same axes at `sliceIndicesB` (#239). */
+ *  a slice of `variableIndexB` on the same axes at `sliceIndicesB` (#239), or
+ *  the field of another open map (#1070). */
 export function sliceTarget(
   spec: SliceSpec,
-  compare: { variableIndexB: number; sliceIndicesB: number[]; op: CombineOp } | null | undefined,
+  compare: { variableIndexB: number; sliceIndicesB: number[]; op: CombineOp } | CrossCompare | null | undefined,
 ): GridTarget {
   if (!compare) return sliceOf(spec);
+  if (isCross(compare)) return { a: sliceOf(spec), b: compare.b, op: compare.op, fileB: compare.fileB };
   return {
     a: sliceOf(spec),
     b: sliceOf({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }),
@@ -266,9 +274,19 @@ export function sliceTarget(
 }
 
 /** What a message panel draws: its message, or that message combined with
- *  message B (#239). */
-export function messageTarget(index: number, compare: GribCompare | null | undefined): GridTarget {
-  return compare ? { a: index, b: compare.messageIndexB, op: compare.op } : index;
+ *  message B (#239), or with the field of another open map (#1070). */
+export function messageTarget(index: number, compare: GribCompare | CrossCompare | null | undefined): GridTarget {
+  if (!compare) return index;
+  if (isCross(compare)) return { a: index, b: compare.b, op: compare.op, fileB: compare.fileB };
+  return { a: index, b: compare.messageIndexB, op: compare.op };
+}
+
+/** The Compare rider an answer echoes (#1145): the page's own, or, for a
+ *  difference with another map, what its page sent, named afresh (#1070). A
+ *  handle is no message. */
+function echoOf<C extends object>(compare: C | CrossCompare | undefined): C | CrossCompare["echo"] | null {
+  if (!compare) return null;
+  return isCross(compare) ? compare.echo : compare;
 }
 
 /** The name a render panel calls its file or store by (#1038): the last part
@@ -435,6 +453,10 @@ export class FieldglassEditorProvider
    *  Fieldglass for a folder of GeoTIFFs names this view type in
    *  `workbench.editorAssociations`. */
   public static readonly viewTypeTiff = "fieldglass.viewer.tiff";
+  /** `.h5`, `.hdf5` and `.he5`, offered under Open With and never the
+   *  default (owner decision 3 on #1062), so the H5Web extension, which
+   *  claims them, stays their default. */
+  public static readonly viewTypeHdf5 = "fieldglass.viewer.hdf5";
 
   public static register(context: vscode.ExtensionContext): {
     provider: FieldglassEditorProvider;
@@ -451,6 +473,7 @@ export class FieldglassEditorProvider
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewType, provider, opts),
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeAny, provider, opts),
         vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeTiff, provider, opts),
+        vscode.window.registerCustomEditorProvider(FieldglassEditorProvider.viewTypeHdf5, provider, opts),
         // Render panels come back after a window reload with the view they
         // saved (#1065). The editor needs none: VS Code opens a custom
         // editor again itself, with its page's saved state.
@@ -473,12 +496,23 @@ export class FieldglassEditorProvider
             ? provider.openZarrStoresFromExplorer(folder, selected)
             : provider.promptOpenZarrStore(),
         ),
-        // "Open in Fieldglass" on a TIFF in the Explorer (owner decision 2
-        // on #1975): TIFF is offered at `option` priority, so without this a
-        // GeoTIFF is opened in Fieldglass only through Open With.
+        // "Open in Fieldglass" on a file in the Explorer (#1980, #1062):
+        // TIFF and HDF5 are offered at `option` priority, so without this
+        // they open in Fieldglass only through Open With; and a GRIB or
+        // NetCDF file another editor has taken opens here too.
         vscode.commands.registerCommand(FieldglassEditorProvider.openInFieldglassCommand, (clicked?: unknown, selected?: unknown) =>
-          provider.openTiffsFromExplorer(clicked, selected),
+          provider.openFilesFromExplorer(clicked, selected),
         ),
+        // List and delete imported color tables (#1062).
+        vscode.commands.registerCommand(FieldglassEditorProvider.manageColorTablesCommand, () =>
+          provider.manageColorTables(),
+        ),
+        // A command for every action a map panel offers (#1062).
+        ...provider.panelCommands.register(),
+        // The folders in the workspace that are Zarr stores, which the
+        // Explorer offers Open Zarr Store on whatever they are named
+        // (#1062).
+        ...watchZarrStoreFolders(),
         // Import a color palette table (#236). A command for the same reason
         // as the one above: it acts on no document.
         vscode.commands.registerCommand(IMPORT_COLOR_TABLE_COMMAND, () =>
@@ -505,10 +539,36 @@ export class FieldglassEditorProvider
    *  disagree — `extension.test.ts` asserts they match. */
   public static readonly openStoreCommand = "fieldglass.openZarrStore";
 
-  /** The Explorer's "Open in Fieldglass" on a `.tif` or `.tiff` file (#1980).
-   *  Kept here beside the view type it opens with, and checked against
-   *  `package.json` by `geotiff.test.ts`. */
+  /** The Explorer's "Open in Fieldglass" on a file Fieldglass reads by its
+   *  name (#1980, #1062). Kept here beside the view types it opens with,
+   *  and checked against `package.json` by `geotiff.test.ts` and
+   *  `commands.test.ts`. */
   public static readonly openInFieldglassCommand = "fieldglass.openInFieldglass";
+
+  /** Manage Color Tables… (#1062). Checked against `package.json` by
+   *  `commands.test.ts`. */
+  public static readonly manageColorTablesCommand = "fieldglass.manageColorTables";
+
+  /** The open maps, as Compare With… offers them to one another (#1070). */
+  public readonly compareViews = new CompareViews(
+    (op) => combineOpRegistry().find((o) => o.value === op)?.label ?? op,
+  );
+
+  /** A request's Compare rider: a difference with another open map (#1070),
+   *  or why it can't be drawn, or the page's own, as `own` reads it.
+   *  `render`: the request draws the map, and reads the other map's field
+   *  now; any other reads the one the picture was drawn with. */
+  private riderOf<C>(
+    panel: vscode.WebviewPanel,
+    req: unknown,
+    own: (req: unknown) => C | undefined,
+    render = false,
+  ): C | CrossCompare | string | undefined {
+    return this.compareViews.rider(panel, req, render) ?? own(req);
+  }
+
+  /** The commands that run on the active map panel (#1062). */
+  public readonly panelCommands = new PanelCommandRunner(() => this._renderPanelKinds.keys(), this.compareViews);
 
   /** Open View… (#1528): a saved `.fgview.json`, or a PNG's view. Checked
    *  against `package.json` by `view-file.test.ts`. */
@@ -519,19 +579,22 @@ export class FieldglassEditorProvider
   public static readonly chooseGridFileCommand = "fieldglass.chooseGridFile";
   public static readonly forgetGridFilesCommand = "fieldglass.forgetGridFiles";
 
-  /** Open the TIFF the Explorer menu was used on with the TIFF view type, or
-   *  each TIFF in the selection when the clicked file is one of several
-   *  selected (#1980), as "Open Zarr Store" does for folders (#2063).
+  /** Open the file the Explorer menu was used on in Fieldglass, or each
+   *  file in the selection when the clicked file is one of several selected
+   *  (#1980), as "Open Zarr Store" does for folders (#2063). Each opens with
+   *  the view type its name is registered for (`openWithViewType`): a
+   *  TIFF with the TIFF one (#1980), an HDF5 file with the HDF5 one, and a
+   *  GRIB, NetCDF or zipped Zarr file with the viewer's own (#1062).
    *
-   *  Anything in the selection that is not named `.tif` or `.tiff`, or is a
+   *  Anything in the selection that is not named as one of those, or is a
    *  folder, is skipped, and one message names what was. Called with no
    *  file at all, which the menu never does, it says so rather than doing
    *  nothing.
    */
-  public async openTiffsFromExplorer(clicked: unknown, selected: unknown): Promise<void> {
+  public async openFilesFromExplorer(clicked: unknown, selected: unknown): Promise<void> {
     if (!(clicked instanceof vscode.Uri)) {
       await reportProblem("warning", {
-        summary: "Fieldglass: Open in Fieldglass needs a file. Right-click a .tif or .tiff file in the Explorer.",
+        summary: `Fieldglass: Open in Fieldglass needs a file. Right-click ${EXPLORER_FILES_PHRASE} in the Explorer.`,
         details: "The command was run without a file, which only the Explorer menu passes it.",
       });
       return;
@@ -542,22 +605,23 @@ export class FieldglassEditorProvider
     const skipped: string[] = [];
     for (const uri of uris) {
       const name = uri.scheme === "file" ? uri.fsPath : uri.toString();
-      if (!isTiffName(uri)) {
-        skipped.push(`${name} (not named .tif or .tiff)`);
+      const viewType = openWithViewType(uri);
+      if (viewType === undefined) {
+        skipped.push(`${name} (not named as ${EXPLORER_FILES_PHRASE})`);
         continue;
       }
       if (await isFolder(uri)) {
         skipped.push(`${name} (a folder)`);
         continue;
       }
-      await vscode.commands.executeCommand("vscode.openWith", uri, FieldglassEditorProvider.viewTypeTiff);
+      await vscode.commands.executeCommand("vscode.openWith", uri, viewType);
     }
     if (skipped.length === 0) return;
     await reportProblem("warning", {
       summary:
         skipped.length === 1
-          ? "Fieldglass: skipped 1 item, which is not a TIFF file. Details has which."
-          : `Fieldglass: skipped ${skipped.length} items, which are not TIFF files. Details has which.`,
+          ? "Fieldglass: skipped 1 item, which is not a file Fieldglass opens. Details has which."
+          : `Fieldglass: skipped ${skipped.length} items, which are not files Fieldglass opens. Details has which.`,
       details: skipped.join("\n"),
     });
   }
@@ -695,6 +759,47 @@ export class FieldglassEditorProvider
     if (uri) await this.importColorTable(uri);
   }
 
+  /** Manage Color Tables… (#1062): list the imported color tables, and
+   *  delete the ones picked once the user confirms. Every open render panel
+   *  is rebuilt, so its picker no longer offers them. Resolves to how many
+   *  were deleted. */
+  public async manageColorTables(): Promise<number> {
+    const tables = importedColorTables();
+    if (tables.length === 0) {
+      const importOne = "Import Color Table…";
+      const chosen = await vscode.window.showInformationMessage(
+        "Fieldglass: no color tables are imported. Import Color Table… adds one from a GMT .cpt file.",
+        importOne,
+      );
+      if (chosen === importOne) await vscode.commands.executeCommand(IMPORT_COLOR_TABLE_COMMAND);
+      return 0;
+    }
+    const picked = await vscode.window.showQuickPick(
+      tables.map((t) => ({ label: t.label, description: `${t.stops.length} colors`, name: t.name })),
+      {
+        canPickMany: true,
+        title: "Imported Color Tables",
+        placeHolder: "Pick the color tables to delete. A map drawn in one is drawn in another colormap.",
+      },
+    );
+    if (!picked || picked.length === 0) return 0;
+    const confirm = "Delete";
+    const answer = await vscode.window.showWarningMessage(
+      picked.length === 1
+        ? `Delete the imported color table "${picked[0].label}"?`
+        : `Delete ${picked.length} imported color tables?`,
+      { modal: true, detail: picked.map((p) => p.label).join("\n") },
+      confirm,
+    );
+    if (answer !== confirm) return 0;
+    const deleted = await removeImportedColorTables(picked.map((p) => p.name));
+    for (const rebuild of this._renderPanelBuilders.values()) rebuild();
+    void vscode.window.showInformationMessage(
+      deleted === 1 ? "Fieldglass: deleted 1 color table." : `Fieldglass: deleted ${deleted} color tables.`,
+    );
+    return deleted;
+  }
+
   /** Import the color table at `uri`, then rebuild every open render panel so
    *  its picker offers it. Resolves to whether the file was imported. */
   public async importColorTable(uri: vscode.Uri): Promise<boolean> {
@@ -728,6 +833,8 @@ export class FieldglassEditorProvider
   ): void {
     build();
     this._renderPanelKinds.set(panel, kind);
+    // Its page answers the commands run on it (#1062).
+    this.panelCommands.listen(panel);
     this._renderPanelBuilders.set(panel, build);
     this._renderPanelGates.set(panel, gate);
     if (document) this._renderPanelDocs.set(panel, document.toString());
@@ -1465,14 +1572,14 @@ export class FieldglassEditorProvider
     current: () => boolean,
   ): Promise<void> {
     // Guard a large export: writing tens of megabytes is slow and easy to do
-    // by accident on a big grid, so confirm above ~50 MB. `csv` already holds
-    // the UTF-8 bytes (from napi), so this is the exact write size — no scan or
+    // by accident on a big grid, so confirm above the size the user set,
+    // 50 MB unless they set another (#1062). `csv` already holds the UTF-8
+    // bytes (from napi), so this is the exact write size — no scan or
     // re-encode of a JS string (#341).
     const bytes = csv.length;
-    const SIZE_LIMIT = 50 * 1024 * 1024;
-    if (bytes > SIZE_LIMIT) {
+    if (bytes > csvWarnBytes()) {
       const proceed = await vscode.window.showWarningMessage(
-        `The exported CSV is about ${Math.round(bytes / (1024 * 1024))} MB. Export anyway?`,
+        `The exported CSV is ${csvSizeText(bytes)}. Export anyway?`,
         { modal: true },
         "Export"
       );
@@ -1990,11 +2097,13 @@ export class FieldglassEditorProvider
     options: RenderOptions,
     signal: AbortSignal,
   ): Promise<RenderedGrid> {
-    const key = JSON.stringify([target, options]);
+    // Another file's `b` (#1070) is told apart by its handle, which is no JSON.
+    const fileB = typeof target === "object" && "fileB" in target ? target.fileB : undefined;
+    const key = JSON.stringify([target, options], (k, v: unknown) => (k === "fileB" ? undefined : v));
     const kept = last.kept;
-    if (kept && kept.reader === reader && kept.key === key) return kept.rendered;
+    if (kept && kept.reader === reader && kept.fileB === fileB && kept.key === key) return kept.rendered;
     const rendered = await this.offThread.run(reader, "renderGrid", [target, options], signal);
-    last.kept = { reader, key, rendered };
+    last.kept = { reader, fileB, key, rendered };
     return rendered;
   }
 
@@ -2038,6 +2147,9 @@ export class FieldglassEditorProvider
     const key = document.uri.toString();
     const docHandle = () => this._handlesByDoc.get(key);
     const viewer = opts.viewer === true;
+    // The user's default colormap as the panel opens (#1062): a later
+    // change of the setting recolors no map already drawn.
+    const settingColormap = configuredColormap();
     // The messages the page's numbers refer to: the file as it was when the
     // page was written.
     let listed: MessageListing[] = listMessages(handle);
@@ -2370,12 +2482,14 @@ export class FieldglassEditorProvider
 
     const paint = async (
       options: RenderOptions,
-      compare: GribCompare | undefined,
+      rider: GribCompare | CrossCompare | string | undefined,
       ask: { seq?: number },
       signal: AbortSignal,
       named = false,
     ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
+      // A difference with another map that can't be drawn says why (#1070).
+      const compare = typeof rider === "string" ? undefined : rider;
       // The message asked for: `shown` can move while the render runs.
       const drawn = shown;
       // On the editor's page every answer names the message it draws, not
@@ -2403,9 +2517,10 @@ export class FieldglassEditorProvider
       // its own (#1972), and the answer's options name them.
       let drawnWith = onAMapWhereNeeded(options, drawn.supports, drawn.reprojectable);
       try {
+        if (typeof rider === "string") throw new Error(rider);
         const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
         const paletteNote = paletteNoteFor(drawnWith, palette);
-        drawnWith = withPaletteDefault(drawnWith, palette);
+        drawnWith = withSettingColormap(withPaletteDefault(drawnWith, palette), settingColormap);
         // A difference map combines this message (A) with the chosen message
         // (B); otherwise a plain single-field render. Both return the same
         // paint-ready RGBA, so the panel displays them identically.
@@ -2424,7 +2539,7 @@ export class FieldglassEditorProvider
           ...picked,
           // The rider this map combined with, which the probe, the contours
           // and the CSV export follow until the next map lands (#1145).
-          compare: compare ?? null,
+          compare: echoOf(compare),
         };
       } catch (err) {
         unlessSuperseded(err);
@@ -2516,11 +2631,11 @@ export class FieldglassEditorProvider
         if (viewer && req.type === "ready" && choosing && !picking && gate.handle) {
           const again = restoredMessage(listed, req.restoring);
           if (again !== undefined && moveTo(again, seqOf(req)) === null) {
-            return paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, viewer);
+            return paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare, true), seqOf(req), signal, viewer);
           }
         }
         return refuse(seqOf(req)) ??
-          paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, viewer);
+          paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare, true), seqOf(req), signal, viewer);
       },
       // Every other request would read a message nobody chose.
       withheld: () => (picking ? MESSAGE_GONE : choosing ? PICK_FROM_LIST : null),
@@ -2530,14 +2645,21 @@ export class FieldglassEditorProvider
       // (#1065): the probe, contours and zonal mean are of the picture.
       field: (req) => {
         const m = onScreen();
-        const compare = resolveGribCompare(req);
+        const rider = this.riderOf(panel, req, resolveGribCompare);
+        const compare = typeof rider === "string" ? undefined : rider;
         return {
           index: m.index,
           field: m.index,
           target: messageTarget(m.index, compare),
           palette: gribPaletteSubject(m, compare),
+          ...(typeof rider === "string" ? { refused: rider } : {}),
         };
       },
+      // The message on screen, which another map compares with (#1070).
+      drawn: () => (drawnMessage
+        ? { field: drawnMessage.index, label: gribFieldLabel(drawnMessage), units: drawnMessage.units ?? null }
+        : null),
+      mapName: () => source,
       vectors: projectVectors,
       pick: (req) => pick(req.messageIndex),
       // Export CSV beside Export PNG (#1039): the message the panel draws,
@@ -3015,6 +3137,9 @@ export class FieldglassEditorProvider
     } = {},
   ): { panel: vscode.WebviewPanel; field: ViewerField } | undefined {
     let variables = listVariablesOf(handle);
+    // The user's default colormap as the panel opens (#1062), as a GRIB
+    // panel's.
+    const settingColormap = configuredColormap();
     // An unreadable variable is in the list, for the picker to show, but a
     // render never starts on one (#1136).
     const startOn =
@@ -3129,6 +3254,9 @@ export class FieldglassEditorProvider
     let lost: string | null = opts.lost ?? null;
     // The panel's last picture, which a page loaded again asks for (#1065).
     const lastDrawn: LastDrawn = {};
+    // The slice the last render drew, and how a list names it, which another
+    // map compares with (#1070). `null` while none is drawn.
+    let drawnSlice: { field: SliceRequest; label: string; units: string | null } | null = null;
     const write = () => {
       panel.webview.html = renderImagePanelHtml(
         panel.webview,
@@ -3246,11 +3374,15 @@ export class FieldglassEditorProvider
     const paint = async (
       requested: RenderOptions,
       spec: SliceSpec,
-      compare: NetcdfCompare | undefined,
+      rider: NetcdfCompare | CrossCompare | string | undefined,
       ask: { seq?: number },
       signal: AbortSignal,
     ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
+      // A difference with another map that can't be drawn says why (#1070).
+      const compare = typeof rider === "string" ? undefined : rider;
+      // Field B when it is a slice of this file.
+      const ownB = isCross(compare) ? undefined : compare;
       if (!reader) {
         // With no handle nothing is placed, so the picker and the Overlay row
         // stop offering what only a placed slice takes (#839). The page heads
@@ -3280,11 +3412,12 @@ export class FieldglassEditorProvider
         grid?.reprojectable === true,
       );
       try {
+        if (typeof rider === "string") throw new Error(rider);
         // A difference or a direction the user chose no colors for is drawn
         // in its own (#1972).
         const palette = paletteDefaultOf(loadNative(), slicePaletteSubject(renderedVar(spec), compare));
         const paletteNote = paletteNoteFor(options, palette);
-        options = withPaletteDefault(options, palette);
+        options = withSettingColormap(withPaletteDefault(options, palette), settingColormap);
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
         // single-slice render. Both return the same paint-ready RGBA.
@@ -3303,6 +3436,11 @@ export class FieldglassEditorProvider
           axisOf(reader, spec.variableIndex),
           memoAxisDecimals,
         );
+        drawnSlice = {
+          field: sliceOf(spec),
+          label: [renderedVar(spec).name, composeSliceNote(held ?? [], null)].filter((x) => !!x).join(" · "),
+          units: renderedVar(spec).units ?? null,
+        };
         return {
           ...ask,
           ...buildGridReadyMessage(
@@ -3318,9 +3456,9 @@ export class FieldglassEditorProvider
           // indices when it is a difference of two slices of this variable.
           slice: spec,
           compareSliceIndicesB:
-            compare && compare.variableIndexB === spec.variableIndex ? compare.sliceIndicesB : null,
+            ownB && ownB.variableIndexB === spec.variableIndex ? ownB.sliceIndicesB : null,
           // The rider this map combined with, as for a GRIB panel (#1145).
-          compare: compare ?? null,
+          compare: echoOf(compare),
         };
       } catch (err) {
         unlessSuperseded(err);
@@ -3343,7 +3481,7 @@ export class FieldglassEditorProvider
         // refusal's code, never its wording (#1155).
         const nothingToDraw =
           errorCode(err) === "unsupported" &&
-          [renderedVar(spec), compare ? variables.find((v) => v.index === compare.variableIndexB) : undefined]
+          [renderedVar(spec), ownB ? variables.find((v) => v.index === ownB.variableIndexB) : undefined]
             .some((v) => v !== undefined && v.dims.some((d) => d.length === 0));
         return {
           type: "gridError",
@@ -3376,6 +3514,9 @@ export class FieldglassEditorProvider
       // map the line is a row or column of it; along a held axis Field B stays
       // where it is drawn, as it does while Field A steps (the owner's
       // decision on #1208).
+      // A difference with another map has no line yet: its two files are
+      // read apart, and `decodeLineCombined` reads one (#1070).
+      if (this.compareViews.rider(panel, req) !== undefined) return none;
       const compare = resolveNetcdfCompare(req);
       const indicesB = compare
         ? lineIndices({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }, req.gridI, req.gridJ)
@@ -3492,21 +3633,26 @@ export class FieldglassEditorProvider
         // `ready` carries the webview's (state-restored) selections and slice,
         // exactly like a rerenderRequest, so a remount repaints what the user
         // had; a fresh panel sends its defaults.
-        return paint(resolveRerenderOptions(req), spec, resolveNetcdfCompare(req), seqOf(req), signal);
+        return paint(resolveRerenderOptions(req), spec, this.riderOf(panel, req, resolveNetcdfCompare, true), seqOf(req), signal);
       },
       withheld: () => null,
       // A difference map's contours, probe and zonal mean are the combined
       // field's, not slice A's (#329, #1208).
       field: (req) => {
         const spec = specOf(req);
-        const compare = resolveNetcdfCompare(req);
+        const rider = this.riderOf(panel, req, resolveNetcdfCompare);
+        const compare = typeof rider === "string" ? undefined : rider;
         return {
           index: spec.variableIndex,
           field: sliceOf(spec),
           target: sliceTarget(spec, compare),
           palette: slicePaletteSubject(renderedVar(spec), compare),
+          ...(typeof rider === "string" ? { refused: rider } : {}),
         };
       },
+      // The slice on screen, which another map compares with (#1070).
+      drawn: () => drawnSlice,
+      mapName: () => subject.source,
       vectors: sliceVectors,
       line,
       axis,
@@ -3582,6 +3728,8 @@ export class FieldglassEditorProvider
         .then((reply) => {
           if (closed || isSuperseded(asked.signal.reason) || gate.page !== page) return;
           post(reply);
+          // A map drawing a difference with this one follows its field (#1070).
+          if (reply.type === "gridReady") this.compareViews.drew(panel);
         }, (err: unknown) => {
           if (isSuperseded(err)) return;
           console.error("[Fieldglass] %s failed:", kind, err);
@@ -3602,6 +3750,15 @@ export class FieldglassEditorProvider
     });
     let axisAsks = 0;
     let closed = false;
+    // Compare With… offers this map to the others while it is open (#1070).
+    const offered = subject.drawn
+      ? this.compareViews.add({
+        panel,
+        name: () => subject.mapName?.() ?? panel.title,
+        handle: () => gate.handle,
+        drawn: subject.drawn,
+      })
+      : undefined;
     const listening = panel.webview.onDidReceiveMessage((m: unknown) => {
       if (!isPanelRequest(m)) return;
       // Cancel asks nothing of the file, so it skips the gate, which could
@@ -3613,6 +3770,8 @@ export class FieldglassEditorProvider
         return;
       }
       if (!gate.admit(m, subject.current(), (current) => subject.adopt(current, m))) return;
+      // The camera and click a side-by-side map follows (#1070).
+      this.compareViews.heard(panel, m as unknown as { type: string } & Record<string, unknown>);
       switch (m.type) {
         case "ready":
         case "rerenderRequest":
@@ -3663,6 +3822,7 @@ export class FieldglassEditorProvider
         closed = true;
         listening.dispose();
         rewrites.dispose();
+        offered?.dispose();
         // Nobody is left to answer; a call the worker is running ends with it.
         for (const asked of inFlight.values()) asked.abort(new CanceledError());
         inFlight.clear();
@@ -3919,6 +4079,10 @@ async function answerField(
   if (!reader) return refusalFor(req, asked.index, FILE_UNREADABLE, true);
   const withheld = subject.withheld();
   if (withheld !== null) return refusalFor(req, asked.index, withheld, false);
+  // The overlays are the field's own; the rest read the difference (#1070).
+  if (asked.refused !== undefined && req.type !== "overlayRequest") {
+    return refusalFor(req, asked.index, asked.refused, false);
+  }
   switch (req.type) {
     case "overlayRequest":
       return projectOverlay(run, reader, asked, req, signal);
@@ -4129,7 +4293,7 @@ async function zonal(
 /** A render panel's last picture, by the handle and the request that drew
  *  it (#1065). */
 interface LastDrawn {
-  kept?: { reader: Handle; key: string; rendered: RenderedGrid };
+  kept?: { reader: Handle; fileB: Handle | undefined; key: string; rendered: RenderedGrid };
 }
 
 /** The variable a saved view's selection names (#1065), among `variables`:
@@ -4309,11 +4473,165 @@ export function resolveViewSource(source: string, viewFile: vscode.Uri): string 
   return localFile(uri).toString();
 }
 
-/** Whether `uri` is named as a TIFF, `.tif` or `.tiff` in any case: the
- *  names the TIFF view type is registered for, and the Explorer menu's
- *  `resourceExtname` pattern (#1980). */
-function isTiffName(uri: vscode.Uri): boolean {
-  return /\.tiff?$/i.test(uri.path);
+/** The files the Explorer offers "Open in Fieldglass" on, as its
+ *  messages name them. */
+const EXPLORER_FILES_PHRASE = "a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file";
+
+/** The view type "Open in Fieldglass" opens `uri` with, by its name, as
+ *  `package.json` registers them (#1980, #1062): the TIFF one for `.tif`
+ *  and `.tiff`, the HDF5 one for `.h5`, `.hdf5` and `.he5`, and the
+ *  viewer's own for every name it claims. `undefined` for any other name.
+ *  Any case, as the Explorer menu's patterns take. */
+export function openWithViewType(uri: vscode.Uri): string | undefined {
+  const name = uri.path.slice(uri.path.lastIndexOf("/") + 1);
+  if (/\.tiff?$/i.test(name)) return FieldglassEditorProvider.viewTypeTiff;
+  if (/\.(h5|hdf5|he5)$/i.test(name)) return FieldglassEditorProvider.viewTypeHdf5;
+  if (/\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf)$/i.test(name) || /\.zarr\.zip$/i.test(name)) {
+    return FieldglassEditorProvider.viewType;
+  }
+  return undefined;
+}
+
+/** A CSV's size as the export's question says it. */
+export function csvSizeText(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return mb < 1 ? "under 1 MB" : `about ${Math.round(mb)} MB`;
+}
+
+/** The colormap a map is drawn in when neither the user nor the field
+ *  chose one (#1062): `fieldglass.colormap.default`, or `undefined` for
+ *  the renderer's own default. */
+function configuredColormap(): string | undefined {
+  const native = loadNative();
+  return defaultColormap(knownColormaps(), native?.colormaps()[0]?.name);
+}
+
+/** `options` with `colormap` filled in where no colormap or imported table
+ *  is named, after a field's own default (#1972) has had its say. */
+export function withSettingColormap(options: RenderOptions, colormap: string | undefined): RenderOptions {
+  if (colormap === undefined || options.colormap !== undefined || options.colormapTable !== undefined) return options;
+  return { ...options, colormap };
+}
+
+/** The setting name the Explorer menu's Open Zarr Store reads for the
+ *  folders in the workspace that are stores. */
+export const ZARR_STORE_FOLDERS_KEY = "fieldglass.zarrStoreFolders";
+
+/** The files whose folder is a Zarr store: a v3 node's metadata, and a v2
+ *  group's or array's. */
+const ZARR_METADATA_GLOB = "**/{zarr.json,.zgroup,.zarray}";
+
+/** How many metadata files the search reads, so a workspace of many stores
+ *  costs a bounded search. A store past it is still offered when its folder
+ *  is named `.zarr`, and Open Zarr Store… opens any. */
+const MAX_STORE_FOLDERS = 5000;
+
+/** The stores among the folders that hold the metadata files `found`, once
+ *  each, as the Explorer's `resourcePath` names them: a local file's
+ *  `fsPath`, and any other's path. A store's groups and arrays hold
+ *  metadata of their own, and are not stores, so a folder inside another
+ *  listed one is left out: only the top-most is offered. */
+export function zarrStoreFolderPaths(found: readonly vscode.Uri[]): string[] {
+  const folders = [...new Set(found.map((u) => path.dirname(u.scheme === "file" ? u.fsPath : u.path)))];
+  const under = (folder: string, outer: string, sep: string) => folder.startsWith(outer.endsWith(sep) ? outer : outer + sep);
+  const inside = (folder: string, outer: string) => folder !== outer && (under(folder, outer, "/") || under(folder, outer, "\\"));
+  return folders.filter((folder) => !folders.some((outer) => inside(folder, outer)));
+}
+
+/** The workspace's `search.exclude` and `files.exclude` patterns as one
+ *  glob for `findFiles`, so the search for stores skips what the user's
+ *  own searches skip, such as `node_modules`. A pattern turned on with a
+ *  `when` clause, or holding braces, which one glob cannot nest, is not
+ *  taken. `undefined` when there is none. */
+export function searchExcludeGlob(): string | undefined {
+  const patterns = new Set<string>();
+  for (const section of ["search", "files"]) {
+    const table = vscode.workspace.getConfiguration(section).get<Record<string, unknown>>("exclude") ?? {};
+    for (const [pattern, on] of Object.entries(table)) {
+      if (on !== true || /[{}]/.test(pattern)) continue;
+      const bare = pattern.replace(/\/+$/, "");
+      patterns.add(bare);
+      // A folder's pattern names the folder; its files are what is found.
+      if (!bare.endsWith("/**")) patterns.add(bare + "/**");
+    }
+  }
+  return patterns.size === 0 ? undefined : `{${[...patterns].join(",")}}`;
+}
+
+/** Runs one search at a time for a result that only the latest search may
+ *  set: a new search cancels the one before it, and a result that arrives
+ *  after a newer search started is dropped. */
+export class LatestSearch<T> {
+  private running: vscode.CancellationTokenSource | undefined;
+
+  /** Run `search`, then `apply` its result unless a newer search began in
+   *  the meantime. A search that throws applies `fallback`. */
+  async run(
+    search: (token: vscode.CancellationToken) => Thenable<T>,
+    apply: (result: T) => Thenable<unknown> | void,
+    fallback: T,
+  ): Promise<void> {
+    this.running?.cancel();
+    this.running?.dispose();
+    const mine = new vscode.CancellationTokenSource();
+    this.running = mine;
+    let result = fallback;
+    try {
+      result = await search(mine.token);
+    } catch (err) {
+      if (!mine.token.isCancellationRequested) console.error("[Fieldglass] listing the workspace's Zarr stores failed:", err);
+    }
+    if (mine.token.isCancellationRequested || this.running !== mine) return;
+    await apply(result);
+  }
+
+  /** Cancel the search running, if any. */
+  dispose(): void {
+    this.running?.cancel();
+    this.running?.dispose();
+    this.running = undefined;
+  }
+}
+
+/** Keep {@link ZARR_STORE_FOLDERS_KEY} set to the paths of the workspace's
+ *  folders that hold Zarr metadata, as the Explorer names them in
+ *  `resourcePath` (a local file's `fsPath`, a remote one's path), so the
+ *  Explorer offers Open Zarr Store on a store whatever it is named
+ *  (#1062). Searched again as metadata files come and go. */
+function watchZarrStoreFolders(): vscode.Disposable[] {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const latest = new LatestSearch<string[]>();
+  const refresh = () =>
+    latest.run(
+      async (token) =>
+        zarrStoreFolderPaths(await vscode.workspace.findFiles(ZARR_METADATA_GLOB, searchExcludeGlob(), MAX_STORE_FOLDERS, token)),
+      (paths) => vscode.commands.executeCommand("setContext", ZARR_STORE_FOLDERS_KEY, paths),
+      [],
+    );
+  const later = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void refresh();
+    }, 500);
+  };
+  void refresh();
+  const watcher = vscode.workspace.createFileSystemWatcher(ZARR_METADATA_GLOB, false, true, false);
+  return [
+    watcher,
+    watcher.onDidCreate(later),
+    watcher.onDidDelete(later),
+    vscode.workspace.onDidChangeWorkspaceFolders(later),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("search.exclude") || e.affectsConfiguration("files.exclude")) later();
+    }),
+    {
+      dispose: () => {
+        if (timer) clearTimeout(timer);
+        latest.dispose();
+      },
+    },
+  ];
 }
 
 /** Whether `uri` is a folder. A selection in the Explorer can hold a folder
@@ -4509,7 +4827,7 @@ export interface GridReadyMessage {
    *  field (#1145). The probe, the contours and the CSV export follow it, not
    *  the Compare controls, which a render still on its way will follow.
    *  Absent only from a message built outside a render panel. */
-  compare?: GribCompare | NetcdfCompare | null;
+  compare?: GribCompare | NetcdfCompare | CrossRider | null;
 }
 
 /** A slice's answers as the render panel takes them; see

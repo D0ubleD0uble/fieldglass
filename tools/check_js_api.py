@@ -105,6 +105,10 @@ NAPI_ONLY: dict[str, str] = {
         "Compare line plot yet (`Session::decode_line_combined` is ready for it)"
     ),
     "exportCsv": "the extension's CSV export",
+    "gridMismatch": (
+        "why two fields of two open files can't be compared, which the "
+        "extension's Compare With… lists (#1070); the browser opens one file"
+    ),
     "sliceGrid": "the slice picker's placement answers, without the geometry",
     "axisValues": "a cross-section's axis labels",
     "setP1": "the GRIB1 P1 edit",

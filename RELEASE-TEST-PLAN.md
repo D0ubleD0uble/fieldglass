@@ -1980,6 +1980,119 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
 
 ---
 
+## 35. A command, menu entry and setting for every map action (#1062)
+
+`extension/src/test/suite/commands.test.ts` holds, through the real editor,
+every command against the panel's buttons, each refusal, the three PNG
+backgrounds read back from the file, the clipboard, the settings on a new map,
+and Manage Color Tables with the dialogs stubbed. What no test sees is the
+real Command Palette, the menus and icons as drawn, a keybinding pressed, the
+pasted image in another program, and how the white and transparent PNGs look.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`.**
+
+- [ ] **The palette offers the map commands only on a map.** With the file
+      open in Fieldglass, type *Fieldglass* in the Command Palette: Render
+      Variable…, Export…, Export Image…, Reset View, Zoom In and the rest are
+      listed. With a text file active, they are not. Failure looks like a map
+      command listed on a text file, or missing on the map.
+- [ ] **Title bar and keybinding.** The editor's title bar shows an export
+      icon and a compare icon. The export icon and Ctrl+Alt+E (Cmd+Alt+E on
+      macOS) both open one list of five exports.
+- [ ] **priority** **Export Image… on each background.** Run it three times,
+      picking Theme, White and Transparent, in a dark theme. Open each PNG in
+      an image viewer that shows transparency. Theme looks as before. White is
+      white throughout, with the title, key and color bar labels readable.
+      Transparent shows the viewer's checkerboard round the map, and the text
+      reads on both a dark and a light checker. Failure looks like dark text
+      lost on a transparent dark background, or a theme-colored box on White.
+- [ ] **Copy Image to Clipboard.** Run it, then paste into an image editor or
+      a chat: the PNG Export Image would save appears.
+- [ ] **Copy Value at Probe.** Before clicking the map, it says to click a
+      point first. Click a point, run it, and paste into a text editor: the
+      readout line, with ordinary spaces.
+- [ ] **A control that isn't there says why.** Run *Play or Pause Animation*:
+      a notification says this panel has no animation, and the map is unchanged.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`.**
+
+- [ ] **Render Variable… and Compare With….** Run *Compare With…* before a
+      variable is drawn: it asks to pick one first. Run *Render Variable…* and
+      pick `sst`: it draws. Run *Compare With…*: the drawer opens on Compare,
+      with the focus on its first control.
+
+**Settings.** Set `fieldglass.projection.default` to `robinson`,
+`fieldglass.overlays.coastlines` to on, and `fieldglass.colormap.default` to
+`plasma` in the Settings editor.
+
+- [ ] **A new map starts on them.** Open the GRIB file above again: Robinson,
+      coastlines on, Plasma in the Colormap menu. A map already open is
+      unchanged. Set them back afterwards.
+- [ ] **A value it doesn't take.** In `settings.json`, set
+      `"fieldglass.projection.default": "lambert"` and open a map: one warning
+      names the value and says Source is used. It does not repeat on the next map.
+
+**Explorer.** In a workspace holding the GRIB and NetCDF fixtures, an `.h5`
+file (`extension/src/test/fixtures/hdf5_scale_offset_listing.h5`), a GeoTIFF
+and a Zarr store folder whose name does not end in `.zarr`:
+
+- [ ] **Open in Fieldglass** shows on the right-click menu of each file, and
+      opens it. **Open Zarr Store** shows on the store folder, and on no other
+      folder: not on the groups and arrays inside the store. Double-clicking the `.h5` file opens your default HDF5 viewer, or
+      the text editor if you have none, not Fieldglass.
+- [ ] **Manage Color Tables….** Import a `.cpt` with *Import Color Table…*,
+      then run *Manage Color Tables…*, pick it and confirm Delete: it leaves the
+      Colormap menu of an open map.
+
+---
+
+## 36. Compare With… another open map, side by side or as a difference (#1070)
+
+`extension/src/test/suite/compare-maps.test.ts` holds, through the real
+command and pages, a difference across two files read at three cells against
+both files' own values, its Balance colors, a mismatched grid refused with its
+reason, and a projection, a zoom and a click passed between two maps side by
+side. What no test sees is the two maps laid out beside each other, how the
+quick picks read, and how it feels to pan one map and watch the other follow.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`**, and a copy of
+it saved as `ersst-copy.nc` in the same folder, and
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`**.
+
+- [ ] **The list names each open map.** Open the ERSST file and draw `sst`.
+      Open the copy and draw `ssta`. Open the GRIB file. Back on the first
+      map, run *Compare With…*: the list offers *Another Field of This File…*,
+      then `ersst-copy.nc` with `ssta` and *On the same grid*, then the GRIB
+      file with a reason that starts *The two fields are on different grids*.
+      Failure looks like the GRIB map offered as on the same grid, or a map
+      missing from the list.
+- [ ] **A map on another grid is refused.** Pick the GRIB map, then
+      *Difference*: a notification says it can't be compared and why, and the
+      map is unchanged.
+- [ ] **priority** **Difference.** Run it again and pick `ersst-copy.nc`, then
+      *Difference (A − B)*: the map redraws in Balance, centered on 0, and the
+      status line names the copy. Click a point: the readout is the `sst` value
+      there minus the `ssta` value, which you can check by clicking the same
+      point on the copy. Draw `sst` on the copy: the first map redraws as
+      exactly 0 on every sea cell, and a click reads 0. Close the copy: the
+      first map shows `sst` alone again, with a notification saying why.
+- [ ] **priority** **Side by side.** Open the copy again and draw `ssta`. On
+      the first map run *Compare With…*, pick the copy, then *Side by Side*:
+      the copy opens beside it, and the focus stays on the first map. Pick
+      Equirectangular on one map, zoom with the wheel and drag to pan: the
+      other follows each time, to the same window. Click a point on either map:
+      both readouts show the same grid cell. Failure looks like the two windows
+      drifting apart, or one map redrawing over and over.
+- [ ] **Both at once.** Zoom both maps with the wheel at the same moment: they
+      settle on one window within a second or two, and stop redrawing. Failure
+      looks like either map redrawing again and again.
+- [ ] **Stop Comparing.** Run *Compare With…* and pick *Stop Comparing*: a
+      zoom on one map no longer moves the other.
+- [ ] **Hidden and shown.** Draw the difference again, click the copy's tab and
+      then the first map's: the first map still draws the difference.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
