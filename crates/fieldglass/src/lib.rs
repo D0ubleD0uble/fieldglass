@@ -43,14 +43,14 @@
 //!
 //! # Feature flags
 //!
-//! Every feature but `schema` and `conformance` is on by default, so a program
+//! Every feature but `bufr`, `schema` and `conformance` is on by default, so a program
 //! that says nothing gets everything. A program that sets
 //! `default-features = false` is asking to carry less, and names what it wants
 //! back.
 //!
 //! - **`grib1`** and **`grib2`** add the GRIB readers that [`Session::open`]
-//!   hands a file to. At least one format feature (`grib1`, `grib2`, `netcdf`
-//!   or `zarr`) is required. A file this build recognizes but can't read is
+//!   hands a file to. At least one format feature (`grib1`, `grib2`, `netcdf`,
+//!   `zarr`, `geotiff` or `bufr`) is required. A file this build recognizes but can't read is
 //!   refused with [`Error::UnsupportedFormat`], naming the feature it needs.
 //!   Recognizing the format never depends on a feature, so "this is GRIB1 and
 //!   this build can't read it" stays a different answer from "I don't know what
@@ -59,6 +59,12 @@
 //!   file through [`Session::open`], and a Zarr store through
 //!   `Session::open_store`. Both are read by variable and share the same CF
 //!   rules for listing variables and placing a slice.
+//! - **`bufr`** (off) adds the BUFR reader, with the WMO tables and the code
+//!   and flag tables: a BUFR file opened through [`Session::open`] is addressed
+//!   by features, and read as reports (`Session::report_messages`,
+//!   `Session::report`) and as the point feature (`Session::points`). Off by
+//!   default because the tables are large; the browser package carries it only
+//!   in its `@fieldglass/wasm/full` entry.
 //! - **`render`** adds reprojecting and drawing: `Session::warp`,
 //!   `Session::palette`, `Session::render`, `render::project`,
 //!   `render::probe_pixel`, `render::overlay_polylines`, and the `shader`
@@ -201,12 +207,13 @@
     feature = "grib2",
     feature = "netcdf",
     feature = "zarr",
-    feature = "geotiff"
+    feature = "geotiff",
+    feature = "bufr"
 )))]
 compile_error!(
     "fieldglass needs at least one format feature: enable `grib1`, `grib2`, `netcdf`, \
-     `zarr`, `geotiff`, or any combination (all five are on by default; a \
-     `default-features = false` consumer names back the ones it opens)"
+     `zarr`, `geotiff`, `bufr`, or any combination (all but `bufr` are on by default; \
+     a `default-features = false` consumer names back the ones it opens)"
 );
 
 #[cfg(any(feature = "render", feature = "analysis"))]
@@ -370,6 +377,14 @@ pub use session::{
 };
 pub use session::{
     DecodeOptions, DisplayDecodeOptions, LineRequest, Session, SliceRequest, pack_values,
+};
+/// A BUFR file's reports, and the point feature they describe (#1997,
+/// ADR-0020).
+#[cfg(feature = "bufr")]
+pub use session::{
+    ElementKey, ElementKind, FeatureType, PointFeatures, PointsRequest, Report, ReportElement,
+    ReportElements, ReportEntry, ReportMessage, ReportRefusal, ReportTime, ReportValue,
+    SkippedReports,
 };
 /// A where-clause over messages, for [`Session::find_messages`] (#1071).
 pub use session::{KeyCondition, MessageFilter};

@@ -1,0 +1,61 @@
+//! BUFR files in the browser (#1997).
+//!
+//! A BUFR file opens through `open`, as any other file does, and answers
+//! `addressing()` with `"features"`: its messages hold reports, one per
+//! subset, rather than fields on a grid. These calls read them. The message
+//! and variable calls throw `wrong_addressing` on a BUFR file, naming the
+//! call below to make instead, and these throw it on every other file.
+//!
+//! Built only into the `@fieldglass/wasm/full` entry: the default entry
+//! leaves BUFR and its tables out (owner decision, 2026-12-15).
+
+use fieldglass::PointsRequest;
+use wasm_bindgen::prelude::*;
+
+use crate::{Handle, strict, throw, to_js};
+
+#[wasm_bindgen]
+impl Handle {
+    /// Every message of a BUFR file as its sections 0 to 3 describe it: the
+    /// API's `ReportMessage[]`. A message that can't be read is listed with
+    /// its `refusal`, so the list is the whole file.
+    #[wasm_bindgen(js_name = reportMessages, unchecked_return_type = "ReportMessage[]")]
+    pub fn report_messages(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.report_messages().map_err(throw)?)
+    }
+
+    /// Subset `subset` of message `message`, both from 0: one report's
+    /// entries, the API's `Report`. A message past the file throws
+    /// `no_such_message`, and a subset past the message `invalid_option`.
+    #[wasm_bindgen(unchecked_return_type = "Report")]
+    pub fn report(&self, message: u32, subset: u32) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.report(message, subset).map_err(throw)?)
+    }
+
+    /// The elements the file's reports carry, by descriptor and rank, for an
+    /// element picker: the API's `ReportElements`.
+    #[wasm_bindgen(js_name = reportElements, unchecked_return_type = "ReportElements")]
+    pub fn report_elements(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.report_elements().map_err(throw)?)
+    }
+
+    /// Which feature types the file presents, the API's `FeatureType[]`:
+    /// `["point"]` when its reports carry a position.
+    #[wasm_bindgen(js_name = featureTypes, unchecked_return_type = "FeatureType[]")]
+    pub fn feature_types(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.feature_types().map_err(throw)?)
+    }
+
+    /// One element at every report that has a position, the API's
+    /// `PointFeatures`, from `request`, `{ element: { descriptor, rank },
+    /// message? }`. An unknown key, a key that is no element, a rank of 0 or
+    /// a text element throws `invalid_option`.
+    #[wasm_bindgen(unchecked_return_type = "PointFeatures")]
+    pub fn points(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "PointsRequest")] request: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let request: PointsRequest = strict(request, "points request")?;
+        to_js(&self.session()?.points(&request).map_err(throw)?)
+    }
+}

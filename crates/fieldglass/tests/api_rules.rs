@@ -59,6 +59,13 @@ use fieldglass::{
 use fieldglass::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
 };
+// BUFR's reports and points (#1997), behind `bufr`, which the self
+// dev-dependency turns on for this crate's tests.
+use fieldglass::{
+    ElementKey, ElementKind, FeatureType, PointFeatures, PointsRequest, Report, ReportElement,
+    ReportElements, ReportEntry, ReportMessage, ReportRefusal, ReportTime, ReportValue,
+    SkippedReports,
+};
 // The planner's wire types (#1081). `fetchplan` is a default feature, so this
 // suite names them unconditionally: a build without it is not one this file is
 // meant to pass, and a compile error says so louder than a skipped check would.
@@ -270,6 +277,21 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     ("ShardIndexRef", Class::Wire, ""),
     ("InnerChunkRef", Class::Wire, ""),
     ("IndexLocation", Class::Wire, ""),
+    // --- session/features.rs: BUFR's reports and points (#1997) -------------
+    ("ReportMessage", Class::Wire, ""),
+    ("ReportTime", Class::Wire, ""),
+    ("ReportRefusal", Class::Wire, ""),
+    ("Report", Class::Wire, ""),
+    ("ReportEntry", Class::Wire, ""),
+    ("ReportValue", Class::Wire, ""),
+    ("ElementKey", Class::Wire, ""),
+    ("ElementKind", Class::Wire, ""),
+    ("ReportElement", Class::Wire, ""),
+    ("ReportElements", Class::Wire, ""),
+    ("SkippedReports", Class::Wire, ""),
+    ("FeatureType", Class::Wire, ""),
+    ("PointFeatures", Class::Wire, ""),
+    ("PointsRequest", Class::Wire, ""),
     // --- render.rs ----------------------------------------------------------
     ("RenderOptions", Class::Wire, ""),
     // The typed choices a render takes, sent by name (#1075).
@@ -754,6 +776,20 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<ShardIndexRef>();
     is_wire_shaped::<InnerChunkRef>();
     is_wire_shaped::<IndexLocation>();
+    is_wire_shaped::<ReportMessage>();
+    is_wire_shaped::<ReportTime>();
+    is_wire_shaped::<ReportRefusal>();
+    is_wire_shaped::<Report>();
+    is_wire_shaped::<ReportEntry>();
+    is_wire_shaped::<ReportValue>();
+    is_wire_shaped::<ElementKey>();
+    is_wire_shaped::<ElementKind>();
+    is_wire_shaped::<ReportElement>();
+    is_wire_shaped::<ReportElements>();
+    is_wire_shaped::<SkippedReports>();
+    is_wire_shaped::<FeatureType>();
+    is_wire_shaped::<PointFeatures>();
+    is_wire_shaped::<PointsRequest>();
 
     // The planner's (#1081), declared in `fieldglass-fetchplan`.
     is_wire_shaped::<PlanItem>();
@@ -1263,6 +1299,69 @@ fn every_wire_type_round_trips_through_json() {
     );
     round_trip::<IndexLocation>("IndexLocation", r#""start""#);
     round_trip::<IndexLocation>("IndexLocation", r#""end""#);
+    // BUFR's (#1997): every variant of each tagged enum, and an edition 3
+    // time beside an edition 4 one.
+    round_trip::<Addressing>("Addressing", r#""features""#);
+    round_trip::<SourceFormat>("SourceFormat", r#""bufr""#);
+    round_trip::<ReportTime>(
+        "ReportTime",
+        r#"{"year":2026,"yearOfCentury":null,"month":12,"day":11,"hour":0,"minute":0,"second":0}"#,
+    );
+    round_trip::<ReportTime>(
+        "ReportTime",
+        r#"{"year":null,"yearOfCentury":26,"month":12,"day":11,"hour":6,"minute":30,"second":null}"#,
+    );
+    let refusal = r#"{"error":{"code":"unsupported","detail":"element 0 63 250 is in no table","location":{"byteOffset":null,"fieldInMessage":null,"messageIndex":0,"section":null,"template":null,"variable":null}},"descriptor":63250}"#;
+    round_trip::<ReportRefusal>("ReportRefusal", refusal);
+    round_trip::<ReportMessage>(
+        "ReportMessage",
+        &format!(
+            r#"{{"index":0,"offsetBytes":233,"lengthBytes":386,"edition":4,"masterTable":0,"centre":78,"subCentre":0,"dataCategory":0,"internationalSubcategory":0,"localSubcategory":255,"masterTableVersion":31,"masterTableVersionUsed":31,"localTableVersion":8,"typicalTime":{{"year":2026,"yearOfCentury":null,"month":12,"day":11,"hour":0,"minute":0,"second":0}},"subsetCount":1,"observed":true,"compressed":false,"refusal":{refusal}}}"#
+        ),
+    );
+    round_trip::<ReportValue>("ReportValue", r#"{"kind":"number","number":285.15}"#);
+    round_trip::<ReportValue>("ReportValue", r#"{"kind":"text","text":"Battenberg"}"#);
+    round_trip::<ReportValue>("ReportValue", r#"{"kind":"missing"}"#);
+    round_trip::<ReportValue>("ReportValue", r#"{"kind":"skipped","bits":12}"#);
+    let element = r#"{"kind":"element","descriptor":2001,"rank":1,"name":"Type of station","unit":"Code table","value":{"kind":"number","number":0.0},"meanings":["Automatic"]}"#;
+    round_trip::<ReportEntry>("ReportEntry", element);
+    let replication = format!(
+        r#"{{"kind":"replication","descriptor":101000,"factor":31001,"count":1,"repetitions":[[{element}]]}}"#
+    );
+    round_trip::<ReportEntry>("ReportEntry", &replication);
+    round_trip::<Report>(
+        "Report",
+        &format!(r#"{{"message":0,"subset":0,"entries":[{replication}]}}"#),
+    );
+    round_trip::<ElementKey>("ElementKey", r#"{"descriptor":12101,"rank":1}"#);
+    for kind in ["numeric", "code_table", "flag_table", "character"] {
+        round_trip::<ElementKind>("ElementKind", &format!(r#""{kind}""#));
+    }
+    round_trip::<ReportElement>(
+        "ReportElement",
+        r#"{"element":{"descriptor":12101,"rank":1},"name":"Temperature/air temperature","unit":"K","kind":"numeric","reports":7}"#,
+    );
+    let skipped = format!(r#"{{"message":1,"fromSubset":2,"refusal":{refusal}}}"#);
+    round_trip::<SkippedReports>("SkippedReports", &skipped);
+    round_trip::<ReportElements>(
+        "ReportElements",
+        &format!(
+            r#"{{"elements":[{{"element":{{"descriptor":1015,"rank":1}},"name":"Station or site name","unit":"CCITT IA5","kind":"character","reports":1}}],"skipped":[{skipped}]}}"#
+        ),
+    );
+    for t in ["point", "time_series", "profile", "trajectory"] {
+        round_trip::<FeatureType>("FeatureType", &format!(r#""{t}""#));
+    }
+    round_trip::<PointsRequest>(
+        "PointsRequest",
+        r#"{"element":{"descriptor":12101,"rank":1},"message":3}"#,
+    );
+    round_trip::<PointFeatures>(
+        "PointFeatures",
+        &format!(
+            r#"{{"element":{{"descriptor":12101,"rank":1}},"name":"Temperature/air temperature","unit":"K","lat":[51.06615],"lon":[8.53747],"values":{{"dtype":"f32","data":[275.5]}},"mask":[1],"stats":{{"min":275.5,"max":275.5,"validCount":1}},"message":[0],"subset":[0],"positionless":0,"skipped":[{skipped}]}}"#
+        ),
+    );
 
     // The planner's (#1081). Every variant of each tagged enum, because the tag
     // spelling is per variant.
@@ -1448,6 +1547,20 @@ const ROUND_TRIPPED: &[&str] = &[
     "ShardIndexRef",
     "InnerChunkRef",
     "IndexLocation",
+    "ReportMessage",
+    "ReportTime",
+    "ReportRefusal",
+    "Report",
+    "ReportEntry",
+    "ReportValue",
+    "ElementKey",
+    "ElementKind",
+    "ReportElement",
+    "ReportElements",
+    "SkippedReports",
+    "FeatureType",
+    "PointFeatures",
+    "PointsRequest",
     "PlanItem",
     "PlanRange",
     "Address",
@@ -1584,6 +1697,11 @@ const MODULES: &[(&str, &str)] = &[
         "session/window.rs",
         include_str!("../src/session/window.rs"),
     ),
+    // BUFR's reports and points (#1997), a child module of the session's.
+    (
+        "session/features.rs",
+        include_str!("../src/session/features.rs"),
+    ),
     // Finding messages and variables by name (#1071).
     (
         "session/lookup.rs",
@@ -1637,12 +1755,14 @@ fn without_tests(source: &str) -> &str {
 ///
 /// `api.rs` states the common derives once, in the macro, which is why the
 /// declarations inside it look bare. A scanner that did not know this would
-/// report all eleven DTOs as missing every derive.
+/// report all eleven DTOs as missing every derive. The attributes are read
+/// from `api.rs` whichever module invokes the macro: the BUFR session's types
+/// (`session/features.rs`, #1997) take it too.
 fn macro_context(source: &str) -> (Vec<String>, Option<(usize, usize)>) {
     let lines: Vec<&str> = source.lines().collect();
     let mut attrs = Vec::new();
     let mut in_macro_body = false;
-    for line in &lines {
+    for line in include_str!("../src/api.rs").lines() {
         let t = line.trim();
         if t.starts_with("macro_rules! api_type") {
             in_macro_body = true;
@@ -2722,6 +2842,20 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<ShardIndexRef>("ShardIndexRef");
     check_schema::<InnerChunkRef>("InnerChunkRef");
     check_schema::<IndexLocation>("IndexLocation");
+    check_schema::<ReportMessage>("ReportMessage");
+    check_schema::<ReportTime>("ReportTime");
+    check_schema::<ReportRefusal>("ReportRefusal");
+    check_schema::<Report>("Report");
+    check_schema::<ReportEntry>("ReportEntry");
+    check_schema::<ReportValue>("ReportValue");
+    check_schema::<ElementKey>("ElementKey");
+    check_schema::<ElementKind>("ElementKind");
+    check_schema::<ReportElement>("ReportElement");
+    check_schema::<ReportElements>("ReportElements");
+    check_schema::<SkippedReports>("SkippedReports");
+    check_schema::<FeatureType>("FeatureType");
+    check_schema::<PointFeatures>("PointFeatures");
+    check_schema::<PointsRequest>("PointsRequest");
     check_schema::<PlanItem>("PlanItem");
     check_schema::<PlanRange>("PlanRange");
     check_schema::<Address>("Address");
@@ -2837,6 +2971,20 @@ const SCHEMA_CHECKED: &[&str] = &[
     "ShardIndexRef",
     "InnerChunkRef",
     "IndexLocation",
+    "ReportMessage",
+    "ReportTime",
+    "ReportRefusal",
+    "Report",
+    "ReportEntry",
+    "ReportValue",
+    "ElementKey",
+    "ElementKind",
+    "ReportElement",
+    "ReportElements",
+    "SkippedReports",
+    "FeatureType",
+    "PointFeatures",
+    "PointsRequest",
     "PlanItem",
     "PlanRange",
     "Address",
@@ -2941,6 +3089,8 @@ const SENT: &[&str] = &[
     // with every key but its version optional, so a view a few lines long is
     // one. `read_view` requires the version itself.
     "ViewSpec",
+    // BUFR's points (#1997): `message` may be left out for every message.
+    "PointsRequest",
 ];
 
 /// Wire types that are deliberately not in the schema, with the reason.
@@ -3063,6 +3213,8 @@ fn feature_of_module<T: ?Sized>() -> &'static str {
         "fieldglass_zarr" => "zarr",
         "fieldglass" if path.starts_with("fieldglass::fetchplan::") => "fetchplan",
         "fieldglass" if path.starts_with("fieldglass::session::window::") => "zarr",
+        "fieldglass_bufr" => "bufr",
+        "fieldglass" if path.starts_with("fieldglass::session::features::") => "bufr",
         k if ALWAYS_CRATES.contains(&k) => "always",
         _ => "unknown crate",
     }
@@ -3091,6 +3243,9 @@ fn the_feature_of_a_root_is_read_off_its_module() {
     assert_eq!(feature_of_module::<WindowPlan>(), "zarr");
     assert_eq!(feature_of_module::<WindowRequest>(), "zarr");
     assert_eq!(feature_of_module::<ShardIndexRef>(), "zarr");
+    assert_eq!(feature_of_module::<PointFeatures>(), "bufr");
+    assert_eq!(feature_of_module::<PointsRequest>(), "bufr");
+    assert_eq!(feature_of_module::<ReportMessage>(), "bufr");
     assert_eq!(feature_of_module::<MessageInfo>(), "always");
     assert_eq!(feature_of_module::<Error>(), "always");
     // A Zarr crate's own type is Zarr's, and a crate on no list matches no
@@ -3170,6 +3325,10 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         PlanItem, PlanRange, Address, Expectation, ParameterId, LevelSpec, Surface, Candidate,
     );
     register!(returned ["zarr"]: WindowPlan, ChunkRef, ShardIndexRef, InnerChunkRef, IndexLocation);
+    register!(returned ["bufr"]:
+        ReportMessage, ReportTime, ReportRefusal, Report, ReportEntry, ReportValue, ElementKey,
+        ElementKind, ReportElement, ReportElements, SkippedReports, FeatureType, PointFeatures,
+    );
     register!(sent ["always"]:
         DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
         ViewSpec, ViewSource, ViewSelection, MessageIdentity, ViewColormap, ViewMode, ViewRange, ViewProjection, ViewCamera, ViewOverlays, ViewLayer, ViewContours, ViewArrows, ViewCompare, ViewAnimation, ViewPlots,
@@ -3177,6 +3336,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);
+    register!(sent ["bufr"]: PointsRequest);
     for names in by_feature.values_mut() {
         names.sort_unstable();
     }
@@ -3199,7 +3359,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Fieldglass host API",
         "description": "Generated from the wire types of the `fieldglass` crate by \
-            `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --test api_rules`; do not \
+            `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --features bufr --test api_rules`; do not \
             edit by hand. `tools/gen_api_declarations.py` turns it into the TypeScript both \
             hosts ship. A returned type is the serialize contract (every key present, null \
             for none); an option type a host sends is the deserialize contract (a key left \
@@ -3265,7 +3425,7 @@ fn the_checked_in_schema_is_what_the_types_describe() {
     assert!(
         on_disk == text,
         "{SCHEMA_PATH} is not what the wire types describe. Regenerate it with \
-         `{UPDATE_SCHEMA_ENV}=1 cargo test -p fieldglass --test api_rules`, then run \
+         `{UPDATE_SCHEMA_ENV}=1 cargo test -p fieldglass --features bufr --test api_rules`, then run \
          `python3 tools/gen_api_declarations.py`."
     );
 }

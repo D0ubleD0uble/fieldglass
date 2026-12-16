@@ -258,9 +258,10 @@ pub fn detect_bytes(bytes: napi::bindgen_prelude::Uint8Array) -> String {
 /// The token `detectBytes` answers for a detected format.
 ///
 /// A format this addon has no reader for is "unknown", which is what the
-/// extension shows the file's first bytes for. BUFR is detected by core
-/// (#1974) and read by nothing here yet, so it answers "unknown" until its
-/// reader reaches the addon (#1991). A TIFF is "geotiff", the token
+/// extension shows the file's first bytes for. BUFR is "unknown" too, though
+/// `open` reads it (#1997): the extension picks its view from this token, and
+/// it has no view for reports until #1998, so a BUFR file keeps the
+/// first-bytes view it had. A TIFF is "geotiff", the token
 /// `SourceFormat` serializes it as, so one host gives one token for the
 /// same bytes. A ZIP archive is "zarr" for the same reason: it opens as a
 /// zipped Zarr store (#2066), whose session says `zarr`.

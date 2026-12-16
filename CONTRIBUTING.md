@@ -367,7 +367,7 @@ in differs.
    fill the same `MessageInfo` in `crates/fieldglass/src/session.rs`, so a new
    field usually goes into both paths.
 4. Re-record the schema and regenerate the TypeScript declarations:
-   `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --test api_rules`, then
+   `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --features bufr --test api_rules`, then
    `python3 tools/gen_api_declarations.py`. The extension then sees the field on
    `MessageInfo` in `extension/src/api.generated.ts`.
 5. Show it in the webview table in `extension/src/provider.ts`.

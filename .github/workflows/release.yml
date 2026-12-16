@@ -846,7 +846,7 @@ jobs:
           # every crate before it, so it goes last. Each had a manual first
           # publish too (#851); a missed one fails here after the six ahead of
           # it are out, and a re-run skips those.
-          for crate in fieldglass-aec fieldglass-core fieldglass-geotiff fieldglass-grib1 fieldglass-grib2 \
+          for crate in fieldglass-aec fieldglass-core fieldglass-geotiff fieldglass-bufr fieldglass-grib1 fieldglass-grib2 \
                        fieldglass-netcdf fieldglass-zarr fieldglass-fetchplan fieldglass; do
             if published "$crate" "$version"; then
               echo "${crate} ${version} is already on crates.io — skipping"

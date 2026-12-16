@@ -1,6 +1,6 @@
 // Zarr stores in the browser module (#1083).
 //
-//   crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr
+//   crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr,bufr
 //   node crates/fieldglass-wasm/tests/node/zarr.mjs
 //
 // One window of a forecast-shaped store, read the way a Worker reads a remote
@@ -37,13 +37,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..', '..');
 
 const pkgArg = process.argv.indexOf('--pkg');
-const pkgDir = pkgArg === -1 ? 'crates/fieldglass-wasm/pkg/nodejs-fetchplan-zarr' : process.argv[pkgArg + 1];
+const pkgDir = pkgArg === -1 ? 'crates/fieldglass-wasm/pkg/nodejs-fetchplan-zarr-bufr' : process.argv[pkgArg + 1];
 const WASM = join(repoRoot, pkgDir, 'fieldglass_wasm.js');
 const FIXTURES = join(repoRoot, 'crates/fieldglass-zarr/tests/fixtures');
 const ORACLE = join(FIXTURES, 'windows_oracle.json');
 
 for (const [path, how] of [
-  [WASM, 'crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr'],
+  [WASM, 'crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr,bufr'],
   [ORACLE, 'it is committed; check out the repository'],
 ]) {
   if (!existsSync(path)) {

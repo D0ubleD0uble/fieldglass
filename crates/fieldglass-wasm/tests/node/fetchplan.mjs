@@ -1,6 +1,6 @@
 // The fetch planner in the browser module (#1081).
 //
-//   crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr
+//   crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr,bufr
 //   node crates/fieldglass-wasm/tests/node/fetchplan.mjs
 //
 // One GFS field, planned the way a Worker plans it: parse the committed `.idx`,
@@ -25,7 +25,7 @@
 // mapping.
 //
 // A CI gate, like `conformance.mjs`: it needs only committed files and the
-// full entry built for Node (`pkg/nodejs-fetchplan-zarr`, the package's
+// full entry built for Node (`pkg/nodejs-fetchplan-zarr-bufr`, the package's
 // `@fieldglass/wasm/full`, #1158), and it fails loudly when either is missing.
 
 import { createRequire } from 'node:module';
@@ -39,12 +39,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..', '..');
 
 const pkgArg = process.argv.indexOf('--pkg');
-const pkgDir = pkgArg === -1 ? 'crates/fieldglass-wasm/pkg/nodejs-fetchplan-zarr' : process.argv[pkgArg + 1];
+const pkgDir = pkgArg === -1 ? 'crates/fieldglass-wasm/pkg/nodejs-fetchplan-zarr-bufr' : process.argv[pkgArg + 1];
 const WASM = join(repoRoot, pkgDir, 'fieldglass_wasm.js');
 const RECORDING = join(repoRoot, 'crates/fieldglass/tests/fetch_plan_wire.json');
 
 for (const [path, how] of [
-  [WASM, 'crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr'],
+  [WASM, 'crates/fieldglass-wasm/build.sh nodejs --features=fetchplan,zarr,bufr'],
   [RECORDING, 'it is committed; check out the repository'],
 ]) {
   if (!existsSync(path)) {

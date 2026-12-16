@@ -82,7 +82,7 @@
       ]
     },
     "Addressing": {
-      "description": "How a container is addressed: what a caller asks for to get a field.\n\nThe two shapes are not a detail of the format, they are what the format\n*is*. GRIB is a stream of self-describing messages, so a message index\nis the whole address. NetCDF and Zarr hold named variables of two or\nmore dimensions, so a field is a variable plus which axes are the\nhorizontal pair plus where the caller is standing on the others — four\nthings, and no ordering of them is more natural than another.\n\nA host asks this once, on open, and then knows which half of\n[`crate::Session`] applies. Everything downstream of a decode —\n`render`, `probe`, `contours`, `combine`, `warp`, `palette` — takes a\n[`Field`] and is the same for both.",
+      "description": "How a container is addressed: what a caller asks for.\n\nThe three shapes are not a detail of the format, they are what the\nformat *is*. GRIB is a stream of self-describing messages, so a message\nindex is the whole address. NetCDF and Zarr hold named variables of two\nor more dimensions, so a field is a variable plus which axes are the\nhorizontal pair plus where the caller is standing on the others — four\nthings, and no ordering of them is more natural than another. BUFR holds\nobservations, not grids: reports, each a tree of named values, and the\nfeatures they describe, such as stations on a map (ADR-0020).\n\nA host asks this once, on open, and then knows which part of\n[`crate::Session`] applies. Everything downstream of a decode —\n`render`, `probe`, `contours`, `combine`, `warp`, `palette` — takes a\n[`Field`] and is the same for messages and variables. A session\naddressed by features has no field.",
       "oneOf": [
         {
           "const": "messages",
@@ -92,6 +92,11 @@
         {
           "const": "variables",
           "description": "Named variables over shared dimensions:\n[`crate::Session::variables`], [`crate::Session::dimensions`],\n[`crate::Session::decode_slice`].",
+          "type": "string"
+        },
+        {
+          "const": "features",
+          "description": "Reports and the features they describe (#1997): the session's\n`report_messages`, `report`, `report_elements`, `feature_types`\nand `points`, which a build has with the `bufr` feature.",
           "type": "string"
         }
       ]
@@ -659,6 +664,54 @@
         }
       ]
     },
+    "ElementKey": {
+      "additionalProperties": false,
+      "description": "An element picked across reports: its descriptor, and which occurrence\nof it in each report.\n\nThe rank counts, from 1 and within one report, the entries of this\nelement descriptor that carry a value, in the order the report reads\nthem. Not counted: an element that only defines a new reference value\nunder operator 2 03, a delayed replication factor, an element skipped\nthrough 2 06, and 2 05's characters. Each repetition of a delayed\nrepetition (0 31 011, 0 31 012) is counted. So a SYNOP's temperatures\nat two heights are ranks 1 and 2 of 0 12 101. A report that doesn't\nreach the rank has no value for the key.\n\neccodes' `#rank#key` differs in two ways: it ranks by key name, which a\nfew descriptors share (0 05 001 and 0 05 002 are both `latitude`), and\nin an uncompressed message of several subsets its rank runs on across\nthe subsets.",
+      "properties": {
+        "descriptor": {
+          "description": "The element descriptor as its FXXYYY number: 12101 for 0 12 101.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rank": {
+          "description": "Which occurrence in each report, from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "descriptor",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "ElementKind": {
+      "description": "What kind of value an element holds, as Table B gives it.",
+      "oneOf": [
+        {
+          "const": "numeric",
+          "description": "A number in the element's unit.",
+          "type": "string"
+        },
+        {
+          "const": "code_table",
+          "description": "A code figure, whose meaning is in the element's code table.",
+          "type": "string"
+        },
+        {
+          "const": "flag_table",
+          "description": "A set of flags, one bit each, as the element's flag table defines\nthem.",
+          "type": "string"
+        },
+        {
+          "const": "character",
+          "description": "Text. It can't be drawn as a point value.",
+          "type": "string"
+        }
+      ]
+    },
     "Error": {
       "description": "Everything an API call can fail with.\n\nOne enum, not a per-operation family: a host maps errors once, and\n[`code`](Error::code) is the stable string it maps on. The `code` and the\nfields are part of the API — a host may branch on them — while\n[`message`](Error::message) and `Display` are prose and may be reworded.\n\n# Text\n\n`Display` is this error's own sentence, lowercase and without a trailing\nperiod. When a reader's error is behind it, that error is the\n[`source`](std::error::Error::source) and `Display` does not repeat it, so\na report that walks the chain names each thing once.\n[`message`](Error::message) is the whole of it on one line, for a host that\nshows one string: what both hosts put in a thrown error's `message`.\n\nSo the reader's reason for a `decode` or `unsupported` error from a reader\nis in [`message`](Error::message) and in\n[`source`](std::error::Error::source), not in `Display`: a caller that\nprints `{e}` alone sees \"could not decode message 1, section 7, …\" and\nnot why. Print [`message`](Error::message), or walk the source chain.",
       "oneOf": [
@@ -1204,6 +1257,31 @@
         "dialect"
       ],
       "type": "object"
+    },
+    "FeatureType": {
+      "description": "A feature type of CF's Discrete Sampling Geometries (CF 1.7, chapter 9),\nas netCDF-Java's Common Data Model reads observation formats.\n\n`time_series` is CF's `timeSeries`, spelled as every Fieldglass wire\nvalue is. Each is named from the start so it can be built later; 0.7.0\npresents `point` alone. A later release may add a type, and a host\nshould pass over one it doesn't know.",
+      "oneOf": [
+        {
+          "const": "point",
+          "description": "Observations at positions with no relation between them: the\nstation map, [`Session::points`].",
+          "type": "string"
+        },
+        {
+          "const": "time_series",
+          "description": "A series of observations at one place, such as a station's.",
+          "type": "string"
+        },
+        {
+          "const": "profile",
+          "description": "Observations along a vertical line at one time, such as a\nsounding.",
+          "type": "string"
+        },
+        {
+          "const": "trajectory",
+          "description": "Observations along a path, such as a cyclone's track or an\naircraft's.",
+          "type": "string"
+        }
+      ]
     },
     "Field": {
       "description": "One decoded field: the values, where they sit, and what they are.\n\nThe host owns this. The façade keeps no decode cache — linear memory\nnever shrinks and an animation holds many fields — so a field is handed\nout once and passed back by reference to every operation that consumes\none.",
@@ -3667,6 +3745,133 @@
         }
       ]
     },
+    "PointFeatures": {
+      "description": "The point feature: one element at each report that carries it and has\na position, as columns (ADR-0020 decision 7).\n\nPoint `i` is at `lat[i]`, `lon[i]`, has value `values[i]` when\n`mask[i]` is 1, and is the report `report(message[i], subset[i])`,\nwhich is what a host's hover asks for. A report that carries the\nelement and whose value is missing is a point with `mask` 0.",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The element the values are of."
+        },
+        "lat": {
+          "description": "Each point's latitude, in degrees north.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "lon": {
+          "description": "Each point's longitude, in degrees east, as the report states it.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mask": {
+          "description": "One byte per point: `1` present, `0` missing.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "message": {
+          "description": "Each point's message.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Its name, as the first report that carries it reads it; `null`\nwhen no report does.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "positionless": {
+          "description": "How many reports carry the element and have no position, and so\naren't points.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "The messages, or the rest of a message, whose reports weren't\nread, and why: what a host says \"3 messages not drawn\" from. Empty\nwhen the request names one message, which fails instead.",
+          "items": {
+            "$ref": "#/$defs/SkippedReports"
+          },
+          "type": "array"
+        },
+        "stats": {
+          "$ref": "#/$defs/Stats",
+          "description": "Range and count over the present values."
+        },
+        "subset": {
+          "description": "Each point's subset within its message.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "unit": {
+          "description": "Its unit, as the table spells it; `null` where `name` is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "values": {
+          "$ref": "#/$defs/Values",
+          "description": "Each point's value, in the element's unit: `f32` when every value\nsurvives the round trip, as [`Dtype::Auto`] narrows a field, and\notherwise `f64`. Read `mask` before a value."
+        }
+      },
+      "required": [
+        "element",
+        "name",
+        "unit",
+        "lat",
+        "lon",
+        "values",
+        "mask",
+        "stats",
+        "message",
+        "subset",
+        "positionless",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "PointsRequest": {
+      "additionalProperties": false,
+      "description": "What [`Session::points`] reads: one element, across the reports of\nevery message or of one.\n\n**On the wire** a host sends one as a camelCase object; `message` may\nbe left out, and an unknown key is refused.",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The element."
+        },
+        "message": {
+          "default": null,
+          "description": "One message, as [`ReportMessage::index`] numbers it; left out or\n`null`, every message in the file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "element"
+      ],
+      "type": "object"
+    },
     "Positive": {
       "description": "Which way a vertical axis's values increase, CF's `positive` (§4.3).",
       "oneOf": [
@@ -4333,6 +4538,579 @@
       ],
       "type": "object"
     },
+    "Report": {
+      "description": "One data subset of a BUFR message, one report, as its entries in the\norder the message's descriptors give them.\n\nOperators are applied, not listed: an element read under 2 01, 2 02 or\n2 07 carries its changed width and scale in its value, and a new\nreference value 2 03 defines is applied to the element it is for. A\nreport from a compressed message reads exactly as one from an\nuncompressed message.",
+      "properties": {
+        "entries": {
+          "description": "The entries.",
+          "items": {
+            "$ref": "#/$defs/ReportEntry"
+          },
+          "type": "array"
+        },
+        "message": {
+          "description": "The message, as [`ReportMessage::index`] numbers it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "subset": {
+          "description": "The subset within it, counting from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "message",
+        "subset",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "ReportElement": {
+      "description": "One element the file's reports carry, for an element picker.",
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/ElementKey",
+          "description": "The element, by descriptor and rank."
+        },
+        "kind": {
+          "$ref": "#/$defs/ElementKind",
+          "description": "What kind of value it holds."
+        },
+        "name": {
+          "description": "Its name, as the first report that carries it reads it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reports": {
+          "description": "How many reports have a value for it, a missing one not counted.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unit": {
+          "description": "Its unit, as the table spells it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "element",
+        "name",
+        "unit",
+        "kind",
+        "reports"
+      ],
+      "type": "object"
+    },
+    "ReportElements": {
+      "description": "The elements a file's reports carry, and the messages they couldn't be\nread from.",
+      "properties": {
+        "elements": {
+          "description": "Each element once, in the order the file first reads it.",
+          "items": {
+            "$ref": "#/$defs/ReportElement"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "description": "The messages, or the rest of a message, whose reports aren't\ncounted, and why.",
+          "items": {
+            "$ref": "#/$defs/SkippedReports"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "elements",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "ReportEntry": {
+      "description": "One entry of a [`Report`]: an element, or a replication and what it\nrepeats. `{\"kind\": \"element\", ...}` on the wire.\n\nA later release may add a kind; a host should show one it doesn't\nknow as a row without a value rather than fail.",
+      "oneOf": [
+        {
+          "description": "A value: a Table B element's, or the characters operator 2 05\ninserts.",
+          "properties": {
+            "descriptor": {
+              "description": "The element descriptor as its FXXYYY number, 12101 for\n0 12 101, which is how eccodes and the WMO tables key it. For\nthe characters 2 05 inserts, the operator's: 205010 for 2 05\n010.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "element",
+              "type": "string"
+            },
+            "meanings": {
+              "description": "What a code figure or a flag table's bits mean: the code\ntable's entry for the figure, or the flag table's entry for\neach flag set. `null` when the element isn't a code or flag\ntable, when its value is missing, and when its table isn't\nbundled: the WMO publishes some elsewhere, and a local\nelement's tables are its center's own. An empty list for a\nvalue the table doesn't list.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The element's name, as Table B (or the local table the message\nreads with) gives it. `null` for 2 05's characters, and for an\nelement the tables don't define, which a 2 06 before it let the\nreader skip.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rank": {
+              "description": "Its rank: which occurrence of this descriptor in the report it\nis, from 1, as an [`ElementKey`] counts it. `null` for an entry\nthat isn't ranked: 2 05's characters, and an element skipped\nthrough 2 06.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "unit": {
+              "description": "The unit, as the table spells it: `K`, `m/s`, `Code table`,\n`CCITT IA5`. `null` where `name` is.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/ReportValue",
+              "description": "The value."
+            }
+          },
+          "required": [
+            "kind",
+            "descriptor",
+            "rank",
+            "name",
+            "unit",
+            "value",
+            "meanings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A replication and its repetitions.",
+          "properties": {
+            "count": {
+              "description": "How many repetitions there are.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "descriptor": {
+              "description": "The replication descriptor as its FXXYYY number: 103000 for\n1 03 000.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "factor": {
+              "description": "The delayed replication or repetition factor that gave the\ncount, as its FXXYYY number: 31001 for 0 31 001. `null` for a\nfixed replication.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "replication",
+              "type": "string"
+            },
+            "repetitions": {
+              "description": "The entries of each repetition, in order. Under a delayed\nrepetition (0 31 011, 0 31 012) the data was read once and each\nrepetition holds the same entries.",
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/ReportEntry"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "descriptor",
+            "factor",
+            "count",
+            "repetitions"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReportMessage": {
+      "description": "One BUFR message, as sections 0 to 3 describe it (ADR-0020 decision\n6).\n\nEvery `BUFR` the reader finds is listed, a message it can't decode\nincluded, with that message's [`refusal`](Self::refusal). What sections\n0 to 3 of a damaged message couldn't give is `null`.",
+      "properties": {
+        "centre": {
+          "description": "The originating center (Common Code Table C-11; C-1 in edition 3).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "compressed": {
+          "description": "Whether section 3 says the data are compressed. A compressed\nmessage's reports read exactly as an uncompressed one's.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "dataCategory": {
+          "description": "The data category, from BUFR Table A: 0 surface data on land, 1 at\nsea, 2 vertical soundings, 7 synoptic features such as cyclone\ntracks, 11 BUFR tables.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "edition": {
+          "description": "The edition section 0 states: 3 and 4 are read.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "The message's place in the file, counting from 0: the `message`\nthat [`Session::report`] and [`PointsRequest`] take.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "internationalSubcategory": {
+          "description": "The international data subcategory (Common Code Table C-13).\nEdition 4 only: `null` in edition 3, which has no such octet.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lengthBytes": {
+          "description": "The total length section 0 states, in bytes. `null` for edition 0\nor 1, whose section 0 states none, and for a `BUFR` too close to the\nend of the file to hold a section 0.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localSubcategory": {
+          "description": "The data subcategory the originating center defines.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localTableVersion": {
+          "description": "The local table version.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "masterTable": {
+          "description": "The BUFR master table number: 0 for meteorology, which is the one\nread. `null` when section 1 wasn't read.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "masterTableVersion": {
+          "description": "The master table version the message names.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "masterTableVersionUsed": {
+          "description": "The master table version the reader decodes the message with: the\none named, the next one up when the tables weren't built from it,\nor the latest for a version newer than the latest. A host shows a\nnote when it differs from `masterTableVersion`. `null` for a master\ntable other than 0, which no table here describes.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "Whether section 3 says the data are observed rather than of another\nkind, such as a forecast.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "offsetBytes": {
+          "description": "Where its `BUFR` starts, in bytes from the start of the file.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReportRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the message can't be decoded, when sections 0 to 3 and the\nexpansion of its descriptors already show it; `null` otherwise.\n[`Session::report`] and [`Session::points`] may still find a cause\nin the data itself, and fail with it."
+        },
+        "subCentre": {
+          "description": "The originating sub-center (Common Code Table C-12).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "subsetCount": {
+          "description": "How many data subsets, each one report, the message holds.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "typicalTime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReportTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The typical date and time of the message's content, as section 1\nstates it."
+        }
+      },
+      "required": [
+        "index",
+        "offsetBytes",
+        "lengthBytes",
+        "edition",
+        "masterTable",
+        "centre",
+        "subCentre",
+        "dataCategory",
+        "internationalSubcategory",
+        "localSubcategory",
+        "masterTableVersion",
+        "masterTableVersionUsed",
+        "localTableVersion",
+        "typicalTime",
+        "subsetCount",
+        "observed",
+        "compressed",
+        "refusal"
+      ],
+      "type": "object"
+    },
+    "ReportRefusal": {
+      "description": "Why a BUFR message, or the rest of it from one subset on, can't be\ndecoded (ADR-0020 decision 8).",
+      "properties": {
+        "descriptor": {
+          "description": "The descriptor the refusal is about, as its FXXYYY number, when\nthe listing names one. `null` for a refusal found while reading the\ndata, whose `error` says it in words.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error": {
+          "$ref": "#/$defs/Error",
+          "description": "The refusal as the error a call on the message fails with:\n`unsupported` for a message that is valid and uses what this\nreader doesn't read, `decode` for one that breaks the format, with\nthe message's place in `location`."
+        }
+      },
+      "required": [
+        "error",
+        "descriptor"
+      ],
+      "type": "object"
+    },
+    "ReportTime": {
+      "description": "Section 1's typical date and time, as the message states it, not\nchecked as a calendar date.\n\nEdition 4 states the full year and the second, and edition 3 only the\nyear of the century and no second. Which century an edition 3 message\nmeans is not stated, so it is not guessed: eccodes reads 26 as 2026,\nwhich puts an archive from the 1990s in the 2090s.",
+      "properties": {
+        "day": {
+          "description": "The day of the month.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hour": {
+          "description": "The hour, 0 to 23.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minute": {
+          "description": "The minute.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "month": {
+          "description": "The month, 1 to 12.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "second": {
+          "description": "The second, in edition 4. `null` in edition 3, which stops at the\nminute.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "year": {
+          "description": "The year, when the message states it whole (edition 4).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "yearOfCentury": {
+          "description": "The year of the century, when the message states only that\n(edition 3).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "year",
+        "yearOfCentury",
+        "month",
+        "day",
+        "hour",
+        "minute",
+        "second"
+      ],
+      "type": "object"
+    },
+    "ReportValue": {
+      "description": "An element's value. `{\"kind\": \"number\", \"number\": 285.15}` on the wire.\n\nA later release may add a kind; a host should show one it doesn't\nknow as no value rather than fail.",
+      "oneOf": [
+        {
+          "description": "A number, a code figure or a flag table's bits: the stored value\nplus the reference value, over ten to the scale.",
+          "properties": {
+            "kind": {
+              "const": "number",
+              "type": "string"
+            },
+            "number": {
+              "description": "The value, in the element's unit.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "number"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Text, one character per octet (CCITT IA5), as the message holds\nit, trailing spaces included: a station name, a call sign. It is\nthe value, not a label.",
+          "properties": {
+            "kind": {
+              "const": "text",
+              "type": "string"
+            },
+            "text": {
+              "description": "The characters.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No value was reported: every bit set (WMO-No. 306, Regulation\n94.1.5).",
+          "properties": {
+            "kind": {
+              "const": "missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Bits operator 2 06 describes that the reader can't read: an\nelement the tables don't define, or characters of a width that\nisn't whole characters. The entry says it was there.",
+          "properties": {
+            "bits": {
+              "description": "How many bits were stepped over.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "skipped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bits"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Resampling": {
       "description": "`core`'s `Resampling` as a schema consumer sees it, restated for the\nreason [`ScaleModeSchema`] is.",
       "oneOf": [
@@ -4449,6 +5227,33 @@
       ],
       "type": "object"
     },
+    "SkippedReports": {
+      "description": "Reports a whole-file call couldn't read, and why.",
+      "properties": {
+        "fromSubset": {
+          "description": "The first subset not read: 0 when none of the message was, and\notherwise the subset that failed. In an uncompressed message no\nsubset after one that fails can be found.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "message": {
+          "description": "The message, as [`ReportMessage::index`] numbers it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refusal": {
+          "$ref": "#/$defs/ReportRefusal",
+          "description": "Why."
+        }
+      },
+      "required": [
+        "message",
+        "fromSubset",
+        "refusal"
+      ],
+      "type": "object"
+    },
     "SliceRequest": {
       "additionalProperties": false,
       "description": "Which slice of a variable a host asks for: the variable, its two image axes,\nand a position on every axis (#1073).\n\nWhat a JavaScript host's `decodeSlice` takes as one object, where\n[`Session::decode_slice`] takes the same four as arguments. The object is\nthe JS shape because four positional numbers are four chances to pass them\nin the wrong order, and the hosts take it identically so that code written\nagainst one reads against the other.\n\n`variable` is a position in `variables()` on every host: the list\n[`Session::variables`] returns. `y_dim` and `x_dim` are\npositions in that variable's axes, and `slice_indices` holds **one entry per\naxis** in the same order, the two image axes ignored rather than absent.\n\n**On the wire** it is a camelCase object. Every key is required and an\nunknown one is refused: a misspelt `sliceIndex` dropped silently would\ndecode the first time step and label it the one asked for.",
@@ -4516,6 +5321,11 @@
         {
           "const": "geotiff",
           "description": "A GeoTIFF or plain TIFF file, each image an array on band, y and x\n(#1980, behind the `geotiff` feature).",
+          "type": "string"
+        },
+        {
+          "const": "bufr",
+          "description": "A WMO FM 94 BUFR file of observations, editions 3 and 4, read as\nreports rather than fields (#1997, behind the `bufr` feature).",
           "type": "string"
         }
       ]
@@ -6296,7 +7106,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Generated from the wire types of the `fieldglass` crate by `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --test api_rules`; do not edit by hand. `tools/gen_api_declarations.py` turns it into the TypeScript both hosts ship. A returned type is the serialize contract (every key present, null for none); an option type a host sends is the deserialize contract (a key left out takes its default).",
+  "description": "Generated from the wire types of the `fieldglass` crate by `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --features bufr --test api_rules`; do not edit by hand. `tools/gen_api_declarations.py` turns it into the TypeScript both hosts ship. A returned type is the serialize contract (every key present, null for none); an option type a host sends is the deserialize contract (a key left out takes its default).",
   "title": "Fieldglass host API",
   "x-fieldglass-feature-roots": {
     "always": [
@@ -6389,6 +7199,22 @@
       "ViewSpec",
       "WarpOptions",
       "Warped"
+    ],
+    "bufr": [
+      "ElementKey",
+      "ElementKind",
+      "FeatureType",
+      "PointFeatures",
+      "PointsRequest",
+      "Report",
+      "ReportElement",
+      "ReportElements",
+      "ReportEntry",
+      "ReportMessage",
+      "ReportRefusal",
+      "ReportTime",
+      "ReportValue",
+      "SkippedReports"
     ],
     "fetchplan": [
       "Address",
