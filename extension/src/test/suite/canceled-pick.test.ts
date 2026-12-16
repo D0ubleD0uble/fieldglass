@@ -883,12 +883,12 @@ suite("Copy View and Save View wait for the picture and refuse where Export PNG 
       const exported = await panel.drive([{ id: "export-png", click: true }]);
       const refusal = exported.exportStatus;
       assert.ok(refusal.startsWith("Nothing to export"), `Export PNG: ${refusal}`);
-      assert.strictEqual(exported.exportStatusFailed, true, "Export PNG's refusal is styled as one");
+      assert.strictEqual(exported.exportStatusFailed, false, "a plain status, not styled as a failure (#1425)");
       const from = panel.received.length;
       for (const button of VIEW_BUTTONS) {
         const state = await panel.drive([{ id: button.id, click: true }]);
         assert.strictEqual(state.exportStatus, refusal, `${button.id}: Export PNG's refusal`);
-        assert.strictEqual(state.exportStatusFailed, true, `${button.id}: styled as a refusal`);
+        assert.strictEqual(state.exportStatusFailed, false, `${button.id}: a plain status, as Export PNG's`);
       }
       assert.deepStrictEqual(viewsSent(panel, from), [], "no view is copied or saved");
     } finally {

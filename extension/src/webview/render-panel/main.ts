@@ -1859,8 +1859,9 @@ function setExportStatus(text: string) {
   setLine('export-status', text);
   const el = document.getElementById('export-status');
   // Every refusal and failure, Copy View's and Save View's included
-  // (#2168).
-  if (el) el.classList.toggle('failed', /^(Export failed|View not copied|View not saved|Nothing to export|Render the field|Pick a )/.test(text));
+  // (#2168). Not "Nothing to export": a field with no cells is a plain
+  // status, not an error (#1425).
+  if (el) el.classList.toggle('failed', /^(Export failed|View not copied|View not saved|Render the field|Pick a )/.test(text));
 }
 
 // What either export says while a pick is awaited: nothing is drawn,
