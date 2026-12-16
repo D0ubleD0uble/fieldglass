@@ -1245,9 +1245,10 @@ mod tests {
             "this session is addressed by messages: `renderGrid` was asked about variables; pass \
              a message index"
         );
+        // `null`, not a missing key: indexing a `Value` reads both as `Null`.
         assert_eq!(
-            serde_json::to_value(&js).unwrap()["instead"],
-            serde_json::Value::Null
+            serde_json::to_value(&js).unwrap().get("instead"),
+            Some(&serde_json::Value::Null)
         );
 
         // No call for the question.
