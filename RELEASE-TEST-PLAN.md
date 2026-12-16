@@ -2227,6 +2227,16 @@ and any text file renamed `notes.grib2`.
   `tests/node/conformance.mjs` to one answer, and the default entry's run
   checks it carries none of it.
 
+- **#1085, the `*Async` calls of the Node addon and the npm package.** API
+  only. The extension now draws through the addon's twins, and section 2 runs
+  that path by eye: the drawing, Cancel and the status bar behave as before.
+  The new surface is checked by tests: the addon's twins by
+  `extension/src/test/suite/async-variants.test.ts` (the host's thread kept
+  free, parity with each synchronous call, refusals, an aborted signal, an
+  abort mid-draw, `close()` during a call), the extension's use of them by
+  `off-thread.test.ts`, and the browser module's by the `*Async` block of
+  `tests/node/conformance.mjs` and by `tests/node/zarr.mjs`.
+
 - **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
   extension never shows this error's text, since it asks `addressing` first.
   The conformance suite records each case's `called` and `instead` and both

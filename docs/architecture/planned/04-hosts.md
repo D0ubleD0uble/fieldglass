@@ -61,50 +61,69 @@ objects rather than positional runs, parameters are camelCase, bytes cross as
 `tools/check_js_api.py` holds each host's generated declarations to this in
 CI.
 
-### Synchronous, with the async names reserved
+### Synchronous, with async twins beside it
 
 The bytes-in path stays the main one (ADR-0005), and fieldglass-app uses it.
-The async layer (#1085) lands beside it, and only adds, under names reserved
-now:
+The async layer (#1085) only adds to it:
 
+* `<name>Async(…the same arguments, asyncOptions?)` beside each long call,
+  resolving to what the synchronous call returns and rejecting with what it
+  throws. `asyncOptions` is `{ signal?: AbortSignal }` (`AsyncOptions`), and
+  any other key is refused as `invalid_option`.
 * `load(source, { signal })`, beside `open(bytes)`: the fetch done by the
-  library, resolving to the same `Handle`.
-* `<name>Async(…the same arguments, { signal })` beside each long call
-  (`decodeAsync`, `decodeSliceAsync`, `renderGridAsync`, `warpAsync`, …),
-  resolving to what the synchronous call returns. In the addon these run as
-  napi `AsyncTask`s, off the extension host's main thread.
+  library, resolving to the same `Handle`. Still reserved, and not built.
 
-`{ signal }` follows the WHATWG standard: an already-aborted signal rejects at
-once, and an abort rejects with `signal.reason`. Neither host may declare a
-reserved name before #1085, and the same checker fails if one does.
+`{ signal }` follows the WHATWG standard: an already-aborted signal rejects
+with `signal.reason` before any argument is read, and an abort rejects with
+`signal.reason`. `tools/check_js_api.py` holds each twin's arguments to its
+synchronous call's, with `asyncOptions` last, and still fails `load` and any
+`*Async` name without a synchronous twin.
 
-Until then the extension runs its long calls as napi `AsyncTask`s through
-one internal method, `Handle.runOffThread(method, args, signal)` (#1527),
-which replaced the `worker_threads` worker of #1060. The call runs on a libuv
-pool thread on the handle the host opened, so no file is opened or held
-twice. The handle holds its container behind an `Arc<RwLock<…>>`, and a call
-takes the read lock once. napi-rs holds a borrow of the handle until an
-`AsyncTask` settles, and a `&mut self` method throws during it. So `close`
-takes `&self`: it lets go of the handle's share at once, and the call in
-flight keeps its own. `attachGrid`, the one writer, stays `&mut self` and
-throws while a call runs; the extension never calls it. The
-arguments are read on the host's thread as the synchronous method reads
-them, and a refusal is thrown on it through the same code, so it rejects
-with the fields the synchronous call throws.
+The two hosts differ in what an abort can reach. In the addon a twin runs as
+a napi `AsyncTask` on a libuv pool thread, on the handle the host opened, so
+no file is opened or held twice: `decodeAsync`, `decodeSliceAsync`,
+`decodeLineAsync`, `decodeLineCombinedAsync`, `decodeDisplayAsync`,
+`renderGridAsync`, `renderDisplayGridAsync`, `projectOverlayAsync`,
+`projectContoursAsync`, `projectVectorsAsync`, `probePixelAsync`,
+`zonalMeanAsync` and `exportCsvAsync`. The handle holds its container behind
+an `Arc<RwLock<…>>`, and a call takes the read lock once. napi-rs holds a
+borrow of the handle until an `AsyncTask` settles, and a `&mut self` method
+throws during it. So `close` takes `&self`: it lets go of the handle's share
+at once, and the call in flight keeps its own and settles with its answer.
+`attachGrid`, the one writer, stays `&mut self` and throws while a call runs;
+the extension never calls it. The arguments are read on the host's thread as
+the synchronous method reads them, and a refusal rejects with the fields the
+synchronous call throws. An abort sets a `fieldglass_core::cancel` flag the
+Rust work runs under: every format's decode checks it once a row, chunk,
+record, tile or strip, and the warp, contour, arrow, zonal mean and CSV loops
+once a row, so the work stops soon after. The promise then rejects with
+`signal.reason`, once the work has stopped. napi itself cancels only work
+that has not started, which is why the flag is needed. The addon uses its own
+`abort` listener rather than napi-rs's `AbortSignal`, which replaces
+`signal.onabort` and rejects with an error of its own.
 
-The provider reaches it through one interface,
-`OffThread.run(handle, method, args, signal)` (`AsyncOffThread`), with the
-same `{ signal }` rules. A call that a newer one of the same kind replaced
-is left to run, and its answer is dropped, until a later cancel stops it
-too. Cancel rejects at once with `signal.reason` and sets a
-`fieldglass_core::cancel` flag the Rust work runs
-under: every format's decode checks it once a row, chunk, record, tile or
-strip, and the warp, contour, arrow, zonal mean and CSV loops once a row, so
-the work fails as `canceled` soon after. napi itself cancels only work that
-has not started, which is why the flag is needed. A signal already aborted
-when the call is made sets the flag before the work starts. Listing a file (`count`,
-`messageListing`, `variables`, `sliceGrid`, `axisValues`) stays on the
-host's thread, reading what the handle indexed when it opened.
+In the browser module the work runs on the page's one thread and can't be
+interrupted once started. A twin reads its arguments, waits one turn of the
+event loop, and runs the call; an abort before the work starts rejects with
+`signal.reason` and the work never runs, and an abort after it started
+changes nothing. Its twins are `decodeAsync`, `decodeSliceAsync`,
+`decodeLineAsync`, `decodeDisplayAsync`, `warpAsync`, `warpDisplayAsync`,
+`renderAsync`, `renderDisplayAsync`, `contoursAsync` and
+`contoursLonLatAsync`, and `decodeWindowAsync` in the full entry.
+wasm-bindgen holds the handle and each field argument until the promise
+settles, so `close` takes `&self` there too, through a cell: a `close()`
+while a twin waits rejects it with `closed`. `free()` meanwhile throws
+wasm-bindgen's own ownership error, and the call settles with its answer.
+
+The provider reaches the addon through one interface,
+`OffThread.run(handle, method, args, signal)` (`AsyncOffThread`), which
+calls the method's twin with `{ signal }`. A call that a newer one of the
+same kind replaced is left to run, and its answer is dropped, until a later
+cancel stops it too. Listing a file (`count`, `messageListing`, `variables`,
+`sliceGrid`, `axisValues`) stays on the host's thread, reading what the
+handle indexed when it opened. `Handle.runOffThread(method, args, signal)`
+(#1527), the one internal method the extension ran its long calls through
+before the twins, stays in the addon for a patch and is no longer called.
 
 There is one queue, with one call at a time, for every panel and every CSV
 export in the window: a call starts once the one before it has settled in
@@ -112,7 +131,7 @@ the addon. A long export holds up the renders of every panel until it ends,
 and a panel's Cancel does not reach it; only the export's own notification
 does, once it has run 10 seconds. Per-panel queues are left for later.
 
-Two things this leaves for #1085. A lazy, JS-backed browser source cannot
+Two things this leaves for later. A lazy, JS-backed browser source cannot
 reach `Session::open_source` off the main thread, because a `JsValue` is not
 `Send`, so `load(source, { signal })` has to prefetch what it opens. And the
 Gauss-Legendre latitudes a Gaussian grid places its rows by
