@@ -12,10 +12,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/D0ubleD0uble/fieldglass"
+    "url": "https://github.com/openfieldglass/fieldglass"
   },
   "bugs": {
-    "url": "https://github.com/D0ubleD0uble/fieldglass/issues"
+    "url": "https://github.com/openfieldglass/fieldglass/issues"
   },
   "engines": {
     "vscode": "^1.85.0"

@@ -1,6 +1,6 @@
 # Performance and memory
 
-*Bootstrapped 2026-09-14 ([#743](https://github.com/D0ubleD0uble/fieldglass/issues/743)).*
+*Bootstrapped 2026-09-14 ([#743](https://github.com/openfieldglass/fieldglass/issues/743)).*
 
 This is the cost half of [verification](verification.md). The correctness half
 proves the numbers are right; this half measures what it costs to produce them.
