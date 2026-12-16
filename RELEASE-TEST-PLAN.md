@@ -2343,6 +2343,18 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
   when it lands, and on a field with no cells they refuse as Export PNG
   does (#2168). `canceled-overlays.test.ts` toggles "only" after a cancel
   that kept the isolines and checks that nothing is asked for (#2169).
+- **#2167, the No data swatch on a reduced grid with no kept plan.** The
+  count failed only when no kept warp plan served it: a warp over the plan
+  budget, which in the extension means a bilinear warp past about 11
+  megapixels. A reduced grid with masked cells drawn that large can't be told
+  apart by eye from one drawn off a plan. `tests/warp_is_memoized.rs`
+  `a_reduced_grid_counts_no_data_against_its_widened_raster` holds the count
+  on the N32 reduced Gaussian fixture to a fresh projection, before a draw,
+  over the budget and off a kept plan, and for a box target the caller sized.
+  The addon test `a_reduced_grid_over_the_plan_budget_counts_its_no_data`
+  renders the masked reduced 10° lat/lon fixture over the budget and checks
+  its `maskedPixels` and RGBA against a draw off a kept plan. Section 33's
+  swatch checks cover the ordinary path.
 
 ## Recording the outcome
 
