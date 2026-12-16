@@ -778,10 +778,12 @@ suite("Copy View and Save View wait for the picture and refuse where Export PNG 
             `Waiting for the picture to finish drawing before ${button.doing}…`,
             `${button.id}: waits for the picture`,
           );
+          assert.strictEqual(pressed.exportStatusFailed, false, `${button.id}: waiting is not a refusal`);
           assert.deepStrictEqual(viewsSent(panel, from), [], `${button.id}: nothing sent while the picture is drawing`);
         }, canceledRender, `${button.id}: the recolor to turbo`);
         const status = await exportLine(panel, button.refused, `${button.id} after the cancel`);
         assert.strictEqual(status, button.refused + FAILED_REASON, `${button.id}: refused after the cancel`);
+        assert.strictEqual((await panel.drive([])).exportStatusFailed, true, `${button.id}: styled as a refusal`);
         assert.deepStrictEqual(viewsSent(panel, from), [], `${button.id}: no view of the canceled picture is sent`);
       }
     } finally {
@@ -822,6 +824,11 @@ suite("Copy View and Save View wait for the picture and refuse where Export PNG 
           assert.deepStrictEqual(done.outcome, { status: "copied" });
           const copied = loadNative()!.readView(await vscode.env.clipboard.readText());
           assert.strictEqual(copied.colormap?.name, colormap, "the clipboard holds the view of the picture drawn");
+          // The wait's timer went with it: once its time is up, the line
+          // still says the view was copied.
+          const line = await exportLine(panel, "Copied", "Copy View's outcome");
+          await panel.pageTimer(15_000);
+          assert.strictEqual((await panel.drive([])).exportStatus, line, "no timeout after the view was copied");
         } else {
           assert.deepStrictEqual(done.outcome, { status: "canceled" }, "the save dialog was answered cancel");
         }
@@ -847,6 +854,7 @@ suite("Copy View and Save View wait for the picture and refuse where Export PNG 
         await panel.pageTimer(15_000);
         const state = await panel.drive([]);
         assert.strictEqual(state.exportStatus, "View not copied: the picture is still being drawn; try again.");
+        assert.strictEqual(state.exportStatusFailed, true, "styled as a refusal");
         assert.deepStrictEqual(viewsSent(panel, from), [], "nothing copied");
       } finally {
         hold.release();
@@ -872,17 +880,46 @@ suite("Copy View and Save View wait for the picture and refuse where Export PNG 
     try {
       const first = await panel.waitSent(isType("gridError"), 0, "the refused first render");
       assert.strictEqual(first.nothingToDraw, true, "a field with no cells");
-      const refusal = (await panel.drive([{ id: "export-png", click: true }])).exportStatus;
+      const exported = await panel.drive([{ id: "export-png", click: true }]);
+      const refusal = exported.exportStatus;
       assert.ok(refusal.startsWith("Nothing to export"), `Export PNG: ${refusal}`);
+      assert.strictEqual(exported.exportStatusFailed, true, "Export PNG's refusal is styled as one");
       const from = panel.received.length;
       for (const button of VIEW_BUTTONS) {
         const state = await panel.drive([{ id: button.id, click: true }]);
         assert.strictEqual(state.exportStatus, refusal, `${button.id}: Export PNG's refusal`);
+        assert.strictEqual(state.exportStatusFailed, true, `${button.id}: styled as a refusal`);
       }
       assert.deepStrictEqual(viewsSent(panel, from), [], "no view is copied or saved");
     } finally {
       panel.dispose();
       editor.close();
+    }
+  });
+
+  test("a view the host cannot write is said of the button pressed, styled as a failure", async () => {
+    const { panel, dir } = await editorOn("three.grib2", Buffer.concat([field(0, 250), field(2, 270), field(3, 290)]));
+    const errors = vscode.window.showErrorMessage;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (vscode.window as any).showErrorMessage = () => Promise.resolve(undefined);
+    try {
+      await pick(panel, 0);
+      for (const button of VIEW_BUTTONS) {
+        // The request as the page sends it, with no view: the provider's own
+        // refusal comes back.
+        const sentFrom = panel.sent.length;
+        await panel.sendAsPage({ type: button.type, page: pageNumberOf(panel.html()), view: null });
+        const done = await panel.waitSent(isType("viewDone"), sentFrom, `${button.id}: the host's answer`);
+        assert.strictEqual(done.request, button.type, "the answer names the request");
+        assert.strictEqual(done.outcome.status, "failed");
+        const line = await exportLine(panel, button.refused, `${button.id}: the failure`);
+        assert.strictEqual(line, button.refused + "the panel sent no view to write.");
+        assert.strictEqual((await panel.drive([])).exportStatusFailed, true, `${button.id}: styled as a failure`);
+      }
+    } finally {
+      vscode.window.showErrorMessage = errors;
+      panel.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

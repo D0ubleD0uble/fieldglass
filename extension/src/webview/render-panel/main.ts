@@ -1858,7 +1858,9 @@ function setOverlayStatus(text: string) { setLine('overlay-status', text); }
 function setExportStatus(text: string) {
   setLine('export-status', text);
   const el = document.getElementById('export-status');
-  if (el) el.classList.toggle('failed', /^(Export failed|Render the field|Pick a )/.test(text));
+  // Every refusal and failure, Copy View's and Save View's included
+  // (#2168).
+  if (el) el.classList.toggle('failed', /^(Export failed|View not copied|View not saved|Nothing to export|Render the field|Pick a )/.test(text));
 }
 
 // What either export says while a pick is awaited: nothing is drawn,
@@ -5665,7 +5667,8 @@ function handleViewDone(msg: ViewDoneReply) {
   if (outcome.status === 'copied') setExportStatus('Copied the view as JSON.');
   else if (outcome.status === 'saved') setExportStatus('Saved the view to ' + outcome.path);
   else if (outcome.status === 'canceled') setExportStatus('Save View canceled.');
-  else setExportStatus('Export failed: ' + (outcome.reason || 'unknown error'));
+  // Said of the button pressed, as its refusals are (#2168).
+  else setExportStatus(PICTURE_USES[msg.request].refused + (outcome.reason || 'unknown error'));
 }
 
 function handleExportPngDone(msg: ExportPngDoneReply) {

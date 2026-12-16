@@ -3632,7 +3632,7 @@ export class FieldglassEditorProvider
           // Copy View as JSON and Save View… (#1528). A view is saved
           // beside the PNG an export would write.
           void this.handleViewRequest(m.type, subject.exportPng.dir, m).then((outcome) =>
-            post({ type: "viewDone", outcome }),
+            post({ type: "viewDone", request: m.type, outcome }),
           );
           return;
         case "exportPng":
