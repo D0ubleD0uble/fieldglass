@@ -339,11 +339,14 @@ pub fn rules() -> Vec<Rule> {
 
 /// Every rule this build's readers can cite, as the readers' statics.
 fn statics() -> impl Iterator<Item = &'static fieldglass_core::Rule> {
-    let groups: [&'static [&'static fieldglass_core::Rule]; _] = [
-        #[cfg(feature = "geotiff")]
-        fieldglass_geotiff::RULES,
-        #[cfg(feature = "grib2")]
-        fieldglass_grib2::RULES,
-    ];
-    groups.into_iter().flat_map(|g| g.iter().copied())
+    // Each reader's list, or none when its feature is off.
+    #[cfg(feature = "geotiff")]
+    let geotiff = fieldglass_geotiff::RULES;
+    #[cfg(not(feature = "geotiff"))]
+    let geotiff: &[&fieldglass_core::Rule] = &[];
+    #[cfg(feature = "grib2")]
+    let grib2 = fieldglass_grib2::RULES;
+    #[cfg(not(feature = "grib2"))]
+    let grib2: &[&fieldglass_core::Rule] = &[];
+    geotiff.iter().chain(grib2).copied()
 }
