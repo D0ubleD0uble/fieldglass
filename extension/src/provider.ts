@@ -61,6 +61,7 @@ import {
   type ColorRange,
   type CombineOpInfo,
   type DatasetMeta,
+  type FieldSummary,
   type FieldglassNative,
   type GridField,
   type GridSupport,
@@ -4788,6 +4789,10 @@ export interface GridReadyMessage {
    *  reason as {@link GridReadyMessage.titleLine}: a slice panel's export was
    *  named after the variable it opened on (#822). */
   defaultPngName: string;
+  /** {@link RenderedGrid.summary}: the field drawn in brief, which the map's
+   *  text for a screen reader states (#1059). `null` when no grid point has a
+   *  value. */
+  summary: FieldSummary | null;
   /** The band-limit note for the map actually drawn, composed by
    *  {@link composeTruncationNote} from `RenderedGrid.truncation`, or `null`
    *  when the map carries every wavenumber its file holds. Sent with every
@@ -5478,6 +5483,7 @@ export function buildGridReadyMessage(
     wholeNumbers: meta.wholeNumbers === true,
     defaultPngName: composeDefaultPngName(meta, source, slice),
     truncationNote: composeTruncationNote(rendered),
+    summary: rendered.summary,
   };
 }
 
@@ -6716,6 +6722,9 @@ ${codiconStyles(webview)}
        page around it does not move. (No backticks in here - this whole block
        is a template literal.) */
     .table-scroll { overflow-x: auto; max-width: 100%; }
+    /* A table too wide for the page takes the focus to scroll by keyboard
+       (#1059), and shows it as every control does. */
+    .table-scroll:focus-visible { ${FOCUS_RING_CSS} }
     table { border-collapse: collapse; font-size: 0.85rem; width: 100%; }
     th, td { text-align: left; padding: 0.3rem 0.6rem; border-bottom: 1px solid var(--vscode-panel-border); white-space: nowrap; }
     th { color: var(--vscode-descriptionForeground); font-weight: 600; }
@@ -6802,9 +6811,8 @@ ${codiconStyles(webview)}
       font-family: inherit;
       font-size: inherit;
     }
-    input.p1-input:focus {
-      outline: 1px solid var(--vscode-focusBorder);
-      outline-offset: -1px;
+    input.p1-input:focus-visible {
+      ${FOCUS_RING_CSS}
     }
     /* Every button on the dump page takes the theme's secondary button
        colors (#1118): Render and the NetCDF render buttons. */

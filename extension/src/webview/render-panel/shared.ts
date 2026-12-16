@@ -5,7 +5,7 @@
 // run the same functions. Nothing here may touch the DOM or Node.
 
 import type { PickerColormap } from "../../color-tables";
-import type { AxisValues, GridSupport, ProbeProvenance, ProbeResult, ProbeSource, ValueOrigin } from "../../native";
+import type { AxisValues, FieldSummary, GridSupport, ProbeProvenance, ProbeResult, ProbeSource, SummaryPoint, ValueOrigin } from "../../native";
 import type { CompareFieldOption, SlicePanelData } from "../../render-panel";
 import type { ViewSource } from "./view-record";
 
@@ -1929,6 +1929,43 @@ export function composeProbeValue(
   if (r.fullDetailValue == null) return shown;
   const truncation = r.fullDetailTruncation != null ? " (T" + r.fullDetailTruncation + ")" : "";
   return shown + " shown · " + format(r.fullDetailValue) + " at full detail" + truncation;
+}
+
+/** The map's accessible name (#1059): what the picture is of, as its
+ *  heading names it, with the Compare operation it was drawn under, if any.
+ *  `null` names nothing drawn. */
+export function composeMapLabel(title: string | null, compare = "", crossSection = false): string {
+  if (title == null) return "Map: nothing drawn";
+  const what = title.trim() + (compare ? ", " + compare : "");
+  return (crossSection ? "Cross-section of " : "Map of ") + what;
+}
+
+/** Where a field summary's extreme is, in words: its latitude and longitude,
+ *  or its grid cell where the grid places none. */
+function summaryPlace(p: SummaryPoint): string {
+  const at = formatLatLon(p.lat, p.lon);
+  return at || "grid cell " + p.gridI + ", " + p.gridJ;
+}
+
+/** The text a screen reader is given for the map, in place of the picture
+ *  (#1059): the field's smallest, mean and largest value with its units, and
+ *  where the two extremes are, from {@link FieldSummary}, which Rust works
+ *  out over the whole field rather than the window shown. An extreme that
+ *  several grid points share says how many, and names the first. The mean is
+ *  said to weight each grid point alike, since on a lat/lon grid it is not
+ *  an area mean. `null` is a field with no value anywhere. Numbers read as
+ *  the probe reads them ({@link formatReading}, five figures). */
+export function composeMapSummary(s: FieldSummary | null, units: string, whole?: boolean): string {
+  if (!s) return "No grid point has a value.";
+  const shownUnits = displayUnits(units);
+  const value = (v: number) => formatReading(v, 5, whole) + (shownUnits ? " " + shownUnits : "");
+  const count = (n: number) => n.toLocaleString("en-US") + (n === 1 ? " grid point" : " grid points");
+  const where = (p: SummaryPoint, n: number) =>
+    n > 1 ? "at " + count(n) + ", the first at " + summaryPlace(p) : "at " + summaryPlace(p);
+  if (s.min === s.max) return "Every one of its " + count(s.count) + " is " + value(s.min) + ".";
+  return "Minimum " + value(s.min) + " " + where(s.minAt, s.minCount) + ". "
+    + "Mean " + value(s.mean) + ", over " + count(s.count) + " weighted alike. "
+    + "Maximum " + value(s.max) + " " + where(s.maxAt, s.maxCount) + ".";
 }
 
 /** The point-probe readout's second line (#1973): how the value above it was

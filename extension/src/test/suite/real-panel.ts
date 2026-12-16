@@ -580,6 +580,10 @@ export interface ToolbarLayout {
   /** Whether the page canceled the last `wheelY` a drive turned, `null`
    *  before any. */
   wheelPrevented: boolean | null;
+  /** Whether the page canceled the last `key` a drive pressed, `null` before
+   *  any (#1059): a key the page cancels does not do what the browser
+   *  would, such as Enter pressing a button. */
+  keyPrevented: boolean | null;
   /** The focused control, when it is in the toolbar, and its id. */
   focused: Box | null;
   focusedId: string | null;
@@ -832,6 +836,7 @@ const DRIVER = `
     // (#1429); a test reads the text a user reads, with a plain space.
     const plain = (t) => (t == null ? t : String(t).replace(/\\u00a0/g, ' '));
     let wheelPrevented = null;
+    let keyPrevented = null;
     const labelOf = (id) => (byId(id) ? byId(id).closest('label') : null);
     // Each control a grid can rule out, by the element a user would see go.
     const CONTROLS = {
@@ -1118,6 +1123,7 @@ const DRIVER = `
           }))
           : [],
         wheelPrevented,
+        keyPrevented,
         focusedId: document.activeElement ? document.activeElement.id || null : null,
         focused: document.activeElement && document.activeElement !== document.body && bar.contains(document.activeElement)
           ? boxOf(document.activeElement) : null,
@@ -1884,8 +1890,12 @@ const DRIVER = `
           // Leaving the field, as Tab does: the browser fires a change only if
           // the value differs from when it was entered.
           if ('blur' in a) { el.blur(); continue; }
+          // A key pressed in it. Whether the page canceled it is reported
+          // as keyPrevented. A script's key press does not do what the
+          // browser does for a user's (Enter presses no button), so a test
+          // presses the button itself after.
           if ('key' in a) {
-            el.dispatchEvent(new KeyboardEvent('keydown', { key: a.key, bubbles: true }));
+            keyPrevented = !el.dispatchEvent(new KeyboardEvent('keydown', { key: a.key, bubbles: true, cancelable: true }));
             continue;
           }
           if ('type' in a) {

@@ -16,6 +16,8 @@ import {
   axisTickIndices,
   composeContourKey,
   composeLineRange,
+  composeMapLabel,
+  composeMapSummary,
   composeProbeProvenance,
   composeProbeValue,
   composeRangeText,
@@ -692,7 +694,27 @@ function syncControls() {
     if (/^(INPUT|BUTTON|SELECT)$/.test(el.tagName) && (el as FormControl).disabled !== s.disabled) (el as FormControl).disabled = s.disabled;
     showReason(el, s.disabled ? s.reason : null);
   }
+  syncMapText();
   return focusLost;
+}
+
+// The map's name, and the text a screen reader is given in place of
+// the picture (#1059): what the picture on screen is of, its smallest,
+// mean and largest value, and where the extremes are. Read from the
+// answer that drew it, not from the controls, which a render on its
+// way may already have moved, nor from the heading, which a failed
+// render names its own field in.
+function syncMapText() {
+  const canvas = document.getElementById('canvas');
+  const text = document.getElementById('map-summary');
+  if (!canvas || !text) return;
+  const p = lastPayload;
+  const label = p
+    ? composeMapLabel(p.titleLine, compareOpLabel(p), isCrossSectionOf(p.slice || null))
+    : composeMapLabel(null);
+  const summary = p ? composeMapSummary(p.summary ?? null, p.parameterUnits, p.wholeNumbers === true) : '';
+  if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
+  if (text.textContent !== summary) text.textContent = summary;
 }
 
 // A control unavailable for now says why (#1058). The reason is the
@@ -860,11 +882,14 @@ function dimStepperHtml(v: VariableInfo, yDim: number, xDim: number, indices: nu
     const single = len <= 1;
     const off = single ? ' disabled' : '';
     const hint = single ? '(only slice)' : '(0\u2013' + max + ')';
-    html += '<label class="slice-index"><span class="slice-name">' + (fieldB ? 'Field B \u00b7 ' : '') +
-      escapeAttr(v.dims[i].name) + '</span> <input type="range" class="slice-slider" data-dim="' + i + '" min="0" max="' + max +
+    // A label names only the first control in it, the slider, so the
+    // number box carries its own name (#1059).
+    const named = (fieldB ? 'Field B \u00b7 ' : '') + escapeAttr(v.dims[i].name);
+    html += '<label class="slice-index"><span class="slice-name">' + named +
+      '</span> <input type="range" class="slice-slider" data-dim="' + i + '" min="0" max="' + max +
       '" value="' + val + '"' + off + '>' +
       '<input type="number" class="slice-number" data-dim="' + i + '" min="0" max="' + max +
-      '" value="' + val + '"' + off + '> <span class="slice-coord" data-coord-dim="' + i + '"></span>' +
+      '" value="' + val + '"' + off + ' aria-label="' + named + ' index"> <span class="slice-coord" data-coord-dim="' + i + '"></span>' +
       ' <span class="slice-note" data-note-dim="' + i + '"></span>' +
       ' <span class="slice-len">' + hint + '</span></label>';
   }
@@ -2793,6 +2818,7 @@ function handleGridReady(msg: GridReadyMessage) {
   // back the room they kept. After the requests above, whose clears
   // would keep it again.
   if (!sameScene) releaseLineRoom();
+  syncMapText();
 }
 
 // Returns whether the answer was a cancel that left the picture on
@@ -3239,6 +3265,7 @@ function offerMessages(list: CompareFieldOption[]) {
 // goes with setAwaitingPick, which applyUnavailable reads.
 function clearDrawn() {
   lastPayload = null;
+  syncMapText();
   drawnRequest = null;
   pictureKept = false;
   failedOver = false;

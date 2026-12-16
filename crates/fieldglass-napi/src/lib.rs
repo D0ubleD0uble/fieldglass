@@ -1189,6 +1189,75 @@ pub struct RenderedGrid {
     /// `fieldglass::combine_truncation`, so a difference map keeps the label
     /// of either side that is band-limited. `null` for every other map.
     pub truncation: Option<SpectralTruncation>,
+    /// The values drawn in brief, the whole field's and not the window's
+    /// (#1059): `fieldglass::render::field_summary`, which a host reads to a
+    /// reader who cannot see the map. `null` when no grid point has a value,
+    /// and for a display grid, whose values are not the file's.
+    pub summary: Option<FieldSummary>,
+}
+
+/// `fieldglass::render::FieldSummary` as this host's object (#1059).
+#[napi(object, use_nullable = true)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FieldSummary {
+    /// Grid points with a finite value; never 0.
+    pub count: f64,
+    /// The smallest value.
+    pub min: f64,
+    /// The mean, each grid point weighted alike.
+    pub mean: f64,
+    /// The largest value.
+    pub max: f64,
+    /// The first grid point holding `min`, in storage order.
+    pub min_at: SummaryPoint,
+    /// How many grid points hold `min`.
+    pub min_count: f64,
+    /// The first grid point holding `max`, in storage order.
+    pub max_at: SummaryPoint,
+    /// How many grid points hold `max`.
+    pub max_count: f64,
+}
+
+/// One grid point of a `FieldSummary`: its cell, and its position when
+/// the grid places it.
+#[napi(object, use_nullable = true)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SummaryPoint {
+    /// The column, as a probe names it.
+    pub grid_i: u32,
+    /// The row, as a probe names it.
+    pub grid_j: u32,
+    /// Degrees north; `null` where the grid does not place the point.
+    pub lat: Option<f64>,
+    /// Degrees east in `[-180, 180)`; `null` exactly when `lat` is.
+    pub lon: Option<f64>,
+}
+
+impl From<fieldglass::render::FieldSummary> for FieldSummary {
+    fn from(s: fieldglass::render::FieldSummary) -> Self {
+        // Exact up to 2^53 points, far past any grid this addon can hold.
+        Self {
+            count: s.count as f64,
+            min: s.min,
+            mean: s.mean,
+            max: s.max,
+            min_at: s.min_at.into(),
+            min_count: s.min_count as f64,
+            max_at: s.max_at.into(),
+            max_count: s.max_count as f64,
+        }
+    }
+}
+
+impl From<fieldglass::render::SummaryPoint> for SummaryPoint {
+    fn from(p: fieldglass::render::SummaryPoint) -> Self {
+        Self {
+            grid_i: p.grid_i,
+            grid_j: p.grid_j,
+            lat: p.lat,
+            lon: p.lon,
+        }
+    }
 }
 
 /// The band limit of a rendered spectral map (#637): `fieldglass`'s
@@ -1399,6 +1468,7 @@ impl std::fmt::Debug for RenderedGrid {
             .field("used_lon_max", &self.used_lon_max)
             .field("projection_summary", &self.projection_summary)
             .field("truncation", &self.truncation)
+            .field("summary", &self.summary)
             .finish()
     }
 }
@@ -3904,13 +3974,16 @@ fn render_placed(
     options: &RenderOptions,
 ) -> Result<RenderedGrid, RenderError> {
     placed.drawable()?;
-    render_over(
+    let source = placed.source();
+    let mut rendered = render_over(
         Some((warps, &placed.geometry)),
-        &placed.source(),
+        &source,
         raw,
         options,
         fieldglass::min_max_ignoring_mask(raw.iter().copied()),
-    )
+    )?;
+    rendered.summary = fieldglass::render::field_summary(&source, raw).map(Into::into);
+    Ok(rendered)
 }
 
 /// The paint step under `render_placed`, with the present-cell range the
@@ -4074,6 +4147,8 @@ fn render_over(
         projection_summary: summary,
         // Only a GRIB handle's spectral message has one, and it sets it.
         truncation: None,
+        // `render_placed` sets it: a display grid's values are not the file's.
+        summary: None,
     })
 }
 
