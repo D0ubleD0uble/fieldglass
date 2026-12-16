@@ -2360,9 +2360,11 @@ impl WarpMemo {
     /// pixel is a cell and the count is the zeros of `mask`, or a `source`
     /// not placed on `geometry`.
     ///
-    /// The domain, the pixels a field with a value in every cell paints, is
-    /// made once and kept, keyed as a plan is, so a host counting each draw
-    /// pays one pass over `mask`, not a second warp. It is read off the kept
+    /// The domain, the pixels a field with a value in every cell paints (each
+    /// of the `ni × nj` cells the warp reads, so on a reduced grid every cell
+    /// of its widened raster, not only the points its file stores), is made
+    /// once and kept, keyed as a plan is, so a host counting each draw pays
+    /// one pass over `mask`, not a second warp. It is read off the kept
     /// plan when one serves, and otherwise (no draw yet, or a warp over the
     /// plan budget) is the mask of [`project`](fn@project) of such a field,
     /// kept for the next call with the same key. Either is one bit a pixel:
@@ -2419,12 +2421,21 @@ impl WarpMemo {
         {
             return Ok(Some(domain.clone()));
         }
-        let cells = match source.points_per_row {
-            Some(rows) => rows.iter().map(|&n| n as usize).sum(),
-            None => source.ni as usize * source.nj as usize,
-        };
-        let full = vec![Some(0.0); cells];
-        let domain = DomainMask::from_mask(&project(source, &full, options)?.mask);
+        // The warp `project` runs, of a field with a value in every cell the
+        // warp reads, as the kept plan's domain above samples one: every cell
+        // of the `ni × nj` raster, a reduced grid's widened one included, and
+        // not a list sized by the points its file stores, which `project`
+        // refused or read short (#2167). No field is allocated.
+        let (warped, _, _) = with_warp_target(
+            source,
+            &|_, _| Some(0.0),
+            target,
+            &resolved,
+            |grid, built| built.warp(grid, resolved.resampling),
+        )?;
+        // A canceled count stops as a canceled warp does (#1527).
+        fieldglass_core::cancel::check()?;
+        let domain = DomainMask::from_mask(&warped.mask);
         self.domains
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         *kept = Some((
