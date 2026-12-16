@@ -230,10 +230,12 @@ name = "fieldglass-napi"
 version = "0.6.2"
 dependencies = [
  "fieldglass",
+ "libc",
  "napi",
  "napi-build",
  "napi-derive",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

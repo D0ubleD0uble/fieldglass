@@ -104,9 +104,9 @@ impl<'a> BitReader<'a> {
     /// request for `n > 32` would accumulate into the internal `u64` and then
     /// silently truncate its top bits on the `as u32` return. Callers bound the
     /// stored field width to 32; enforcing it here makes the contract explicit
-    /// and turns a would-be silent wrong result into a clean error on malformed
-    /// input (e.g. a per-group residual width read from an untrusted GRIB
-    /// stream).
+    /// and turns a would-be silent wrong result into a clean error. The error
+    /// is [`FieldglassError::packed_width`]'s: a width a file can state but
+    /// this build does not read is `UnsupportedSection` up to 64 bits.
     ///
     /// Proved: `Ok` exactly when `n ≤ 32` and either `n` is 0 or the `n` bits
     /// lie inside the buffer; the value is those `n` bits read MSB-first; the
@@ -201,9 +201,7 @@ impl<'a> BitReader<'a> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 fn too_many_bits(n: u8) -> FieldglassError {
-    FieldglassError::Parse(format!(
-        "bit reader asked for {n} bits, but read_bits returns a u32 (max 32)"
-    ))
+    FieldglassError::packed_width("a packed value", u64::from(n))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
@@ -542,8 +540,19 @@ mod tests {
         // is deliberately long enough that the request would otherwise succeed.
         let bytes = [0xAAu8; 8];
         let mut r = BitReader::new(&bytes);
-        assert!(r.read_bits(33).is_err());
-        assert!(r.read_bits(40).is_err());
+        for (n, unsupported) in [(33, true), (64, true), (65, false)] {
+            let err = r.read_bits(n).unwrap_err();
+            assert_eq!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                unsupported,
+                "{n} bits: {err:?}"
+            );
+            assert_eq!(
+                matches!(err, FieldglassError::Parse(_)),
+                !unsupported,
+                "{n} bits: {err:?}"
+            );
+        }
         // A rejected read must not advance the cursor.
         assert_eq!(r.bit_offset, 0);
         // A valid read right afterwards still works.

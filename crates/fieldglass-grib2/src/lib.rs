@@ -7,7 +7,7 @@
 //! metadata. It decodes the values of every packing in WMO's register, with no
 //! C libraries and no build flags. The GRIB2 packing modes table shows each
 //! one and how it's checked:
-//! <https://github.com/D0ubleD0uble/fieldglass#grib2-packing-modes>
+//! <https://github.com/openfieldglass/fieldglass#grib2-packing-modes>
 //!
 //! Most packings store one value per grid point, and they all decode through
 //! [`Grib2Reader::decode_message_values`]. The rest have their own entry

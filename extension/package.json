@@ -12,10 +12,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/D0ubleD0uble/fieldglass"
+    "url": "https://github.com/openfieldglass/fieldglass"
   },
   "bugs": {
-    "url": "https://github.com/D0ubleD0uble/fieldglass/issues"
+    "url": "https://github.com/openfieldglass/fieldglass/issues"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -162,6 +162,10 @@
         {
           "command": "fieldglass.openInFieldglass",
           "when": "false"
+        },
+        {
+          "command": "fieldglass.chooseGridFile",
+          "when": "activeCustomEditorId == fieldglass.viewer || activeCustomEditorId == fieldglass.viewer.any"
         }
       ]
     },
@@ -184,6 +188,16 @@
       {
         "command": "fieldglass.openView",
         "title": "Open View\u2026",
+        "category": "Fieldglass"
+      },
+      {
+        "command": "fieldglass.chooseGridFile",
+        "title": "Choose Grid File\u2026",
+        "category": "Fieldglass"
+      },
+      {
+        "command": "fieldglass.forgetGridFiles",
+        "title": "Forget Remembered Grid Files",
         "category": "Fieldglass"
       }
     ],
@@ -274,14 +288,14 @@
     "@types/mocha": "^10.0.6",
     "@types/node": "^26.6.11",
     "@types/vscode": "~1.85.0",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.60.0",
     "@vscode/codicons": "0.0.46-24",
     "@vscode/test-electron": "^3.1.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-plugin-security": "^4.2.1",
-    "glob": "^15.0.0",
+    "glob": "^15.0.3",
     "mocha": "^12.0.3",
     "typescript": "^6.0.0"
   },

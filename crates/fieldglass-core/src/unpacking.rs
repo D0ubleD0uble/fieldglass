@@ -177,7 +177,8 @@ fn scale_constant(reference: f64, decimal_factor: f64) -> f64 {
 ///
 /// Fails, rather than returning fewer values, when `packed` is too short to
 /// hold `count` of them, and when `bits_per_value` is over 32, the widest
-/// field the bit reader returns. A width of 0 reads no bits, so every value is
+/// field the bit reader returns ([`FieldglassError::packed_width`]'s refusal,
+/// `UnsupportedSection` up to 64 bits). A width of 0 reads no bits, so every value is
 /// `apply(0.0)`; a decoder that treats that as a constant field uses
 /// `Scaling::constant` instead and does not call this.
 ///

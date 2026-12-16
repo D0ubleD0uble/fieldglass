@@ -740,12 +740,13 @@ impl Handle {
     /// on its grid UUID, grid number, reference number and point count.
     /// Throws `invalid_option` when one matches none (the detail names the
     /// parts that differ), when the bytes hold no CLAT or CLON and are no
-    /// ICON grid file, or when this file already has that half of that grid;
-    /// `unsupported` for coordinates from a center other than DWD;
-    /// `unsupported_format` for bytes that are neither GRIB2 nor NetCDF;
-    /// `decode` for coordinates that are no positions; and
+    /// ICON grid file, or when this file already has that half of that grid
+    /// with other values; `unsupported` for coordinates from a center other
+    /// than DWD; `unsupported_format` for bytes that are neither GRIB2 nor
+    /// NetCDF; `decode` for coordinates that are no positions; and
     /// `wrong_addressing` on a NetCDF file or a store. A call that throws
-    /// keeps nothing.
+    /// keeps nothing. A half the file already has, given again with the same
+    /// values, changes nothing and does not throw.
     #[wasm_bindgen(js_name = attachGrid)]
     pub fn attach_grid(
         &mut self,

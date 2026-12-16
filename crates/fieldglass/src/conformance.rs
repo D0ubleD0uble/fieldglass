@@ -1684,6 +1684,47 @@ pub fn cases() -> Vec<Case> {
             ..Args::default()
         },
     });
+    // One decode per message of two built files (#2155), each refused with
+    // the class #1061 and #2155 set: damage is `decode`, a valid message
+    // this build does not read is `unsupported`. Built by
+    // `tools/build_conformance_error_class_fixtures.py`.
+    for (file, index, name) in [
+        // GRIB2 IEEE precision 0, which Code Table 5.7 reserves, in a message
+        // that follows tables version 37, and in one that follows 38, which
+        // may define it.
+        ("error_classes.grib2", 0, "reserved_under_tables_37"),
+        ("error_classes.grib2", 1, "reserved_under_tables_38"),
+        // Values Code Tables 5.5 and 5.6 reserve.
+        (
+            "error_classes.grib2",
+            2,
+            "reserved_missing_value_management",
+        ),
+        (
+            "error_classes.grib2",
+            3,
+            "reserved_spatial_differencing_order",
+        ),
+        // 33 bits per value, which GRIB allows and this build does not read.
+        ("error_classes.grib2", 4, "bits_per_value_33"),
+        // GRIB1 with no grid description: grid number 255 says the grid is in
+        // the description, and 7 names a predefined grid not known here.
+        ("error_classes.grib1", 0, "no_grid_255"),
+        ("error_classes.grib1", 1, "no_grid_7"),
+        ("error_classes.grib1", 2, "bits_per_value_33"),
+    ] {
+        let edition = file.rsplit('.').next().unwrap_or(file);
+        out.push(Case {
+            id: format!("error_class/{edition}/{name}"),
+            fixture: format!("fieldglass/tests/fixtures/{file}"),
+            op: Op::Decode,
+            args: Args {
+                index,
+                dtype: Some(Dtype::Auto),
+                ..Args::default()
+            },
+        });
+    }
     out.push(Case {
         // A truncated *transfer*, not a truncated file. The source serves one
         // byte fewer than asked for every read past the indicator section, so
@@ -2220,6 +2261,29 @@ pub fn cases() -> Vec<Case> {
     }
 
     out.extend(attach_refusal_cases());
+    // The same half attached twice is no refusal (#1987), and changes
+    // nothing: after the CLAT twice the field still waits for its CLON
+    // (`grid_unresolved`), and with the CLON after that it is placed.
+    let t_2m = format!("{G2}icon_d2_t_2m.grib2");
+    let clat = format!("{G2}icon_d2_clat.grib2");
+    let clon = format!("{G2}icon_d2_clon.grib2");
+    for (id, attach) in [
+        ("one_half_attached_twice", vec![clat.clone(), clat.clone()]),
+        (
+            "one_half_attached_twice_then_the_other",
+            vec![clat.clone(), clat, clon],
+        ),
+    ] {
+        out.push(Case {
+            id: format!("attach_grid/{id}"),
+            fixture: t_2m.clone(),
+            op: Op::Message,
+            args: Args {
+                attach: Some(attach),
+                ..Args::default()
+            },
+        });
+    }
     out.extend(view_cases());
     out
 }
@@ -2400,11 +2464,12 @@ fn attach_refusal_cases() -> Vec<Case> {
             t_2m.clone(),
             vec![format!("{F}icon_d2_clat_twice.grib2")],
         ),
-        // The CLAT, then the CLAT again: invalid_option.
+        // The CLAT, then other values for it: invalid_option. The same CLAT
+        // again is no refusal (#1987): see `one_half_attached_twice`.
         (
-            "one_half_attached_twice",
+            "one_half_attached_twice_with_other_values",
             t_2m.clone(),
-            vec![clat.clone(), clat.clone()],
+            vec![clat.clone(), format!("{F}icon_d2_clat_other_values.grib2")],
         ),
         // Bytes that are no format this build reads: unsupported_format.
         (

@@ -53,7 +53,7 @@ suite("An ICON field with its coordinates in the file is drawn (#420)", () => {
     const editor = await openEditor(p, file);
     try {
       assert.ok(
-        !editor.html().includes("can't open alongside this one"),
+        !editor.html().includes("which aren't open"),
         "no message says its positions are missing",
       );
       assert.match(

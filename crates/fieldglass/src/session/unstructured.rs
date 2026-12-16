@@ -329,6 +329,18 @@ impl Coordinate {
     fn len(&self) -> usize {
         self.values.len()
     }
+
+    /// Whether `other` gives the same points the same values, bit for bit:
+    /// the same coordinate attached again.
+    fn same_as(&self, other: &Self) -> bool {
+        self.cells == other.cells
+            && self.values.len() == other.values.len()
+            && self
+                .values
+                .iter()
+                .zip(other.values.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+    }
 }
 
 /// Longitudes past this many degrees either way are no position on the
@@ -613,7 +625,9 @@ impl Session {
     ///
     /// A session keeps the first coordinates it has for a grid: CLAT and CLON
     /// in its own file come before any attached, and a half already attached
-    /// is not replaced. A half in its own file that gives no positions, alone
+    /// is not replaced. A half it already has, given again with the same
+    /// value at every point, changes nothing and is not refused (#1987), so
+    /// a host may attach the same file twice. A half in its own file that gives no positions, alone
     /// or with any other half the session has or is given, is passed over,
     /// and one attached is taken in its place. So are two messages in its
     /// own file for one half, as two in `bytes` are refused: which to keep
@@ -631,7 +645,8 @@ impl Session {
     /// or the `uuidOfHGrid` or `number_of_grid_used` attribute); when their
     /// coordinates match no message in this session, naming the nearest and
     /// the parts of the key that differ; when they hold one half of a grid
-    /// twice; and when this session already has that half of that grid.
+    /// twice; and when this session already has that half of that grid with
+    /// other values.
     /// [`Error::Unsupported`] when the only coordinates in them are from a
     /// center other than DWD's, which for a grid file is its `centre`
     /// attribute, missing or not 78. [`Error::Decode`] when a coordinate
@@ -813,49 +828,61 @@ impl Session {
         }
     }
 
-    /// Keep `staged`, once no half of it is one this session already has and
-    /// each grid it completes is placed by it.
+    /// Keep `staged`, once no half of it differs from one this session
+    /// already has and each grid it completes is placed by it. A half the
+    /// session already has with the same values is passed over: attaching
+    /// it again changes nothing (#1987).
     fn keep(&mut self, staged: Staged) -> Result<(), Error> {
         let mine = self.own_messages();
-        for (grid, axis, _) in &staged {
+        let mut repeated = vec![false; staged.len()];
+        for (k, (grid, axis, values)) in staged.iter().enumerate() {
             let other = other_axis(*axis);
             let attached = self.grids.attached.get(grid);
             // A half this session holds is kept: one already attached, or
             // one in its own file that gives positions with some other half
             // it has or is given here. A half in the file that places
             // nothing with any of them is passed over, and this one taken.
-            let held = attached.and_then(|h| h.get(*axis)).is_some()
-                || mine
-                    .and_then(|r| in_file_half(r, grid, *axis))
-                    .is_some_and(|in_file| {
-                        let others: Vec<Arc<Coordinate>> = mine
-                            .and_then(|r| in_file_half(r, grid, other))
-                            .into_iter()
-                            .chain(attached.and_then(|h| h.get(other)).cloned())
-                            .chain(
-                                staged
-                                    .iter()
-                                    .filter(|(g, a, _)| g == grid && *a == other)
-                                    .map(|(_, _, v)| v.clone()),
-                            )
-                            .collect();
-                        others.is_empty()
-                            || others.iter().any(|o| {
-                                let (lat, lon) = in_order(*axis, &in_file, o);
-                                build_index(grid, lat, lon).is_ok()
-                            })
+            let held = attached.and_then(|h| h.get(*axis)).cloned().or_else(|| {
+                let in_file = mine.and_then(|r| in_file_half(r, grid, *axis))?;
+                let others: Vec<Arc<Coordinate>> = mine
+                    .and_then(|r| in_file_half(r, grid, other))
+                    .into_iter()
+                    .chain(attached.and_then(|h| h.get(other)).cloned())
+                    .chain(
+                        staged
+                            .iter()
+                            .filter(|(g, a, _)| g == grid && *a == other)
+                            .map(|(_, _, v)| v.clone()),
+                    )
+                    .collect();
+                let places = others.is_empty()
+                    || others.iter().any(|o| {
+                        let (lat, lon) = in_order(*axis, &in_file, o);
+                        build_index(grid, lat, lon).is_ok()
                     });
-            if held {
-                return Err(Error::InvalidOption {
-                    detail: format!(
-                        "this session already has the {} of {}, and keeps the first it was given",
-                        axis_name(*axis),
-                        describe(grid)
-                    ),
-                    range_refusal: None,
-                });
+                places.then_some(in_file)
+            });
+            match held {
+                None => {}
+                Some(held) if held.same_as(values) => repeated[k] = true,
+                Some(_) => {
+                    return Err(Error::InvalidOption {
+                        detail: format!(
+                            "this session already has other values for the {} of {}, and \
+                             keeps the first it was given",
+                            axis_name(*axis),
+                            describe(grid)
+                        ),
+                        range_refusal: None,
+                    });
+                }
             }
         }
+        let staged: Staged = staged
+            .into_iter()
+            .zip(repeated)
+            .filter_map(|(half, repeated)| (!repeated).then_some(half))
+            .collect();
         // Each grid these bytes complete must then be placed by what the
         // session would have: say why not, rather than keep halves that
         // leave it unresolved with no reason given.
@@ -1316,5 +1343,38 @@ mod netcdf_compiled_out {
             ),
             other => panic!("expected an UnsupportedFormat naming `netcdf`, got {other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod same_coordinate {
+    use super::Coordinate;
+
+    /// The same values on other points are another coordinate: attaching one
+    /// after the other is no repeat (#1987).
+    #[test]
+    fn the_same_values_at_other_points_are_not_the_same() {
+        let a = Coordinate::of(vec![Some(1.0), None, Some(2.0)], None);
+        let b = Coordinate::of(vec![None, Some(1.0), Some(2.0)], None);
+        assert!(!a.same_as(&b));
+        assert!(a.same_as(&Coordinate::of(vec![Some(1.0), None, Some(2.0)], None)));
+    }
+
+    /// Every point given a value is another coordinate from one that masks
+    /// a point, though the values it does give match.
+    #[test]
+    fn a_masked_point_is_not_the_same_as_every_point() {
+        let all = Coordinate::of(vec![Some(1.0), Some(2.0)], None);
+        let masked = Coordinate::of(vec![Some(1.0), Some(2.0), None], None);
+        assert!(!all.same_as(&masked));
+        assert!(!masked.same_as(&all));
+    }
+
+    /// Values are compared bit for bit: a sign of zero counts.
+    #[test]
+    fn values_are_compared_bit_for_bit() {
+        let a = Coordinate::of(vec![Some(0.0), Some(1.0)], None);
+        let b = Coordinate::of(vec![Some(-0.0), Some(1.0)], None);
+        assert!(!a.same_as(&b));
     }
 }

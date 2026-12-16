@@ -1,6 +1,7 @@
 // The file page's script (#1809): the headers that stay at the top as the
 // page scrolls, and the dormant P1 edit boxes. The page is the editor's only
-// for a file with nothing to draw (#1055), so it has no Render buttons. It is
+// for a file with nothing to draw (#1055), so it has no Render buttons. Its
+// one button is Choose Grid File…, for an ICON field whose grid isn't open. It is
 // bundled into `out/webview/editor.js` (`npm run compile`), which the page
 // written by `renderHtml` in provider.ts loads under its CSP nonce, and reads
 // that page's own data from the page.
@@ -118,6 +119,11 @@ const editable = DATA.editable;
 })();
 
 function attach() {
+  // An ICON field whose grid isn't open (#1987): the provider asks which
+  // files hold it.
+  document.querySelectorAll<HTMLButtonElement>('button.choose-grid').forEach((el) => {
+    el.addEventListener('click', () => post({ type: 'chooseGridFile' }));
+  });
   if (editable) {
     // Forecast-period inputs send an edit on commit (Enter / blur).
     document.querySelectorAll<HTMLInputElement>('input.p1-input').forEach((el) => {

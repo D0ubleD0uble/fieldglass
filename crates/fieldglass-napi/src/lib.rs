@@ -37,6 +37,7 @@ use std::sync::Mutex;
 #[cfg(test)]
 mod characterization;
 mod directory_store;
+mod file_source;
 // The one handle this addon exports, and the module functions that open one
 // (#1073).
 mod handle;
@@ -1149,7 +1150,9 @@ pub struct RenderedGrid {
     /// logarithm. A pixel off the grid's domain or off a projection's disc is
     /// not counted, nor is a cell outside the window drawn. A color bar shows
     /// its no-data swatch only when this is above zero, so the swatch explains
-    /// what the map shows, as the range's `above` and `below` do.
+    /// what the map shows, as the range's `above` and `below` do. If counting
+    /// the masked cells' pixels on a warp fails, they are left out and the
+    /// map is still drawn (#2167).
     pub masked_pixels: f64,
     /// Of `masked_pixels`, those whose cell has a value at or below zero under
     /// a log10 scale, which has no logarithm: a color bar names its swatch
@@ -4033,21 +4036,22 @@ fn render_over(
             masked_pixels += mask.iter().filter(|&&m| m == 0).count();
         } else {
             let kept = match warps {
-                Some((memo, geometry)) => memo.no_data_pixels(geometry, source, &engine, &mask)?,
-                None => None,
+                Some((memo, geometry)) => memo.no_data_pixels(geometry, source, &engine, &mask),
+                None => Ok(None),
             };
-            masked_pixels += match kept {
-                Some(count) => count,
+            let counted = kept.and_then(|kept| match kept {
+                Some(count) => Ok(count),
                 None => {
                     let full = vec![Some(0.0); raw.len()];
-                    fieldglass::render::project(source, &full, &engine)?
+                    Ok(fieldglass::render::project(source, &full, &engine)?
                         .mask
                         .iter()
                         .zip(&mask)
                         .filter(|&(&d, &m)| d != 0 && m == 0)
-                        .count()
+                        .count())
                 }
-            };
+            });
+            masked_pixels += off_domain_or_none(counted)?;
         }
     }
     // Exact up to 2^53 pixels, far past any raster this addon can hold.
@@ -4069,6 +4073,19 @@ fn render_over(
         // Only a GRIB handle's spectral message has one, and it sets it.
         truncation: None,
     })
+}
+
+/// The no-data pixels a warp's domain adds to `masked_pixels`, from the
+/// count `render_over` made of them. The picture is already drawn, so a
+/// count that fails costs only the count: it adds none, and the color bar
+/// shows no swatch for them rather than the render failing (#2167). A
+/// cancel is passed on, since the host asked for nothing more.
+fn off_domain_or_none(counted: Result<usize, fieldglass::Error>) -> Result<usize, RenderError> {
+    match counted {
+        Ok(count) => Ok(count),
+        Err(fieldglass::Error::Canceled) => Err(fieldglass::Error::Canceled.into()),
+        Err(_) => Ok(0),
+    }
 }
 
 /// This host's `RenderOptions` as the engine's own plain-data form.
@@ -9026,6 +9043,61 @@ mod reduced_grid_render_tests {
             let rows = std::str::from_utf8(&csv).expect("UTF-8").lines().count() - 1;
             assert_eq!(rows, points, "{label}: one row per point the file holds");
         }
+    }
+
+    /// A reduced 10° lat/lon grid with 38 of its points missing.
+    const GRIB2_REDUCED_MASKED: &[u8] =
+        include_bytes!("../../fieldglass-grib2/tests/fixtures/reduced_latlon_10deg.grib2");
+
+    /// A reduced grid with masked cells, drawn on a warp over the plan
+    /// budget, still draws and counts its no-data pixels (#2167). With no
+    /// plan kept, the memo finds the warp's domain by projecting a field with
+    /// a value in every cell, which was sized by the points the file stores
+    /// and refused against the widened raster, failing the whole render.
+    /// The count is the one a kept plan gives.
+    #[test]
+    fn a_reduced_grid_over_the_plan_budget_counts_its_no_data() {
+        let kept = grib2_handle(GRIB2_REDUCED_MASKED);
+        let (raw, placed) = kept.stream.resolved(0).expect("resolves");
+        let stored: u32 = placed
+            .points_per_row
+            .as_deref()
+            .expect("a reduced grid")
+            .iter()
+            .sum();
+        assert!(
+            (stored as usize) < raw.len(),
+            "{stored} points widened to {}",
+            raw.len()
+        );
+        assert!(raw.iter().any(Option::is_none), "some cells are masked");
+        let mut over = grib2_handle(GRIB2_REDUCED_MASKED);
+        over.stream.warps = fieldglass::WarpMemo::with_max_plan_bytes(0);
+        for projection in ["mollweide", "equirectangular"] {
+            let o = options(projection);
+            let tight = over.stream.render(0, &o).expect("renders over the budget");
+            let planned = kept.stream.render(0, &o).expect("renders");
+            assert!(
+                tight.masked_pixels > 0.0,
+                "{projection}: the masked cells show"
+            );
+            assert_eq!(tight.masked_pixels, planned.masked_pixels, "{projection}");
+            assert_eq!(tight.rgba.to_vec(), planned.rgba.to_vec(), "{projection}");
+        }
+        assert_eq!(over.stream.warps.plans_made(), 0, "no plan over the budget");
+    }
+
+    /// A count of the no-data pixels that fails leaves them out rather than
+    /// failing a render already drawn (#2167); a cancel is still a cancel.
+    #[test]
+    fn a_failed_no_data_count_does_not_fail_the_render() {
+        assert_eq!(off_domain_or_none(Ok(7)).ok(), Some(7));
+        let refused = off_domain_or_none(Err(fieldglass::Error::invalid_option("refused")));
+        assert_eq!(refused.ok(), Some(0));
+        assert!(matches!(
+            off_domain_or_none(Err(fieldglass::Error::Canceled)),
+            Err(RenderError::Api(fieldglass::Error::Canceled))
+        ));
     }
 }
 

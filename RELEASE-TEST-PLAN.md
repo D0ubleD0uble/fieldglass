@@ -1932,6 +1932,52 @@ for an upgrade to be checked by hand.
       and its `camera` says `"mode": "auto"` with the edges typed. Failure
       looks like an error from Copy View or Save View….
 
+## 34. An ICON field whose grid isn't open says which grid it needs (#1987)
+
+`extension/src/test/suite/icon-grid-files.test.ts` holds, through the real
+editor, the page's words, the files found beside the field, files that
+disagree, a choice remembered and forgotten, and the Forget command, with the
+dialogs stubbed. The session's side is held by
+`crates/fieldglass/tests/unstructured_attach.rs` and the conformance suite's
+`attach_grid` cases. What no test sees is the real file dialog, the real pick
+list, the note's look in a theme, and a window really reloaded.
+
+Copy the three ICON fixtures in `crates/fieldglass-grib2/tests/fixtures/` out
+first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
+`icon_d2_clat.grib2` and `icon_d2_clon.grib2` in another folder `B`.
+
+- [ ] **priority** **It says which grid, and where DWD publishes it.** Run
+      *Fieldglass: Forget Remembered Grid Files* first. Open `A/icon_d2_t_2m.grib2`.
+      Above the table: "A field in this file is on grid 47 (ICON-D2)…", the
+      two `https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/` folders as
+      text, not links, and a Choose Grid File… button. The row reads "Render
+      not available: the cell positions of grid 47 (ICON-D2) are in its CLAT
+      and CLON files, which aren't open. Run Fieldglass: Choose Grid File… to
+      choose them, or the grid's NetCDF file, which holds them too." Failure looks like `grid_unresolved`,
+      a UUID, or a link anywhere on the page.
+- [ ] **priority** **Choose Grid File… draws it.** Press the button. The file
+      dialog opens in `A`. Go to `B`, select both files and confirm: the
+      editor becomes the map of the temperature over Germany, as in section 17.
+- [ ] **Remembered across a reload.** Close the editor and run *Developer:
+      Reload Window*, then open `A/icon_d2_t_2m.grib2` again: it opens drawn,
+      with no dialog. Run *Fieldglass: Forget Remembered Grid Files*: it says
+      it forgot the files of 1 grid. Close and open the file again: the note
+      and the button are back.
+- [ ] **Found beside it.** Copy the two files from `B` into `A`, and open
+      `A/icon_d2_t_2m.grib2`: it opens drawn, with nothing asked.
+- [ ] **Files that disagree are asked about.** In `A`, add a copy of
+      `icon_d2_clat.grib2` named `clat_changed.grib2` whose latitudes are
+      shifted about 0.02°: `cp icon_d2_clat.grib2 clat_changed.grib2 &&
+      printf '\x3d' | dd of=clat_changed.grib2 bs=1 seek=146 conv=notrunc`
+      (the reference value in its section 5). Open the field again: it is not
+      drawn, and the note names the files in the folder that hold coordinates
+      and says some of them disagree. Choose Grid File… offers them in a pick
+      list with Browse…; pick `icon_d2_clat.grib2` and `icon_d2_clon.grib2`:
+      it draws.
+- [ ] **Command Palette.** With the field's editor active and its grid not
+      open, *Fieldglass: Choose Grid File…* opens the same dialog. With any
+      other editor active, it says what it is for.
+
 ---
 
 ## No manual check
@@ -1992,9 +2038,8 @@ for an upgrade to be checked by hand.
 - **#1871 and #1984, cited by the #1985 entries.** #1871 is the rule that a
   host handles a placement value it doesn't know, and #1984 is the epic the
   ICON work belongs to; neither changes what a user sees beyond section 12.
-- **#1987, cited by the #420 entry.** It is the extension's Choose grid file...
-  picker, still to come; the entry names it only to say the extension can't
-  pick CLAT and CLON from their own files yet. Section 17 covers what #420
+- **#1987, cited by the #420 and #1988 entries.** It is the extension's
+  Choose Grid File…, covered by section 34. Section 17 covers what #420
   changes in the extension.
 - **#2131, Cancel leaves nothing of another field on the map.** Hitting
   Cancel inside the moment the arrows, contours or zonal average are being
@@ -2146,6 +2191,22 @@ for an upgrade to be checked by hand.
   reserved value under a newer master tables version, or a local-use HEALPix
   ordering, so none is a manual step. `damaged_is_decode.rs` patches them
   into committed fixtures and reads them through `Session`.
+- **#2156, the known tables edition is version 37.** The same change to an
+  error's code, now at version 37 rather than 35, and version 0 counted as
+  unknown. The two committed ECMWF AIFS fixtures state version 36 and hold
+  no reserved value, so nothing a user sees changes.
+  `every_reserved_value_follows_the_wmo_snapshot` in `damaged_is_decode.rs`
+  reads every value of the ten tables through the decoder under versions 0,
+  1, 37, 38, 254 and 255 against the WMO snapshot.
+- **#2155, a GRIB message packed 33 to 64 bits wide is `unsupported`.**
+  A change to the code an error carries, which the extension does not show,
+  and a matrix of values with 0 bits per value, which the extension does not
+  draw. No encoder writes a message over 32 bits, so no committed fixture
+  has one. `crates/fieldglass/tests/wide_packing_is_unsupported.rs` patches
+  each width into a committed GRIB1 or GRIB2 fixture and reads it through
+  `Session`, `matrix_decodes_agree_across_editions.rs` reads a 0-bit matrix
+  in both editions, and the conformance suite's `error_class/*` cases hold
+  both hosts to the codes #1061 and #2155 set.
 
 - **#1684, one `forecast_hours` contract.** The extension shows the
   `forecast` text, which does not change, and reads no `forecastHours`.
@@ -2280,7 +2341,24 @@ for an upgrade to be checked by hand.
   View and Save View refuse after a canceled recolor, projection change or
   slice step, after a failed render, after a range refused over a canceled
   recolor, and after a range refused with nothing failed before, and that
-  all three go through once the range is fixed.
+  all three go through once the range is fixed. It also presses Copy View
+  and Save View while a recolor is being drawn: they wait, refuse when the
+  recolor is canceled or never answered, and describe the finished picture
+  when it lands, and on a field with no cells they refuse as Export PNG
+  does (#2168). `canceled-overlays.test.ts` toggles "only" after a cancel
+  that kept the isolines and checks that nothing is asked for (#2169).
+- **#2167, the No data swatch on a reduced grid with no kept plan.** The
+  count failed only when no kept warp plan served it: a warp over the plan
+  budget, which in the extension means a bilinear warp past about 11
+  megapixels. A reduced grid with masked cells drawn that large can't be told
+  apart by eye from one drawn off a plan. `tests/warp_is_memoized.rs`
+  `a_reduced_grid_counts_no_data_against_its_widened_raster` holds the count
+  on the N32 reduced Gaussian fixture to a fresh projection, before a draw,
+  over the budget and off a kept plan, and for a box target the caller sized.
+  The addon test `a_reduced_grid_over_the_plan_budget_counts_its_no_data`
+  renders the masked reduced 10° lat/lon fixture over the budget and checks
+  its `maskedPixels` and RGBA against a draw off a kept plan. Section 33's
+  swatch checks cover the ordinary path.
 
 ## Recording the outcome
 

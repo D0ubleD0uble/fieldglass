@@ -1858,7 +1858,10 @@ function setOverlayStatus(text: string) { setLine('overlay-status', text); }
 function setExportStatus(text: string) {
   setLine('export-status', text);
   const el = document.getElementById('export-status');
-  if (el) el.classList.toggle('failed', /^(Export failed|Render the field|Pick a )/.test(text));
+  // Every refusal and failure, Copy View's and Save View's included
+  // (#2168). Not "Nothing to export": a field with no cells is a plain
+  // status, not an error (#1425).
+  if (el) el.classList.toggle('failed', /^(Export failed|View not copied|View not saved|Render the field|Pick a )/.test(text));
 }
 
 // What either export says while a pick is awaited: nothing is drawn,
@@ -5340,11 +5343,23 @@ let exportKeyLeftOff = false;
 // change asks for a render just before the click runs. The picture on
 // screen is then the one from before the edit, so the export waits for
 // the answer to the last request and applies its checks to that
-// (#1374). The wait is bounded: a render that is never answered ends it
-// with a line saying so. The timer lives in the page, which goes with
-// the panel.
+// (#1374). Copy View and Save View wait the same way (#2168): pressed
+// during a recolor, they describe the picture once it is drawn, and
+// refuse if that render fails or a cancel leaves an older picture
+// (pictureNotAskedFor). The wait is bounded: a
+// render that is never answered ends it with a line saying so. The
+// timers live in the page, which goes with the panel.
 const EXPORT_WAIT_MS = 15000;
-let exportWait: ReturnType<typeof setTimeout> | null = null;
+type PictureUse = 'exportPng' | 'copyView' | 'saveView';
+// Each use waiting for the picture, with its timer, in the order pressed.
+const pictureWaits = new Map<PictureUse, ReturnType<typeof setTimeout>>();
+// What each use is called in the export line: the format a pick comes
+// before, the wait, and the start of a refusal.
+const PICTURE_USES: Record<PictureUse, { format: string; doing: string; refused: string }> = {
+  exportPng: { format: 'a PNG', doing: 'exporting a PNG', refused: 'Export failed: ' },
+  copyView: { format: 'a view', doing: 'copying the view', refused: 'View not copied: ' },
+  saveView: { format: 'a view', doing: 'saving the view', refused: 'View not saved: ' },
+};
 // A render that moved the scene (projection, slice, bounds, grid) asks
 // for its coastlines, contours and arrows only after its picture
 // arrives, so the picture is not what the PNG shows until they have
@@ -5390,41 +5405,57 @@ function cancelWork() {
   const text = document.getElementById('busy-text');
   if (text) text.textContent = 'Canceling…';
 }
+// Every use that waited goes ahead once the last request is answered,
+// and checks the picture then.
 function exportAnswered() {
-  if (exportWait === null || channels.drawing()) return;
-  clearTimeout(exportWait);
-  exportWait = null;
-  exportPng();
+  if (pictureWaits.size === 0 || channels.drawing()) return;
+  const uses = [...pictureWaits.keys()];
+  for (const timer of pictureWaits.values()) clearTimeout(timer);
+  pictureWaits.clear();
+  for (const use of uses) {
+    if (use === 'exportPng') exportPng();
+    else sendView(use);
+  }
 }
-function exportPng() {
-  exportKeyLeftOff = false;
+// Whether `use` may go ahead on the picture on screen. When it may not,
+// the export line says why, or that it waits for the picture being
+// drawn. Export PNG, Copy View and Save View make the same checks, so a
+// PNG and a view never describe a picture that was not drawn (#2142,
+// #2168).
+function pictureReadyFor(use: PictureUse): boolean {
+  const words = PICTURE_USES[use];
   if (awaitingPick) {
-    setExportStatus(pickBeforeExport('a PNG'));
-    return;
+    setExportStatus(pickBeforeExport(words.format));
+    return false;
   }
   if (channels.drawing()) {
-    if (exportWait === null) {
-      setExportStatus('Waiting for the picture to finish drawing before exporting a PNG…');
-      exportWait = setTimeout(() => {
-        exportWait = null;
-        setExportStatus('Export failed: the picture is still being drawn; try again.');
-      }, EXPORT_WAIT_MS);
+    if (!pictureWaits.has(use)) {
+      setExportStatus('Waiting for the picture to finish drawing before ' + words.doing + '…');
+      pictureWaits.set(use, setTimeout(() => {
+        pictureWaits.delete(use);
+        setExportStatus(words.refused + 'the picture is still being drawn; try again.');
+      }, EXPORT_WAIT_MS));
     }
-    return;
+    return false;
   }
   // The picture on screen was drawn on a range the fields no longer
   // hold (#1174), or the last render failed or was canceled, so
   // lastPayload is an older picture than the panel's selection (#1187):
-  // a PNG of it would not match them, so say so instead.
+  // a PNG or a view of it would not match them, so say so instead.
   const notAsked = pictureNotAskedFor();
   if (notAsked) {
-    setExportStatus('Export failed: ' + notAsked);
-    return;
+    setExportStatus(words.refused + notAsked);
+    return false;
   }
   if (drawnNoCells) {
     setExportStatus(NOTHING_TO_EXPORT);
-    return;
+    return false;
   }
+  return true;
+}
+function exportPng() {
+  exportKeyLeftOff = false;
+  if (!pictureReadyFor('exportPng')) return;
   if (!lastPayload || !lastPayload.width) {
     setExportStatus('Render the field before exporting a PNG.');
     return;
@@ -5626,17 +5657,8 @@ function currentViewSpec(): ViewSpec {
 // Copy View as JSON and Save View… (#1528). The host writes the view and
 // answers with `viewDone`.
 function sendView(type: 'copyView' | 'saveView') {
-  if (awaitingPick) {
-    setExportStatus(pickBeforeExport('a view'));
-    return;
-  }
-  // Nor a view of a picture the controls do not ask for, as Export PNG
-  // refuses one (#2142).
-  const notAsked = pictureNotAskedFor();
-  if (notAsked) {
-    setExportStatus((type === 'copyView' ? 'View not copied: ' : 'View not saved: ') + notAsked);
-    return;
-  }
+  // Refused, or waiting for the picture, as Export PNG is (#2142, #2168).
+  if (!pictureReadyFor(type)) return;
   vscode.postMessage({ type, view: currentViewSpec(), defaultName: DEFAULT_PNG_NAME });
   setExportStatus(type === 'copyView' ? 'Copying the view…' : 'Saving the view…');
 }
@@ -5646,7 +5668,8 @@ function handleViewDone(msg: ViewDoneReply) {
   if (outcome.status === 'copied') setExportStatus('Copied the view as JSON.');
   else if (outcome.status === 'saved') setExportStatus('Saved the view to ' + outcome.path);
   else if (outcome.status === 'canceled') setExportStatus('Save View canceled.');
-  else setExportStatus('Export failed: ' + (outcome.reason || 'unknown error'));
+  // Said of the button pressed, as its refusals are (#2168).
+  else setExportStatus(PICTURE_USES[msg.request].refused + (outcome.reason || 'unknown error'));
 }
 
 function handleExportPngDone(msg: ExportPngDoneReply) {
@@ -6789,18 +6812,19 @@ function attachControls() {
     contoursOnly.addEventListener('change', () => {
       applyContoursOnly();
       // Isolines a cancel left unasked (handleContourError) are asked for
-      // again: ticked, "only" would otherwise hide the raster over no
-      // lines at all (#2142).
-      if (contourKey() !== lastContourKey) requestContours();
+      // again when none are on screen: ticked, "only" would otherwise hide
+      // the raster over no lines at all (#2142). A cancel that kept the
+      // isolines asked for leaves them, and nothing is asked (#2169).
+      if (contourKey() !== lastContourKey && !lastContour) requestContours();
     });
   }
   // The overlay layers, the contours and the arrows redraw the lines
   // without a new render, which is what clears the export line. Any
   // edit to them changes what Export PNG would write, so the line no
-  // longer speaks of the map on screen (#1532). An export still
-  // waiting for the picture will write the edited one, so its
+  // longer speaks of the map on screen (#1532). An export or a view
+  // still waiting for the picture will take the edited one, so its
   // "Waiting…" stays true and is left.
-  const exportLineStale = () => { if (exportWait === null) setExportStatus(''); };
+  const exportLineStale = () => { if (pictureWaits.size === 0) setExportStatus(''); };
   for (const id of ['overlay-fieldset', 'vector-fieldset']) {
     const group = document.getElementById(id);
     if (!group) continue;
