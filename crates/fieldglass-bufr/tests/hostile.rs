@@ -1121,29 +1121,42 @@ fn class_31_elements_keep_their_table_b_width() {
 }
 
 /// A flag table element 2 06 describes at fewer bits than its table counts:
-/// its meanings name only bits inside the width read, and asking for them
-/// doesn't panic. 0 08 042 is 18 bits and its table has a bit 6; 2 06 005
-/// reads it at 5 bits.
+/// its meanings name the bits set, counted from the most significant of the
+/// width read, and asking for them doesn't panic. 0 08 042 is 18 bits and
+/// its table goes on past bit 5; 2 06 005 reads it at 5 bits, and 0b10110
+/// sets bits 1, 3 and 4.
+///
+/// The `bit <= width` bound only keeps the shift from underflowing: a bit
+/// past the width shifts a 32-bit figure by a wrapped amount, which in a
+/// release build reads 0 and names nothing. So a mutant of the bound fails
+/// this test in a debug build (overflow) and not in release.
 #[cfg(feature = "code-tables")]
 #[test]
 fn a_flag_element_narrowed_by_206_names_only_bits_it_has() {
     use fieldglass_bufr::tables::Figure;
-    let data = Bits::default().put(0b11110, 5).octets();
+    let data = Bits::default().put(0b10110, 5).octets();
     let reader = with_data(&[206005, 8042], 1, data);
     let subset = reader.subset(0, 0).unwrap();
     let Entry::Element(flags) = &subset.entries()[0] else {
         panic!("{:?}", subset.entries())
     };
-    assert_eq!((flags.width(), flags.value()), (5, &Value::Number(30.0)));
-    for meaning in flags.meanings() {
-        let Figure::Bits { first, last, .. } = meaning.figure() else {
-            panic!("{meaning:?}")
-        };
-        assert!(
-            (1..=5).contains(&first) || (1..=5).contains(&last),
-            "{meaning:?}"
-        );
-    }
+    assert_eq!((flags.width(), flags.value()), (5, &Value::Number(22.0)));
+    let named: Vec<_> = flags
+        .meanings()
+        .iter()
+        .map(|meaning| match meaning.figure() {
+            Figure::Bits { first, last, .. } => (first, last, meaning.name()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (1, 1, "Surface"),
+            (3, 3, "Tropopause level"),
+            (4, 4, "Maximum wind level"),
+        ]
+    );
 }
 
 /// A second 2 03 definition replaces the first, as eccodes reads it: an

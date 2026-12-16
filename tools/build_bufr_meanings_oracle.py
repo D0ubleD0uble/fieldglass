@@ -18,7 +18,8 @@ version, and whose value isn't missing, the oracle lists:
     significant of the element's width.
 
 The text comes from eccodes' table at the latest master table version it
-has, as the reader's tables do (`tables::code_table`). eccodes' table at
+has (46 in 2.48.0), since the reader's tables are the latest the WMO
+publishes (`tables::code_table`, version 47). eccodes' table at
 the message's own version must list no figure the latest leaves out: the
 builder checks that, so the two differ only in wording (case, spelling,
 abbreviations) and in figures added since. How many of the oracle's

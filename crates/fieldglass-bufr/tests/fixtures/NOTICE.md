@@ -426,10 +426,12 @@ flag table and whose value isn't missing, the oracle gives the position,
 the descriptor, the value and the meanings: the table entry for a code
 figure, or the entry for each flag bit set, bit 1 being the most
 significant of the element's width. The text is from eccodes' table at
-master table version 46, the latest it has, as the reader's code tables
-are the latest (`tables::code_table`). The test compares the words without
-case, since eccodes writes them in capitals, and checks that every coded
-entry the reader decodes has a row and every row has an entry.
+master table version 46, the latest eccodes 2.48.0 has. The reader's code
+tables are the latest the WMO publishes (`tables::code_table`), version 47
+from BUFR4, so the two are a version apart; all 1909 entries the test
+checks match, so they agree on these fixtures. The test compares the words
+without case, since eccodes writes them in capitals, and checks that every
+coded entry the reader decodes has a row and every row has an entry.
 
 The messages name master table versions 13, 31 and 35. The builder checks
 that eccodes' table at the message's own version lists no figure that

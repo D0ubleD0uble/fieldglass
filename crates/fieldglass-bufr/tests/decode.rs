@@ -615,7 +615,8 @@ fn meanings_oracle(name: &str) -> &'static str {
 
 /// The meaning of every coded value in the real SYNOPs, the TEMP and the
 /// cyclone tracks, entry by entry, against eccodes 2.48.0's code and flag
-/// tables at the latest master table version it has: the entry for a code
+/// tables at the latest master table version it has (46; the reader's are
+/// 47): the entry for a code
 /// figure, and the entry for each flag bit set. `bufr_dump` prints no
 /// meanings, so its tables are the oracle. The words are compared without
 /// case, since eccodes writes them in capitals.
