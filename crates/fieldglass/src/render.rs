@@ -5271,16 +5271,27 @@ pub fn field_summary(source: &Source<'_>, values: &[Option<f64>]) -> Option<Fiel
         return None;
     }
     // Each value divided by the count before it is added, so a field of
-    // values near f64::MAX does not sum to infinity.
+    // values near f64::MAX does not sum to infinity. The sum is compensated
+    // (Neumaier's form of Kahan's), so a difference field whose values
+    // cancel has a mean near 0 that is not rounding noise.
     let n = count as f64;
-    let sum: f64 = values
+    let (mut sum, mut carry) = (0.0f64, 0.0f64);
+    for x in values
         .iter()
         .enumerate()
         .filter_map(|(k, &v)| own(k, v))
         .map(|v| v / n)
-        .sum();
+    {
+        let t = sum + x;
+        carry += if sum.abs() >= x.abs() {
+            (sum - t) + x
+        } else {
+            (x - t) + sum
+        };
+        sum = t;
+    }
     // Rounding can carry a constant field's mean a hair past its value.
-    let mean = sum.clamp(min, max);
+    let mean = (sum + carry).clamp(min, max);
     let place = source.placed().ok().and_then(probe_geolocation);
     let point = |k: usize| {
         let (i, j) = (k % ni, k / ni);
@@ -8518,6 +8529,16 @@ mod field_summary_tests {
         .map(Some);
         let s = field_summary(&on(Ok(&g), 3, 2), &both).expect("a summary");
         assert!(s.mean.is_finite() && s.mean.abs() < 1e300, "{}", s.mean);
+    }
+
+    #[test]
+    fn values_that_cancel_keep_a_mean_free_of_rounding_noise() {
+        // A plain running sum of these thirds loses the 1/3 to the rounding
+        // of the 1e16 terms, and says 0 or 0.5.
+        let g = grid();
+        let values = [Some(1e16), Some(1.0), Some(-1e16), None, None, None];
+        let s = field_summary(&on(Ok(&g), 3, 2), &values).expect("a summary");
+        assert!((s.mean - 1.0 / 3.0).abs() < 1e-15, "{}", s.mean);
     }
 
     #[test]
