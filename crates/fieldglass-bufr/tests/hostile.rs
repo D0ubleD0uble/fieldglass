@@ -1120,6 +1120,32 @@ fn class_31_elements_keep_their_table_b_width() {
     );
 }
 
+/// A flag table element 2 06 describes at fewer bits than its table counts:
+/// its meanings name only bits inside the width read, and asking for them
+/// doesn't panic. 0 08 042 is 18 bits and its table has a bit 6; 2 06 005
+/// reads it at 5 bits.
+#[cfg(feature = "code-tables")]
+#[test]
+fn a_flag_element_narrowed_by_206_names_only_bits_it_has() {
+    use fieldglass_bufr::tables::Figure;
+    let data = Bits::default().put(0b11110, 5).octets();
+    let reader = with_data(&[206005, 8042], 1, data);
+    let subset = reader.subset(0, 0).unwrap();
+    let Entry::Element(flags) = &subset.entries()[0] else {
+        panic!("{:?}", subset.entries())
+    };
+    assert_eq!((flags.width(), flags.value()), (5, &Value::Number(30.0)));
+    for meaning in flags.meanings() {
+        let Figure::Bits { first, last, .. } = meaning.figure() else {
+            panic!("{meaning:?}")
+        };
+        assert!(
+            (1..=5).contains(&first) || (1..=5).contains(&last),
+            "{meaning:?}"
+        );
+    }
+}
+
 /// A second 2 03 definition replaces the first, as eccodes reads it: an
 /// element the first defined and the second doesn't reads with its Table B
 /// reference again.
