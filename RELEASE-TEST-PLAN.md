@@ -2182,10 +2182,13 @@ buttons running beside the map, and the real Open With picker.
 **`F: extension/samples/ersst_v5_2023_sst.nc`** (opened by the walkthrough),
 and any text file renamed `notes.grib2`.
 
-- [ ] **priority** **The walkthrough is there, and only when asked.** Install
-      the VSIX into a fresh profile: no notification asks you to take a tour.
-      Run *Welcome: Open Walkthrough…* and pick *Get Started with Fieldglass*:
-      three steps, *Open the sample file*, *Probe a value and step through
+- [ ] **priority** **The walkthrough opens on install, with no notification.**
+      Install the VSIX into a fresh profile with the window focused. VS Code
+      opens *Get Started with Fieldglass* by itself, because its
+      `workbench.welcomePage.walkthroughs.openOnInstall` setting is on by
+      default, and no notification asks you to take a tour. Close it, then
+      reopen it: run *Welcome: Open Walkthrough…* from the Command Palette and
+      pick *Get Started with Fieldglass*. Either way it has three steps, *Open the sample file*, *Probe a value and step through
       time*, *Export the map*, each with one button.
 - [ ] **priority** **Open Sample File.** Press it: the sample opens beside the
       walkthrough on its map, sea surface temperature for January 2023, with

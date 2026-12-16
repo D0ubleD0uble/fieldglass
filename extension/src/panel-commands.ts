@@ -208,12 +208,20 @@ export class PanelCommandRunner {
         const watching = recent.onDidChangeViewState((e) => {
           if (e.webviewPanel.active) done();
         });
+        const closing = recent.onDidDispose(done);
         function done(): void {
           clearTimeout(timer);
           watching.dispose();
+          closing.dispose();
           resolve();
         }
       });
+      // The map may have closed while it was coming forward; its page can
+      // no longer answer.
+      if (![...this.maps()].includes(recent)) {
+        void vscode.window.showInformationMessage(noMapText(title));
+        return undefined;
+      }
     }
     return recent;
   }

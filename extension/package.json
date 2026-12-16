@@ -399,7 +399,7 @@
       {
         "id": "fieldglass.gettingStarted",
         "title": "Get Started with Fieldglass",
-        "description": "Open a weather data file, read values off its map, step through time and export what you see.",
+        "description": "Open a sea surface temperature file, read values off its map, step through its months and export what you see.",
         "steps": [
           {
             "id": "openSample",

@@ -18,7 +18,7 @@ import * as vscode from "vscode";
 import { SUPPORTED_FORMATS, supportedExtensions } from "../../formats";
 import { loadNative } from "../../native";
 import { OPEN_SAMPLE_COMMAND, SAMPLE_PATH } from "../../onboarding";
-import { asksRecentMap, EXPORT_MENU, noMapText } from "../../panel-commands";
+import { asksRecentMap, EXPORT_MENU, noMapText, PanelCommandRunner } from "../../panel-commands";
 import { FieldglassEditorProvider, fileSizeText, READER_MISSING_TEXT, REOPEN_WITH_COMMAND, UNRECOGNIZED_TEXT } from "../../provider";
 import { pageBundle } from "./fake-webview";
 import { extensionPath, isType, type Msg, openEditor, openReal, provider, waitUntil } from "./real-panel";
@@ -179,6 +179,24 @@ suite("Onboarding (#1069)", function () {
     }
   });
 
+  test("a NetCDF file with nothing to list keeps Open With… but not the list of formats", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1069-"));
+    const file = path.join(dir, "broken.nc");
+    // NetCDF's magic and then nothing a header needs.
+    fs.writeFileSync(file, Buffer.from([0x43, 0x44, 0x46, 0x01, 0, 0, 0, 0]));
+    const editor = await openEditor(await provider(), file);
+    try {
+      const html = editor.html();
+      const text = textOf(html);
+      assert.match(text, /Detected format: NetCDF[^.]*\. Size: 8 bytes\./, text);
+      assert.ok(html.includes('class="open-with"'), "Open With… is offered");
+      assert.ok(!text.includes("Formats Fieldglass reads"), "no list of formats under a format Fieldglass reads");
+    } finally {
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a file the reader can't load says the reader is missing, not that the file is unknown", async () => {
     const p = await provider();
     const file = fixture("regular_latlon_surface.grib2");
@@ -238,6 +256,12 @@ suite("Onboarding (#1069)", function () {
       const svg = fs.readFileSync(path.join(extensionPath(), step.media.svg), "utf8");
       assert.match(svg, /var\(--vscode-editor-background\)/, `${step.id}: drawn on the editor's background`);
       assert.match(svg, /var\(--vscode-foreground\)/, `${step.id}: in the theme's text color`);
+      // VS Code shows an SVG step by its path and reads none of `altText`
+      // to a screen reader; the SVG's own label is what is read.
+      const root = /<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
+      assert.match(root, /\brole="img"/, `${step.id}: the SVG is an image to a screen reader`);
+      const ariaLabel = /\baria-label="([^"]*)"/.exec(root)?.[1] ?? "";
+      assert.ok(ariaLabel.trim().split(/\s+/).length >= 8, `${step.id}: the SVG's label describes the picture: "${ariaLabel}"`);
       assert.ok((step.media.altText ?? "").length > 20, `${step.id}: alt text`);
     }
     // The sample opens beside the walkthrough; the map commands then run on
@@ -338,5 +362,104 @@ suite("Onboarding (#1069)", function () {
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
+  });
+
+  // A stand-in map panel for the runner: `focus` makes it the active editor
+  // and `blur` takes that away, as a click on the walkthrough does.
+  function standIn(name: string, open: vscode.WebviewPanel[], onReveal: (me: ReturnType<typeof standIn>) => void = (me) => me.focus()) {
+    const viewState: ((e: { webviewPanel: vscode.WebviewPanel }) => void)[] = [];
+    const disposed: (() => void)[] = [];
+    const heard: ((m: unknown) => void)[] = [];
+    const posted: { id?: number }[] = [];
+    const state = { active: false };
+    const panel = {
+      get active() {
+        return state.active;
+      },
+      viewColumn: vscode.ViewColumn.One,
+      reveal: () => onReveal(me),
+      onDidChangeViewState: (f: (e: { webviewPanel: vscode.WebviewPanel }) => void) => {
+        viewState.push(f);
+        return { dispose: () => viewState.splice(viewState.indexOf(f) >>> 0, 1) };
+      },
+      onDidDispose: (f: () => void) => {
+        disposed.push(f);
+        return { dispose: () => disposed.splice(disposed.indexOf(f) >>> 0, 1) };
+      },
+      webview: {
+        postMessage: async (m: { id?: number }) => (posted.push(m), true),
+        onDidReceiveMessage: (f: (m: unknown) => void) => (heard.push(f), { dispose: () => undefined }),
+      },
+    } as unknown as vscode.WebviewPanel;
+    const set = (active: boolean) => {
+      state.active = active;
+      [...viewState].forEach((f) => f({ webviewPanel: panel }));
+    };
+    const me = {
+      name,
+      panel,
+      posted,
+      focus: () => set(true),
+      blur: () => set(false),
+      answer: () => heard.forEach((f) => f({ type: "commandDone", id: posted[posted.length - 1]?.id, text: name })),
+      close: () => {
+        open.splice(open.indexOf(panel), 1);
+        [...disposed].forEach((f) => f());
+      },
+    };
+    open.push(panel);
+    return me;
+  }
+
+  /** Run `body` with the information toasts recorded instead of shown. */
+  async function recordingInfo<T>(body: () => Promise<T>): Promise<{ result: T; info: string[] }> {
+    const w = vscode.window as unknown as Record<string, unknown>;
+    const real = w.showInformationMessage;
+    const info: string[] = [];
+    w.showInformationMessage = (m: string) => (info.push(m), Promise.resolve(undefined));
+    try {
+      return { result: await body(), info };
+    } finally {
+      w.showInformationMessage = real;
+    }
+  }
+
+  test("with recentMap, a command runs on the map used last of two", async () => {
+    const open: vscode.WebviewPanel[] = [];
+    const a = standIn("a", open);
+    const b = standIn("b", open);
+    const runner = new PanelCommandRunner(() => open);
+    runner.listen(a.panel);
+    runner.listen(b.panel);
+    // Used a, then b, then went back to the walkthrough: b is the one.
+    for (const [used, other] of [[a, b], [b, a]] as const) {
+      used.focus();
+      used.blur();
+      const before = other.posted.length;
+      const asked = runner.ask("Reset View", "resetView", {}, true);
+      await waitUntil(() => used.posted.length > 0 && used.panel.active, `${used.name} brought forward and asked`);
+      used.answer();
+      assert.deepStrictEqual(await asked, { refused: undefined, text: used.name, fields: undefined });
+      assert.strictEqual(other.posted.length, before, `${other.name} was not asked`);
+      used.blur();
+    }
+    // The fallback is not "the last in the list": a was opened first.
+    assert.strictEqual(open[0], a.panel);
+  });
+
+  test("with recentMap, a map closed while it comes forward is not asked", async () => {
+    const open: vscode.WebviewPanel[] = [];
+    // The reveal doesn't take: the map closes instead.
+    const a = standIn("a", open, (me) => void setTimeout(() => me.close(), 50));
+    const runner = new PanelCommandRunner(() => open);
+    runner.listen(a.panel);
+    a.focus();
+    a.blur();
+    const started = Date.now();
+    const { result, info } = await recordingInfo(() => runner.ask("Reset View", "resetView", {}, true));
+    assert.strictEqual(result, undefined);
+    assert.deepStrictEqual(a.posted, [], "nothing posted to a closed page");
+    assert.deepStrictEqual(info, [noMapText("Reset View")]);
+    assert.ok(Date.now() - started < 1500, "the close ends the wait");
   });
 });

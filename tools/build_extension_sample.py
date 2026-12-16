@@ -34,6 +34,7 @@ in ``extension/samples/NOTICE.md``.
 """
 from __future__ import annotations
 
+import hashlib
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -50,6 +51,16 @@ JAN_URL = "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/netcdf/ersst.v5.20230
 APR_URL = "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/netcdf/ersst.v5.202304.nc"
 JUL_URL = "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/netcdf/ersst.v5.202307.nc"
 OCT_URL = "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/netcdf/ersst.v5.202310.nc"
+
+# The SHA-256 of each source file as fetched on 2026-12-16. NOAA regenerates
+# recent ERSST files (the 2023 ones were last modified 2026-12-03), so a
+# rebuild checks it has the same inputs before it writes anything.
+SOURCE_SHA256 = {
+    JAN_URL: "a9696b975716c2133dc661a69711ded43f87489789251c6298fa5c1ae89c7d2c",
+    APR_URL: "5d83c897403a93eebcb5ec1831a0fc83f6b169cd1f06363edba1a331998c6b47",
+    JUL_URL: "f4cec2f4ab103f6cc02ba64a52f03685c13585a8e7d1aca5593e71700e93dda1",
+    OCT_URL: "94d99bd5b9c0ef65f7c05514aa5319805ef74257bbd81d3d47eef06d87bf21d4",
+}
 
 TIME_UNITS = "days since 1854-01-15 00:00"
 
@@ -85,7 +96,17 @@ def fetch() -> list[bytes]:
         jul = r.read()
     with urllib.request.urlopen(OCT_URL) as r:
         oct_ = r.read()
-    return [jan, apr, jul, oct_]
+    blobs = [jan, apr, jul, oct_]
+    for url, blob in zip([JAN_URL, APR_URL, JUL_URL, OCT_URL], blobs):
+        got = hashlib.sha256(blob).hexdigest()
+        if got != SOURCE_SHA256[url]:
+            raise SystemExit(
+                f"{url} has changed upstream: SHA-256 {got}, expected "
+                f"{SOURCE_SHA256[url]}. NOAA has regenerated it. Check the "
+                "change, then update SOURCE_SHA256 here and the provenance in "
+                "extension/samples/NOTICE.md."
+            )
+    return blobs
 
 
 def main() -> None:

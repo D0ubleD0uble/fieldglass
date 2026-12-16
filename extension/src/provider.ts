@@ -52,7 +52,7 @@ import {
 export { refreshedP1Value } from "./webview/editor/shared";
 import { couldNotOpen, errorText, nothingToDraw, notAStore, reportProblem } from "./problems";
 import { STORE_SCHEMES } from "./store-schemes";
-import { supportedFormatsHtml } from "./formats";
+import { explorerFilesPhrase, formatByName, supportedFormatsHtml } from "./formats";
 import { OPEN_SAMPLE_COMMAND, openSample } from "./onboarding";
 import {
   loadNative,
@@ -4519,8 +4519,8 @@ export function resolveViewSource(source: string, viewFile: vscode.Uri): string 
 }
 
 /** The files the Explorer offers "Open in Fieldglass" on, as its
- *  messages name them. */
-const EXPLORER_FILES_PHRASE = "a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file";
+ *  messages name them, from the one list of formats (#1069). */
+const EXPLORER_FILES_PHRASE = explorerFilesPhrase();
 
 /** The view type "Open in Fieldglass" opens `uri` with, by its name, as
  *  `package.json` registers them (#1980, #1062): the TIFF one for `.tif`
@@ -4528,13 +4528,18 @@ const EXPLORER_FILES_PHRASE = "a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file
  *  viewer's own for every name it claims. `undefined` for any other name.
  *  Any case, as the Explorer menu's patterns take. */
 export function openWithViewType(uri: vscode.Uri): string | undefined {
-  const name = uri.path.slice(uri.path.lastIndexOf("/") + 1);
-  if (/\.tiff?$/i.test(name)) return FieldglassEditorProvider.viewTypeTiff;
-  if (/\.(h5|hdf5|he5)$/i.test(name)) return FieldglassEditorProvider.viewTypeHdf5;
-  if (/\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf)$/i.test(name) || /\.zarr\.zip$/i.test(name)) {
-    return FieldglassEditorProvider.viewType;
+  // The endings come from the one list of formats (#1069).
+  const format = formatByName(uri.path.slice(uri.path.lastIndexOf("/") + 1));
+  switch (format?.editor) {
+    case "tiff":
+      return FieldglassEditorProvider.viewTypeTiff;
+    case "hdf5":
+      return FieldglassEditorProvider.viewTypeHdf5;
+    case "viewer":
+      return FieldglassEditorProvider.viewType;
+    default:
+      return undefined;
   }
-  return undefined;
 }
 
 /** A CSV's size as the export's question says it. */
@@ -6377,13 +6382,18 @@ export function fileSizeText(bytes: number): string {
  *  the format detected and the file's size, the formats Fieldglass reads,
  *  and Open With… for another editor. `detected` is the format's name, or
  *  `null` when nothing could check it. */
-export function cantShowHtml(detected: string | null, size: number | undefined): string {
+export function cantShowHtml(detected: string | null, size: number | undefined, listFormats = true): string {
   const format = detected ?? "not checked, since the file reader didn't load";
   const sized = size === undefined ? "" : ` Size: ${escapeHtml(fileSizeText(size))}.`;
-  return `<section class="cant-show" aria-labelledby="cant-show-heading">
+  // A file in a format Fieldglass reads, with nothing in it to list, gains
+  // nothing from the list of formats: its own is on it.
+  const formats = listFormats
+    ? `<h2 id="cant-show-heading">Formats Fieldglass reads</h2>
+    ${supportedFormatsHtml()}`
+    : "";
+  return `<section class="cant-show"${listFormats ? ' aria-labelledby="cant-show-heading"' : ' aria-label="This file"'}>
     <p class="detected">Detected format: ${escapeHtml(format)}.${sized}</p>
-    <h2 id="cant-show-heading">Formats Fieldglass reads</h2>
-    ${supportedFormatsHtml()}
+    ${formats}
     <p><button type="button" class="open-with">Open With…</button> Choose another editor for this file.</p>
   </section>`;
 }
@@ -6763,7 +6773,7 @@ export function renderHtml(
     // read, or an empty file, has none of them to be missing (#1053).
     const nothing = opened.size === 0 ? "This file is empty." : nothingListed(format);
     bodyContent = `<div class="status">${escapeHtml(nothing)}</div>
-    ${cantShowHtml(label, opened.size)}`;
+    ${cantShowHtml(label, opened.size, opened.size === 0)}`;
   }
 
   // Webview Content-Security-Policy. The CSP IS the security boundary that
