@@ -460,15 +460,16 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
     assert.strictEqual(contributes().menus.commandPalette.find((c) => c.command === COMMAND)?.when, "false");
   });
 
-  test("the Explorer menu offers it on .tif and .tiff files only", () => {
+  test("the Explorer menu offers it on .tif and .tiff files, among the others Fieldglass reads (#1062)", () => {
     const entry = contributes().menus["explorer/context"].find((e) => e.command === COMMAND);
     assert.ok(entry, "an explorer/context entry");
     // No scheme clause (orchestrator decision on #2100): a TIFF is read
     // through `workspace.fs`, so it opens from a remote window's files too,
-    // as Open With opens it there.
-    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.tiff?$/i");
+    // as Open With opens it there. #1062 extends it to every name the
+    // editor reads; `commands.test.ts` checks the rest of the list.
+    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i");
     // The clause's pattern, tried on extensions as VS Code gives them.
-    const pattern = /^\.tiff?$/i;
+    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i;
     for (const yes of [".tif", ".tiff", ".TIF", ".Tiff"]) assert.ok(pattern.test(yes), yes);
     for (const no of [".tf", ".tifff", ".gtif", ".xml", ""]) assert.ok(!pattern.test(no), no);
   });
@@ -508,11 +509,11 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
       const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all), details);
       assert.deepStrictEqual(await tiffTabs(2), ["a.tif", "b.tiff"], "each TIFF has a tab of its own");
       assert.deepStrictEqual(details, [
-        `${uris["notes.txt"].fsPath} (not named .tif or .tiff)\n${uris["folder.tif"].fsPath} (a folder)`,
+        `${uris["notes.txt"].fsPath} (not named as a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file)\n${uris["folder.tif"].fsPath} (a folder)`,
       ]);
       const preview = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputCustom && t.isPreview);
       assert.deepStrictEqual(preview.map((t) => t.label), [], "no tab is a preview, which the next file opened would replace");
-      assert.deepStrictEqual(seen, ["Fieldglass: skipped 2 items, which are not TIFF files. Details has which."]);
+      assert.deepStrictEqual(seen, ["Fieldglass: skipped 2 items, which are not files Fieldglass opens. Details has which."]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -524,7 +525,7 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
       const all = [uris["a.tif"], uris["notes.txt"]];
       const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all));
       assert.deepStrictEqual(await tiffTabs(1), ["a.tif"]);
-      assert.deepStrictEqual(seen, ["Fieldglass: skipped 1 item, which is not a TIFF file. Details has which."]);
+      assert.deepStrictEqual(seen, ["Fieldglass: skipped 1 item, which is not a file Fieldglass opens. Details has which."]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -543,6 +544,8 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
   test("run with no file, it says so and opens nothing", async () => {
     const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND));
     assert.deepStrictEqual(await tiffTabs(0), []);
-    assert.deepStrictEqual(seen, ["Fieldglass: Open in Fieldglass needs a file. Right-click a .tif or .tiff file in the Explorer."]);
+    assert.deepStrictEqual(seen, [
+      "Fieldglass: Open in Fieldglass needs a file. Right-click a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file in the Explorer.",
+    ]);
   });
 });

@@ -85,6 +85,13 @@ import {
   warpsLatLon,
   type UnavailableGroup,
   zoomMapWindow,
+  BUTTON_ACTIONS,
+  exportBackdrop,
+  type ExportBackground,
+  type FieldChoice,
+  isExportBackground,
+  PANEL_ACTIONS,
+  type PanelAction,
 } from "./shared";
 import {
   colorbarCaption,
@@ -94,6 +101,7 @@ import {
   type ColorbarSpec,
   type ColorbarStyle,
   colorbarTicks,
+  haloText,
   layoutColorbar,
   paintColorbar,
 } from "./colorbar";
@@ -118,6 +126,7 @@ import type { CompareFieldOption, SliceSpec } from "../../render-panel";
 import {
   type DrawerState,
   type InventoryState,
+  defaultsRecord,
   readFingerprint,
   readViewRecord,
   recordOfView,
@@ -397,6 +406,11 @@ if (DATA.seed && !api.getState()) {
   api.setState(seed.version === VIEW_SPEC_VERSION
     ? withoutUndefined(recordOfView(seed as ViewSpec, DATA.slice ? DATA.slice.variables : undefined))
     : DATA.seed);
+} else if (!api.getState()) {
+  // Any other page with no view of its own starts from the user's
+  // settings (#1062), restored as a saved view is.
+  const defaults = defaultsRecord(DATA.defaults);
+  if (defaults) api.setState(defaults);
 }
 // Save `patch` into the page's own part of its saved view, beside the
 // rest: a key set to undefined is taken out.
@@ -1861,7 +1875,7 @@ function setExportStatus(text: string) {
   // Every refusal and failure, Copy View's and Save View's included
   // (#2168). Not "Nothing to export": a field with no cells is a plain
   // status, not an error (#1425).
-  if (el) el.classList.toggle('failed', /^(Export failed|View not copied|View not saved|Render the field|Pick a )/.test(text));
+  if (el) el.classList.toggle('failed', /^(Export failed|Image not copied|View not copied|View not saved|Render the field|Pick a )/.test(text));
 }
 
 // What either export says while a pick is awaited: nothing is drawn,
@@ -5350,13 +5364,14 @@ let exportKeyLeftOff = false;
 // render that is never answered ends it with a line saying so. The
 // timers live in the page, which goes with the panel.
 const EXPORT_WAIT_MS = 15000;
-type PictureUse = 'exportPng' | 'copyView' | 'saveView';
+type PictureUse = 'exportPng' | 'copyImage' | 'copyView' | 'saveView';
 // Each use waiting for the picture, with its timer, in the order pressed.
 const pictureWaits = new Map<PictureUse, ReturnType<typeof setTimeout>>();
 // What each use is called in the export line: the format a pick comes
 // before, the wait, and the start of a refusal.
 const PICTURE_USES: Record<PictureUse, { format: string; doing: string; refused: string }> = {
   exportPng: { format: 'a PNG', doing: 'exporting a PNG', refused: 'Export failed: ' },
+  copyImage: { format: 'an image', doing: 'copying the image', refused: 'Image not copied: ' },
   copyView: { format: 'a view', doing: 'copying the view', refused: 'View not copied: ' },
   saveView: { format: 'a view', doing: 'saving the view', refused: 'View not saved: ' },
 };
@@ -5413,7 +5428,7 @@ function exportAnswered() {
   for (const timer of pictureWaits.values()) clearTimeout(timer);
   pictureWaits.clear();
   for (const use of uses) {
-    if (use === 'exportPng') exportPng();
+    if (use === 'exportPng' || use === 'copyImage') exportPng(pictureBackgrounds.get(use) || 'theme', use);
     else sendView(use);
   }
 }
@@ -5453,16 +5468,26 @@ function pictureReadyFor(use: PictureUse): boolean {
   }
   return true;
 }
-function exportPng() {
+// The background each PNG use waiting for the picture asked for
+// (#1062), which it is drawn on once the picture is.
+const pictureBackgrounds = new Map<'exportPng' | 'copyImage', ExportBackground>();
+// Export PNG (to a file the host asks for) or Copy Image to Clipboard,
+// on `background` (owner decision on #1068): the button exports on the
+// theme's, as it always has.
+function exportPng(background: ExportBackground = 'theme', use: 'exportPng' | 'copyImage' = 'exportPng') {
   exportKeyLeftOff = false;
-  if (!pictureReadyFor('exportPng')) return;
+  pictureBackgrounds.set(use, background);
+  if (!pictureReadyFor(use)) return;
+  pictureBackgrounds.delete(use);
   if (!lastPayload || !lastPayload.width) {
-    setExportStatus('Render the field before exporting a PNG.');
+    setExportStatus(use === 'copyImage' ? 'Render the field before copying the image.' : 'Render the field before exporting a PNG.');
     return;
   }
+  const backdrop = exportBackdrop(background, themedBackground());
+  const halo = backdrop.halo || undefined;
   const raster = document.getElementById('canvas');
   const overlay = document.getElementById('overlay');
-  if (!raster) { setExportStatus('Export failed: no image.'); return; }
+  if (!raster) { setExportStatus(PICTURE_USES[use].refused + 'no image.'); return; }
   // The map is drawn whole-number times larger when its arrows would
   // be too short to see at one PNG pixel per cell (#1944).
   const scale = lastVectors && vectorsEnabled() && lastVectors.xy && lastVectors.xy.length
@@ -5529,19 +5554,23 @@ function exportPng() {
   const out = document.createElement('canvas');
   out.width = outW; out.height = outH;
   const g = out.getContext('2d');
-  if (!g) { setExportStatus('Export failed: no canvas context.'); return; }
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, outW, outH);
+  if (!g) { setExportStatus(PICTURE_USES[use].refused + 'no canvas context.'); return; }
+  // White under the title, the bar and the footer, unless the PNG is to
+  // be transparent, when the text is ringed in white instead (#1062).
+  if (backdrop.page) {
+    g.fillStyle = backdrop.page;
+    g.fillRect(0, 0, outW, outH);
+  }
   // Title + subtitle.
   g.fillStyle = '#111111';
   g.textBaseline = 'alphabetic';
   g.textAlign = 'left';
   g.font = '600 18px sans-serif';
-  g.fillText(TITLE_LINE, margin, margin + 18);
+  haloText(g, TITLE_LINE, margin, margin + 18, halo);
   if (SUB_LINE) {
     g.font = '12px sans-serif';
     g.fillStyle = '#555555';
-    g.fillText(SUB_LINE, margin, margin + 36);
+    haloText(g, SUB_LINE, margin, margin + 36, halo);
   }
   // Map: the raster at native resolution, or whole-number times larger when
   // arrows are drawn and would be too short (#1944), the layers drawn on top at the same size.
@@ -5552,8 +5581,12 @@ function exportPng() {
   // the raster is left out and it is all that shows. So the
   // theme-colored isolines, coastlines and arrow key read as they do
   // on screen (#1300). The color bar, or under "only" the contour key (#1463), goes beside it.
-  g.fillStyle = themedBackground();
-  g.fillRect(margin, mapY, W, H);
+  // On a white or transparent background (#1062) the map area is white,
+  // or left transparent.
+  if (backdrop.map) {
+    g.fillStyle = backdrop.map;
+    g.fillRect(margin, mapY, W, H);
+  }
   if (!contoursOnlyOn()) {
     // A raster scaled up stays blocks, as on screen, not a blur.
     g.imageSmoothingEnabled = scale === 1;
@@ -5587,7 +5620,7 @@ function exportPng() {
     g.fillStyle = '#111111';
     g.font = '11px sans-serif';
     g.textBaseline = 'top';
-    keyLines.forEach((t, i) => g.fillText(t, margin + W + gap, mapY + i * 15));
+    keyLines.forEach((t, i) => haloText(g, t, margin + W + gap, mapY + i * 15, halo));
   }
   // The color bar, beside the map, in dark text on the PNG's white page.
   // Left off when the field had no values to take a range from (#871).
@@ -5597,8 +5630,9 @@ function exportPng() {
         font: '11px sans-serif',
         text: '#111111',
         muted: '#555555',
-        noData: themedBackground(),
+        noData: backdrop.noData,
         hatch: themedForeground(),
+        halo,
       }, margin + W + gap, mapY);
     }
   } catch {
@@ -5609,9 +5643,9 @@ function exportPng() {
   g.font = '11px sans-serif';
   g.textAlign = 'left';
   g.textBaseline = 'alphabetic';
-  g.fillText(footer, margin, mapY + colH + footerH - 4);
+  haloText(g, footer, margin, mapY + colH + footerH - 4, halo);
   document.body.dataset.exportedFooter = footer;
-  const dataUrl = out.toDataURL('image/png');
+  document.body.dataset.exportedBackground = background;
   document.body.dataset.exportedKey = exportedKey ? JSON.stringify(exportedKey) : '';
   // The color bar labels it wrote, top first, which a reader of the
   // page can check against the probe (#1458).
@@ -5632,11 +5666,59 @@ function exportPng() {
   // (#1463), empty otherwise.
   document.body.dataset.exportedContourKey = keyText;
   document.body.dataset.exportedContourKeyLines = keyLines.length ? JSON.stringify(keyLines) : '';
+  if (use === 'copyImage') {
+    copyImage(out);
+    return;
+  }
   // The view drawn goes with it, for the host to write into the PNG
   // (#1528).
+  const dataUrl = out.toDataURL('image/png');
   vscode.postMessage({ type: 'exportPng', dataUrl: dataUrl, defaultName: DEFAULT_PNG_NAME, view: currentViewSpec() });
   setExportStatus('Exporting PNG…');
 }
+
+// Copy Image to Clipboard (#1062, owner decision on #1068): the PNG
+// Export PNG would write, put on the clipboard by the page, which VS
+// Code lets write to it. The export line says how it ended.
+function copyImage(out: HTMLCanvasElement) {
+  setExportStatus('Copying the image…');
+  const failed = (why: string) => setExportStatus(PICTURE_USES.copyImage.refused + why);
+  const clipboard = navigator.clipboard;
+  if (!clipboard || typeof clipboard.write !== 'function' || typeof ClipboardItem === 'undefined') {
+    failed('this window has no clipboard for images.');
+    return;
+  }
+  // The browser writes to the clipboard only for a page with the focus.
+  // A command run from the palette or the title bar gives it back to the
+  // panel (the host reveals it), which can take a moment to arrive.
+  const focused = new Promise<void>((resolve) => {
+    if (document.hasFocus()) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, COPY_FOCUS_WAIT_MS);
+    window.addEventListener('focus', () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+  out.toBlob((blob) => {
+    if (!blob) {
+      failed('the image could not be encoded.');
+      return;
+    }
+    void focused.then(() => clipboard.write([new ClipboardItem({ 'image/png': blob })])).then(() => {
+      document.body.dataset.copiedImageBytes = String(blob.size);
+      setExportStatus('Copied the image.' + (exportKeyLeftOff ? ' ' + VECTOR_KEY_LEFT_OFF : ''));
+    }, (err: unknown) => {
+      failed(!document.hasFocus()
+        ? "the panel didn't have the focus. Click the map, then copy again."
+        : err instanceof Error && err.message ? err.message : String(err));
+    });
+  }, 'image/png');
+}
+// How long Copy Image waits for the focus to come back to the page.
+const COPY_FOCUS_WAIT_MS = 1500;
 
 // The host owns the save dialog and the result notification, so the
 // panel only learns how the export ended from this reply. Resolve the
@@ -6966,10 +7048,186 @@ function attachControls() {
   if (saveViewBtn) saveViewBtn.addEventListener('click', () => sendView('saveView'));
   const exportPngBtn = document.getElementById('export-png');
   if (exportPngBtn) {
-    exportPngBtn.addEventListener('click', exportPng);
+    exportPngBtn.addEventListener('click', () => exportPng());
   }
   const cancelBtn = document.getElementById('cancel-work');
   if (cancelBtn) cancelBtn.addEventListener('click', cancelWork);
+}
+
+// --- Commands (#1062) ---------------------------------------------------
+// The provider runs a command on the active panel by asking its page
+// (`runCommand`). The page does what the button does, with the same
+// checks, and answers once (`commandDone`): with what the command needs
+// back, or with why it can't run here, which the provider says in a
+// notification. What a button says on the panel, such as an export's
+// outcome, it says there as well.
+
+// Whether `el` is hidden on this page other than by the drawer or the
+// list being put away: a control the field drawn can't use.
+function hiddenControl(el: HTMLElement): boolean {
+  for (let at: HTMLElement | null = el; at; at = at.parentElement) {
+    if (at.hidden && at.id !== 'drawer-body' && at.id !== 'inventory-body') return true;
+  }
+  return false;
+}
+
+// The words of a control, for a refusal that names it.
+function controlName(el: HTMLElement): string {
+  return (el.getAttribute('aria-label') || el.textContent || el.id).trim().replace(/…$/, '');
+}
+
+// Press the button `action` stands for, or say why not.
+function pressButton(action: PanelAction): string | null {
+  const spec = BUTTON_ACTIONS[action];
+  if (!spec) return 'Fieldglass does not know this command.';
+  const el = document.getElementById(spec.button) as HTMLButtonElement | null;
+  if (!el || hiddenControl(el)) return spec.missing;
+  if (el.disabled) {
+    // A disabled control carries its reason as its tooltip (showReason).
+    return el.hasAttribute('data-own-title') && el.title
+      ? el.title
+      : controlName(el) + " isn't available now.";
+  }
+  el.click();
+  return null;
+}
+
+// Open the drawer on Compare and put the focus on its first control.
+function openCompare(): string | null {
+  if (awaitingPick) return 'Pick a ' + (SLICE ? 'variable' : 'message') + ' to draw first. Compare works on the field drawn.';
+  const section = document.getElementById('section-compare') as HTMLDetailsElement | null;
+  const first = section
+    ? Array.from(section.querySelectorAll<HTMLElement>('select, input'))
+      .find((el) => !hiddenControl(el) && !(el as HTMLInputElement).disabled)
+    : undefined;
+  if (!section || !first) return "Compare isn't available for the field drawn.";
+  const body = document.getElementById('drawer-body');
+  if (body && body.hidden) {
+    const toggle = document.getElementById('drawer-toggle');
+    if (toggle) toggle.click();
+  }
+  section.open = true;
+  first.focus();
+  return null;
+}
+
+// The reading under the last click, as the readout's first line shows it.
+// Plain spaces, not the no-break ones the readout keeps its dots with
+// (keepDot), which would paste as something other than a space.
+function probeReading(): string | null {
+  const line = document.querySelector('#probe .probe-value');
+  const text = line && line.textContent ? line.textContent.replace(/\u00a0/g, ' ').trim() : '';
+  return text || null;
+}
+
+// The fields Render Variable… offers: the editor's list, else a slice
+// panel's variable picker, else the messages a GRIB panel offers while
+// one is to be picked.
+function fieldChoices(): FieldChoice[] {
+  const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('#inventory button.inv-draw'));
+  if (rows.length > 0) {
+    return rows.map((b) => {
+      const name = b.querySelector('.inv-name');
+      const meta = b.querySelector('.inv-meta');
+      const kind = b.dataset.messageIndex != null ? 'message' : 'variable';
+      const index = b.dataset.messageIndex != null ? b.dataset.messageIndex : b.dataset.variableIndex;
+      return {
+        key: kind + ':' + index,
+        label: name && name.textContent ? name.textContent : '',
+        description: meta && meta.textContent ? meta.textContent : '',
+        current: b.getAttribute('aria-current') === 'true',
+      };
+    });
+  }
+  const picker = (SLICE ? document.getElementById('slice-variable') : document.getElementById('message-pick')) as HTMLSelectElement | null;
+  if (!picker || hiddenControl(picker)) return [];
+  return Array.from(picker.options).filter((o) => !o.disabled).map((o) => ({
+    key: 'pick:' + o.value,
+    label: o.textContent || o.value,
+    description: '',
+    current: o.selected,
+  }));
+}
+
+// Draw the field `key` names, as a click on its row or a pick does.
+function drawChoice(key: unknown): string | null {
+  const gone = 'That field is no longer offered on this panel. Run Render Variable… again.';
+  if (typeof key !== 'string') return gone;
+  const at = key.indexOf(':');
+  const kind = key.slice(0, at);
+  const value = key.slice(at + 1);
+  if (at < 0 || !/^[0-9]+$/.test(value)) return gone;
+  if (kind === 'message' || kind === 'variable') {
+    const row = document.querySelector<HTMLButtonElement>('#inventory button.inv-draw[data-' + kind + '-index="' + value + '"]');
+    if (!row) return gone;
+    row.click();
+    return null;
+  }
+  if (kind === 'pick') {
+    const picker = (SLICE ? document.getElementById('slice-variable') : document.getElementById('message-pick')) as HTMLSelectElement | null;
+    const option = picker ? Array.from(picker.options).find((o) => o.value === value && !o.disabled) : undefined;
+    if (!picker || !option || hiddenControl(picker)) return gone;
+    if (picker.value === value && !awaitingPick) return null;
+    picker.value = value;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    return null;
+  }
+  return gone;
+}
+
+interface RunCommandMessage {
+  type: 'runCommand';
+  id: number;
+  action: PanelAction;
+  background?: unknown;
+  field?: unknown;
+}
+
+function runCommand(msg: RunCommandMessage) {
+  const done = (answer: { refused?: string; text?: string; fields?: FieldChoice[] }) =>
+    vscode.postMessage(Object.assign({ type: 'commandDone', id: msg.id, page: DATA.page }, answer));
+  if (!PANEL_ACTIONS.includes(msg.action)) {
+    done({ refused: 'Fieldglass does not know this command.' });
+    return;
+  }
+  let refused: string | null = null;
+  switch (msg.action) {
+    case 'exportImage':
+    case 'copyImage':
+      if (!document.getElementById('export-png')) refused = 'This panel has no image to export.';
+      else exportPng(isExportBackground(msg.background) ? msg.background : 'theme', msg.action === 'copyImage' ? 'copyImage' : 'exportPng');
+      break;
+    case 'compare':
+      refused = openCompare();
+      break;
+    case 'probeValue': {
+      const text = probeReading();
+      if (text === null) refused = 'Click a point on the map first. Copy Value at Probe copies the value read there.';
+      else {
+        done({ text });
+        return;
+      }
+      break;
+    }
+    case 'listFields': {
+      const fields = fieldChoices();
+      if (fields.length === 0) {
+        refused = DATA.viewer || SLICE
+          ? 'This panel has no other field to draw.'
+          : "This panel draws one message. Pick another from the file's own editor.";
+      } else {
+        done({ fields });
+        return;
+      }
+      break;
+    }
+    case 'drawField':
+      refused = drawChoice(msg.field);
+      break;
+    default:
+      refused = pressButton(msg.action);
+  }
+  done(refused === null ? {} : { refused });
 }
 
 // A page hears messages only from VS Code's webview host, which posts them
@@ -7026,6 +7284,7 @@ window.addEventListener('message', (event) => {
   else if (msg.type === 'contourError') handleContourError(msg);
   else if (msg.type === 'exportPngDone') handleExportPngDone(msg);
   else if (msg.type === 'viewDone') handleViewDone(msg);
+  else if (msg.type === 'runCommand') runCommand(msg);
   // An export clicked while a render was on its way goes ahead once
   // the last request is answered (#1374), and its lines with it (#1379).
   exportAnswered();

@@ -8,6 +8,11 @@
 import * as assert from "assert";
 
 import {
+  BUTTON_ACTIONS,
+  exportBackdrop,
+  EXPORT_BACKGROUNDS,
+  isExportBackground,
+  PANEL_ACTIONS,
   applyReprojectable,
   composeRangeText,
   composeSubtitle,
@@ -208,5 +213,31 @@ suite("Render panel page logic, without Electron (#1809)", () => {
       '<li data-kind="structural">Projection, Contours: a &lt;reduced&gt; grid</li>',
     );
     assert.strictEqual(unavailableItemsHtml(undefined), "");
+  });
+});
+
+suite("Export backgrounds and command actions (#1062)", () => {
+  test("theme keeps the PNG as it was: a white page, the map on the editor's background", () => {
+    assert.deepStrictEqual(exportBackdrop("theme", "#1e1e1e"), { page: "#ffffff", map: "#1e1e1e", halo: null, noData: "#1e1e1e" });
+  });
+
+  test("white is white throughout, with no ring round the text", () => {
+    assert.deepStrictEqual(exportBackdrop("white", "#1e1e1e"), { page: "#ffffff", map: "#ffffff", halo: null, noData: "#ffffff" });
+  });
+
+  test("transparent fills nothing and rings the text so it reads on any color", () => {
+    assert.deepStrictEqual(exportBackdrop("transparent", "#1e1e1e"), { page: null, map: null, halo: "#ffffff", noData: "rgba(0, 0, 0, 0)" });
+  });
+
+  test("only the three backgrounds are taken", () => {
+    for (const b of EXPORT_BACKGROUNDS) assert.ok(isExportBackground(b), b);
+    for (const no of ["", "Theme", "black", null, undefined, 1]) assert.ok(!isExportBackground(no), String(no));
+  });
+
+  test("every button action is an action, and names a button", () => {
+    for (const [action, spec] of Object.entries(BUTTON_ACTIONS)) {
+      assert.ok((PANEL_ACTIONS as readonly string[]).includes(action), action);
+      assert.ok(spec && spec.button && spec.missing, action);
+    }
   });
 });

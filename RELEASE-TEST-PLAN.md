@@ -1980,6 +1980,72 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
 
 ---
 
+## 35. A command, menu entry and setting for every map action (#1062)
+
+`extension/src/test/suite/commands.test.ts` holds, through the real editor,
+every command against the panel's buttons, each refusal, the three PNG
+backgrounds read back from the file, the clipboard, the settings on a new map,
+and Manage Color Tables with the dialogs stubbed. What no test sees is the
+real Command Palette, the menus and icons as drawn, a keybinding pressed, the
+pasted image in another program, and how the white and transparent PNGs look.
+
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`.**
+
+- [ ] **The palette offers the map commands only on a map.** With the file
+      open in Fieldglass, type *Fieldglass* in the Command Palette: Render
+      Variable…, Export…, Export Image…, Reset View, Zoom In and the rest are
+      listed. With a text file active, they are not. Failure looks like a map
+      command listed on a text file, or missing on the map.
+- [ ] **Title bar and keybinding.** The editor's title bar shows an export
+      icon and a compare icon. The export icon and Ctrl+Alt+E (Cmd+Alt+E on
+      macOS) both open one list of five exports.
+- [ ] **priority** **Export Image… on each background.** Run it three times,
+      picking Theme, White and Transparent, in a dark theme. Open each PNG in
+      an image viewer that shows transparency. Theme looks as before. White is
+      white throughout, with the title, key and color bar labels readable.
+      Transparent shows the viewer's checkerboard round the map, and the text
+      reads on both a dark and a light checker. Failure looks like dark text
+      lost on a transparent dark background, or a theme-colored box on White.
+- [ ] **Copy Image to Clipboard.** Run it, then paste into an image editor or
+      a chat: the PNG Export Image would save appears.
+- [ ] **Copy Value at Probe.** Before clicking the map, it says to click a
+      point first. Click a point, run it, and paste into a text editor: the
+      readout line, with ordinary spaces.
+- [ ] **A control that isn't there says why.** Run *Play or Pause Animation*:
+      a notification says this panel has no animation, and the map is unchanged.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`.**
+
+- [ ] **Render Variable… and Compare With….** Run *Compare With…* before a
+      variable is drawn: it asks to pick one first. Run *Render Variable…* and
+      pick `sst`: it draws. Run *Compare With…*: the drawer opens on Compare,
+      with the focus on its first control.
+
+**Settings.** Set `fieldglass.projection.default` to `robinson`,
+`fieldglass.overlays.coastlines` to on, and `fieldglass.colormap.default` to
+`plasma` in the Settings editor.
+
+- [ ] **A new map starts on them.** Open the GRIB file above again: Robinson,
+      coastlines on, Plasma in the Colormap menu. A map already open is
+      unchanged. Set them back afterwards.
+- [ ] **A value it doesn't take.** In `settings.json`, set
+      `"fieldglass.projection.default": "lambert"` and open a map: one warning
+      names the value and says Source is used. It does not repeat on the next map.
+
+**Explorer.** In a workspace holding the GRIB and NetCDF fixtures, an `.h5`
+file (`extension/src/test/fixtures/hdf5_scale_offset_listing.h5`), a GeoTIFF
+and a Zarr store folder whose name does not end in `.zarr`:
+
+- [ ] **Open in Fieldglass** shows on the right-click menu of each file, and
+      opens it. **Open Zarr Store** shows on the store folder, and on no other
+      folder: not on the groups and arrays inside the store. Double-clicking the `.h5` file opens your default HDF5 viewer, or
+      the text editor if you have none, not Fieldglass.
+- [ ] **Manage Color Tables….** Import a `.cpt` with *Import Color Table…*,
+      then run *Manage Color Tables…*, pick it and confirm Delete: it leaves the
+      Colormap menu of an open map.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
