@@ -127,13 +127,15 @@ Open the prep PR against `master`:
 gh pr create --base master --title "release: prep X.Y.Z"
 ```
 
-CI must be green before moving on. Merge it, then record the merge commit SHA —
-that exact commit is what you verify and tag below. `master` is a moving trunk,
-so everything from here on pins to that SHA rather than to "master HEAD":
+CI must be green before moving on. Enqueue it with `gh pr merge N --merge`.
+Once the merge queue merges it, record its merge commit SHA. That exact commit
+is what you verify and tag below. `master` is a moving trunk, and the queue can
+merge another PR seconds after this one, so everything from here on pins to
+that SHA rather than to "master HEAD":
 
 ```sh
 git fetch origin
-RELEASE_SHA=$(git rev-parse origin/master)   # the prep merge commit
+RELEASE_SHA=$(gh pr view N --json mergeCommit --jq .mergeCommit.oid)   # the prep merge commit
 ```
 
 ## 2 — Pre-deploy verification
