@@ -39,6 +39,11 @@ jobs:
       # Major bumps and production minor bumps are intentionally excluded so a
       # human reviews them. For grouped PRs, update-type/dependency-type reflect
       # the highest-risk member of the group, so the gate stays conservative.
+      #
+      # `--merge`, a merge commit, as every other pull request merges (#2077).
+      # Once master requires the merge queue, the queue's own merge method
+      # applies and gh only warns about the flag. Until then gh needs a method
+      # when it cannot prompt, so the flag stays.
       - name: Approve and enable auto-merge for low-risk updates
         if: >
           steps.meta.outputs.update-type != 'version-update:semver-major' &&
@@ -46,7 +51,7 @@ jobs:
            steps.meta.outputs.dependency-type == 'direct:development')
         run: |
           gh pr review --approve "$PR_URL"
-          gh pr merge --auto --squash "$PR_URL"
+          gh pr merge --auto --merge "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
