@@ -370,7 +370,13 @@ Each later step adds to that and changes none of it:
 ## Not settled here
 
 - The entry point for a file a `Session` can't open (a free function over
-  bytes, or a `Session` opened in a validating mode): #2004 picks one.
+  bytes, or a `Session` opened in a validating mode): #2004 picks one. It
+  picked a free function, `fieldglass::validate_grib2(bytes)` over
+  `Grib2Reader::validate`; a normal open is unchanged and still refuses a
+  file at its first bad message. The GRIB2 rules' known divergences from
+  eccodes 2.34.1 (a repeat beginning at §5, a stale §5 count of values, a
+  §7 running into the `7777`) are recorded with their committed cases in
+  `crates/fieldglass-grib2/tests/fixtures/NOTICE.md`.
 - Whether a host shows a `suspicious` finding by default.
 - Whether 100 findings of a rule is the right cap. It is one constant, and
   its doc says it may change in any release.
