@@ -467,9 +467,9 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
     // through `workspace.fs`, so it opens from a remote window's files too,
     // as Open With opens it there. #1062 extends it to every name the
     // editor reads; `commands.test.ts` checks the rest of the list.
-    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i");
+    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5|bufr|bfr)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i");
     // The clause's pattern, tried on extensions as VS Code gives them.
-    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i;
+    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5|bufr|bfr)$/i;
     for (const yes of [".tif", ".tiff", ".TIF", ".Tiff"]) assert.ok(pattern.test(yes), yes);
     for (const no of [".tf", ".tifff", ".gtif", ".xml", ""]) assert.ok(!pattern.test(no), no);
   });
