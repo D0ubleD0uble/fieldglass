@@ -234,7 +234,7 @@ fn detect_format_from_extension(file_path: &str) -> Format {
     if lower.ends_with(".tif") || lower.ends_with(".tiff") {
         return Format::GeoTiff;
     }
-    if lower.ends_with(".bufr") {
+    if lower.ends_with(".bufr") || lower.ends_with(".bfr") {
         return Format::Bufr;
     }
     if lower.ends_with(".zip") {
@@ -547,6 +547,7 @@ mod fs_tests {
             detect_format("/nonexistent/fieldglass/x.bufr"),
             Format::Bufr
         );
+        assert_eq!(detect_format("/nonexistent/fieldglass/x.BFR"), Format::Bufr);
         // The bytes still win over the name.
         let file = temp_file(".tif", b"BUFR\0\0\xe7\x04");
         assert_eq!(detect_format(path_of(&file)), Format::Bufr);

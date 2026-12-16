@@ -296,6 +296,7 @@ Each file is opened once; this is where its checks are.
 | `B: samples/0.6.0/gfs_t_wind.grib2`, `mixed_1048.grib2`, `wind_1048.nc`, `wind_1048.zarr` | 29 |
 | `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`; `B: samples/0.6.0/ncep_air_daily_2024.nc` | 30 |
 | `B: samples/0.6.0/ncep_air_daily_2024.nc`; `F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`, `crates/fieldglass-netcdf/tests/fixtures/goes_geostationary.nc`, `crates/fieldglass-zarr/tests/fixtures/v3_crc32c_zstd`; `S: samples/gfs.grib2` | 32 |
+| `F: crates/fieldglass-bufr/tests/fixtures/synop_compressed.bufr`, `ecmwf_tc_tracks.bufr`, `dwd_temp.bufr` | 39 |
 
 ---
 
@@ -2211,6 +2212,55 @@ and any text file renamed `notes.grib2`.
       Unknown* and its size, lists the formats Fieldglass reads, and shows its
       first bytes. Press *Open With…*: VS Code's own list of editors opens for
       the file. Pick *Text Editor*: the file opens as text.
+
+---
+
+## 39. A BUFR file: its reports and its stations on the map (#1998)
+
+`extension/src/test/suite/bufr-page.test.ts` opens the DWD SYNOP and TEMP
+files, the compressed SYNOP, the cyclone tracks and a truncated file in the
+editor through the real addon. It reads back the list, a report's table, the
+drawn stations, their colors, the hover and the click, the line under the
+map and the keyboard paths. `src/test/unit/bufr-shared.test.ts` holds the
+page's wording. What no test sees is how the page looks, and a real screen
+reader.
+
+**`F: crates/fieldglass-bufr/tests/fixtures/synop_compressed.bufr`**, one
+compressed message of 13 SYNOP stations;
+**`ecmwf_tc_tracks.bufr`**, 11 cyclone tracks; **`dwd_temp.bufr`**, a DWD
+sounding (it starts with a bulletin heading, so copy it from its first
+`BUFR`, for example with `tail -c +NN`).
+
+- [ ] **priority** **It opens by double-click.** Open
+      `synop_compressed.bufr` from the Explorer. It opens without *Open
+      With*, on a page badged `BUFR` with *Message 0* and 13 subset buttons
+      on the left, subset 0's report below the map, and the map drawing an
+      element at 13 dots. Failure looks like VS Code's binary-file warning,
+      or an `Unknown` page.
+- [ ] **The table.** Press *Subset 5*. The table shows descriptor, name,
+      value, unit and meaning, and a code figure such as station type shows
+      its meaning. Open `dwd_temp.bufr` (from its first message): the
+      sounding's levels show as a replication row with numbered repetitions
+      under it, indented.
+- [ ] **The map.** Pick *Temperature/air temperature (K) · 0 12 101 #1*.
+      The dots sit over Germany and its neighbors with coastlines and
+      borders drawn, colored over 269.85 K to 282.65 K on the color bar.
+      Hover a dot: a tip names its message, subset and value. Click it: its
+      report opens in the table. Switch to the Orthographic projection: the
+      globe is turned to the stations.
+- [ ] **Reports with no position.** Open `ecmwf_tc_tracks.bufr` and pick
+      *Pressure reduced to mean sea level · 0 10 051 #1*. Two dots are drawn,
+      and the line under the map says 9 reports have no position. A row
+      whose unit is a Common Code table shows its figure and *(no table
+      bundled)*.
+- [ ] **Keyboard and screen reader.** With the keyboard alone, Tab reaches
+      every control by name, the subset buttons walk with the arrow keys and
+      open with Enter, and the table's rows walk with the arrow keys from the
+      table's box. With a screen reader, the map reads as the count of
+      stations and the minimum and maximum with their stations.
+- [ ] **The themes.** Look at the page in Dark Modern, Light Modern and both
+      high contrast themes: the coastlines and dot outlines are visible, and
+      nothing is unreadable.
 
 ---
 

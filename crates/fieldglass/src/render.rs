@@ -73,6 +73,12 @@ use std::borrow::Cow;
 
 use crate::error::Error;
 
+// A map of points rather than a field: the station map (#1998).
+#[cfg(feature = "render")]
+mod points;
+#[cfg(feature = "render")]
+pub use points::{PointsMap, points_backdrop, points_map, points_overlay};
+
 // ---------------------------------------------------------------------------
 // The caller's request
 // ---------------------------------------------------------------------------

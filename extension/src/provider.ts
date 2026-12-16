@@ -17,6 +17,7 @@ import { PanelCommandRunner } from "./panel-commands";
 import { csvWarnBytes, defaultColormap } from "./settings";
 import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
+import { BufrPages } from "./bufr-page";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
 import { displayProjectionSummary, gridFamilyName, gridPublishedAt, isUnmodeled, unstructuredGridName } from "./grid-names";
 import { gridKey, RememberedGridFiles } from "./grid-files";
@@ -166,6 +167,7 @@ const FORMAT_LABELS: Record<string, string> = {
   netcdf: "NetCDF",
   geotiff: "GeoTIFF",
   zarr: "Zarr",
+  bufr: "BUFR",
   // Not a token `detectBytes` gives: the page's name for a ZIP archive that
   // held no Zarr store (#2066), badged as a file Fieldglass can't read.
   zip: "ZIP",
@@ -957,6 +959,11 @@ export class FieldglassEditorProvider
       // (`servePanel`, `answerOpenInNewPanel`).
       if (this._viewers.has(panel)) return;
       if (!msg || msg.page !== this._editorPages.get(panel)) return;
+      if (this.bufrPages.owns(panel)) {
+        const native = this.loadReader();
+        if (native) this.bufrPages.receive(panel, native, msg as unknown as Record<string, unknown>);
+        return;
+      }
       this.handleWebviewMessage(document, panel, msg);
     });
   }
@@ -964,6 +971,9 @@ export class FieldglassEditorProvider
   /** The number each editor page was last written with. The page sends it
    *  back on every message (#1217), as a render panel's page does (#1202). */
   private readonly _editorPages = new WeakMap<vscode.WebviewPanel, number>();
+
+  /** The editors showing a BUFR file's page (#1998). */
+  public readonly bufrPages = new BufrPages();
 
   /** The editors whose page is the map with the file's contents beside it
    *  (#1055), and what each draws. An editor not here shows the file's
@@ -1032,6 +1042,14 @@ export class FieldglassEditorProvider
     // a userblock, up to 16 KiB in (#936), and detection reads no further than
     // that. The buffer is passed without a copy.
     const format = native ? native.detectBytes(document.bytes) : "unknown";
+    // A BUFR file has a page of its own: reports, not fields (#1998).
+    if (native && format === "bufr") {
+      const page = (this._editorPages.get(panel) ?? -1) + 1;
+      this._editorPages.set(panel, page);
+      this.bufrPages.show(panel, native, document.uri, document.bytes, page);
+      return;
+    }
+    this.bufrPages.forget(panel);
 
     const handle = native ? this.openOrReuseHandle(document, format) : undefined;
     // One reader for the whole open. The handle is retained for rendering

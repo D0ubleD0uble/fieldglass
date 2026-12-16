@@ -467,9 +467,9 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
     // through `workspace.fs`, so it opens from a remote window's files too,
     // as Open With opens it there. #1062 extends it to every name the
     // editor reads; `commands.test.ts` checks the rest of the list.
-    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i");
+    assert.strictEqual(entry.when, "!explorerResourceIsFolder && resourceExtname =~ /^\\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5|bufr|bfr)$/i || !explorerResourceIsFolder && resourceFilename =~ /\\.zarr\\.zip$/i");
     // The clause's pattern, tried on extensions as VS Code gives them.
-    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i;
+    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5|bufr|bfr)$/i;
     for (const yes of [".tif", ".tiff", ".TIF", ".Tiff"]) assert.ok(pattern.test(yes), yes);
     for (const no of [".tf", ".tifff", ".gtif", ".xml", ""]) assert.ok(!pattern.test(no), no);
   });
@@ -509,7 +509,7 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
       const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND, uris["a.tif"], all), details);
       assert.deepStrictEqual(await tiffTabs(2), ["a.tif", "b.tiff"], "each TIFF has a tab of its own");
       assert.deepStrictEqual(details, [
-        `${uris["notes.txt"].fsPath} (not named as a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file)\n${uris["folder.tif"].fsPath} (a folder)`,
+        `${uris["notes.txt"].fsPath} (not named as a GRIB, NetCDF, HDF5, GeoTIFF, zipped Zarr or BUFR file)\n${uris["folder.tif"].fsPath} (a folder)`,
       ]);
       const preview = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputCustom && t.isPreview);
       assert.deepStrictEqual(preview.map((t) => t.label), [], "no tab is a preview, which the next file opened would replace");
@@ -545,7 +545,7 @@ suite("Open in Fieldglass from the Explorer (#1980)", function () {
     const seen = await recordingWarnings(() => vscode.commands.executeCommand(COMMAND));
     assert.deepStrictEqual(await tiffTabs(0), []);
     assert.deepStrictEqual(seen, [
-      "Fieldglass: Open in Fieldglass needs a file. Right-click a GRIB, NetCDF, HDF5, GeoTIFF or zipped Zarr file in the Explorer.",
+      "Fieldglass: Open in Fieldglass needs a file. Right-click a GRIB, NetCDF, HDF5, GeoTIFF, zipped Zarr or BUFR file in the Explorer.",
     ]);
   });
 });
