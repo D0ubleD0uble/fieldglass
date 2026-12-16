@@ -2534,11 +2534,28 @@ mod tests {
                 ),
                 "got {result:?}"
             );
+            let rule = result.as_ref().err().and_then(FieldglassError::rule);
+            assert_eq!(rule.map(|r| r.id()), Some("grib2.data.values"));
         }
         assert_eq!(
             interleave_optional(vec![None, Some(2.0)], Some(&bitmap), 3).unwrap(),
             vec![None, None, Some(2.0)]
         );
+    }
+
+    /// A run past the points, and runs that stop short of them, cite
+    /// `grib2.data.values` (#2004).
+    #[test]
+    fn run_length_counts_that_miss_the_points_cite_data_values() {
+        for (codes, points, says) in [
+            (&[1u8, 1][..], 1, "overflows"),
+            (&[1u8][..], 4, "decoded 1 values but 4"),
+        ] {
+            let template = run_length_template(8, 3, vec![10, 20, 30], 0);
+            let err = decode_values(codes, template, None, points).expect_err("refused");
+            assert!(err.to_string().contains(says), "{err}");
+            assert_eq!(err.rule().map(|r| r.id()), Some("grib2.data.values"));
+        }
     }
 
     #[test]

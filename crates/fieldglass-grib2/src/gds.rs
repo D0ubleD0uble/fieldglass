@@ -2803,6 +2803,17 @@ mod tests {
         bytes[10] = 2;
         let gds = parse_grid_definition(&bytes).expect("parse 3.1 with a list size");
         assert!(unread(&gds), "a reduced rotated grid");
+
+        // A reduced lat/lon grid whose list's interpretation, Code Table
+        // 3.11, is coded missing: damage, citing the code table (#2004).
+        let mut bytes = build_gds_3_0();
+        bytes[30..34].copy_from_slice(&U32_MISSING.to_be_bytes()); // Ni
+        bytes[10] = 2;
+        bytes[11] = 255;
+        let gds = parse_grid_definition(&bytes).expect("parse 3.0 with a list size");
+        let err = gds.no_shape_refusal(Tables::KNOWN);
+        assert!(matches!(err.kind(), FieldglassError::Parse(_)), "{err:?}");
+        assert_eq!(err.rule().map(|r| r.id()), Some("grib2.code-table.value"));
     }
 
     #[test]

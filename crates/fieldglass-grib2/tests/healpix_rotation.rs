@@ -281,4 +281,17 @@ fn a_placement_refusal_names_its_kind() {
         Some(FieldglassError::Parse(_))
     ));
     assert!(refusal(with_lo(0)).is_none());
+
+    // Damage names the rule it breaks; a statement this build does not
+    // place names none (#2004).
+    let rule = |r: Grib2Reader<Vec<u8>>| {
+        template(&r)
+            .placement_refusal()
+            .and_then(|e| e.rule())
+            .map(|r| r.id())
+    };
+    for damaged in [with_lo(u32::MAX), edited(40, &[255]), edited(42, &[0x01])] {
+        assert_eq!(rule(damaged), Some("grib2.code-table.value"));
+    }
+    assert_eq!(rule(edited(40, &[0])), None);
 }
