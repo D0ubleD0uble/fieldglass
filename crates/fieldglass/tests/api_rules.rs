@@ -3359,7 +3359,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Fieldglass host API",
         "description": "Generated from the wire types of the `fieldglass` crate by \
-            `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --test api_rules`; do not \
+            `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --features bufr --test api_rules`; do not \
             edit by hand. `tools/gen_api_declarations.py` turns it into the TypeScript both \
             hosts ship. A returned type is the serialize contract (every key present, null \
             for none); an option type a host sends is the deserialize contract (a key left \
@@ -3425,7 +3425,7 @@ fn the_checked_in_schema_is_what_the_types_describe() {
     assert!(
         on_disk == text,
         "{SCHEMA_PATH} is not what the wire types describe. Regenerate it with \
-         `{UPDATE_SCHEMA_ENV}=1 cargo test -p fieldglass --test api_rules`, then run \
+         `{UPDATE_SCHEMA_ENV}=1 cargo test -p fieldglass --features bufr --test api_rules`, then run \
          `python3 tools/gen_api_declarations.py`."
     );
 }

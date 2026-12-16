@@ -6,7 +6,8 @@
 
 One schema, two consumers (ADR-0006 decision 2). The schema is
 `crates/fieldglass/schema/api.schema.json`, which `cargo test -p fieldglass
---test api_rules` holds to the Rust wire types; this script turns it into:
+--features bufr --test api_rules` holds to the Rust wire types; this script
+turns it into:
 
 * `extension/src/api.generated.ts`, which `extension/src/native.ts` imports the
   DTO types the addon returns from;
@@ -75,7 +76,7 @@ FEATURE_ROOTS = "x-fieldglass-feature-roots"
 ALWAYS = "always"
 
 REGENERATE = (
-    "FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --test api_rules, "
+    "FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --features bufr --test api_rules, "
     "then python3 tools/gen_api_declarations.py"
 )
 

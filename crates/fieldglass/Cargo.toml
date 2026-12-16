@@ -91,15 +91,20 @@ sha2 = { workspace = true }
 # see the defaults below. `cargo package` drops it, as it drops every path
 # dev-dependency without a version.
 #
-# `schema` and `bufr`, because they are the two off-by-default features that
-# turn no other on. Whatever is named here is on in *every* test build of this
-# crate, including the reduced ones `cargo-test-umbrella-features` runs, so
-# naming `conformance` (which turns every format on) would compile out the
+# `schema`, because it is the one off-by-default feature that turns no other
+# on. Whatever is named here is on in *every* test build of this crate,
+# including the reduced ones `cargo-test-umbrella-features` runs, so naming
+# `conformance` (which turns every format on) would compile out the
 # `grib1_compiled_out` tests that hook exists to run. `conformance` is asked for
-# where the suite runs instead; see that feature. `bufr` is here so the BUFR
-# session's tests and its wire types in the schema are under `cargo test`,
-# although no default build carries it.
-fieldglass = { path = ".", default-features = false, features = ["schema", "bufr"] }
+# where the suite runs instead; see that feature.
+#
+# Not `bufr`, for the same reason: it would compile out `bufr_compiled_out`.
+# The two test targets that need it, `bufr_session` and `api_rules` (whose
+# schema holds BUFR's wire types), say so below. `cargo test --workspace` has
+# it on, because the Node addon asks for it; a run of this crate alone names it
+# (`cargo test -p fieldglass --features bufr`), and naming either target
+# without it is cargo's error, not a skip.
+fieldglass = { path = ".", default-features = false, features = ["schema"] }
 
 [features]
 # Not `schema` or `conformance`: both exist for this repository's own tooling,
@@ -224,6 +229,14 @@ fetchplan = ["dep:fieldglass-fetchplan", "grib2"]
 # a feature declines the suite with it.
 conformance = ["dep:serde_json", "grib1", "grib2", "netcdf", "geotiff", "bufr", "render", "analysis", "view"]
 
+
+[[test]]
+name = "bufr_session"
+required-features = ["bufr"]
+
+[[test]]
+name = "api_rules"
+required-features = ["bufr"]
 
 [[example]]
 name = "what_is_in_this_file"

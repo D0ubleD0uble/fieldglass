@@ -7106,7 +7106,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Generated from the wire types of the `fieldglass` crate by `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --test api_rules`; do not edit by hand. `tools/gen_api_declarations.py` turns it into the TypeScript both hosts ship. A returned type is the serialize contract (every key present, null for none); an option type a host sends is the deserialize contract (a key left out takes its default).",
+  "description": "Generated from the wire types of the `fieldglass` crate by `FIELDGLASS_UPDATE_SCHEMA=1 cargo test -p fieldglass --features bufr --test api_rules`; do not edit by hand. `tools/gen_api_declarations.py` turns it into the TypeScript both hosts ship. A returned type is the serialize contract (every key present, null for none); an option type a host sends is the deserialize contract (a key left out takes its default).",
   "title": "Fieldglass host API",
   "x-fieldglass-feature-roots": {
     "always": [

@@ -1969,21 +1969,34 @@ impl Handle {
 
     /// `call` on the handle's session, whatever it holds: a BUFR file's
     /// answers it, and every other refuses it in `Session`'s words (#1997).
+    ///
+    /// A NetCDF file is refused here, as `Session` refuses a container of
+    /// variables, with `called` and `instead`, and without opening its store:
+    /// a file whose store can't be read still answers `wrong_addressing` for a
+    /// call of the other mode, not the store's own error.
     fn on_session(
         &self,
+        called: &str,
+        instead: Option<&str>,
         call: impl FnOnce(&fieldglass::Session) -> Result<serde_json::Value, RenderError>,
     ) -> Result<serde_json::Value, RenderError> {
         match &*self.inner()?.read() {
             Inner::Grib1(h) => call(&h.stream.session),
             Inner::Grib2(h) => call(&h.stream.session),
-            Inner::Netcdf(f) => call(&f.store()?.session),
+            Inner::Netcdf(_) => Err(RenderError::from(wrong_addressing(
+                Addressing::Variables,
+                called,
+                instead,
+            ))),
             Inner::Zarr(h) => call(&h.session),
         }
     }
 
     /// See `report_messages_for_js`.
     pub(crate) fn report_messages(&self) -> Result<serde_json::Value, RenderError> {
-        self.on_session(|s| to_js(serde_json::to_value(s.report_messages()?)))
+        self.on_session("report_messages", Some("variables"), |s| {
+            to_js(serde_json::to_value(s.report_messages()?))
+        })
     }
 
     /// See `report_for_js`.
@@ -1992,17 +2005,23 @@ impl Handle {
         message: u32,
         subset: u32,
     ) -> Result<serde_json::Value, RenderError> {
-        self.on_session(|s| to_js(serde_json::to_value(s.report(message, subset)?)))
+        self.on_session("report", Some("decode_slice"), |s| {
+            to_js(serde_json::to_value(s.report(message, subset)?))
+        })
     }
 
     /// See `report_elements_for_js`.
     pub(crate) fn report_elements(&self) -> Result<serde_json::Value, RenderError> {
-        self.on_session(|s| to_js(serde_json::to_value(s.report_elements()?)))
+        self.on_session("report_elements", Some("variables"), |s| {
+            to_js(serde_json::to_value(s.report_elements()?))
+        })
     }
 
     /// See `feature_types_for_js`.
     pub(crate) fn feature_types(&self) -> Result<serde_json::Value, RenderError> {
-        self.on_session(|s| to_js(serde_json::to_value(s.feature_types()?)))
+        self.on_session("feature_types", None, |s| {
+            to_js(serde_json::to_value(s.feature_types()?))
+        })
     }
 
     /// See `points_for_js`.
@@ -2011,7 +2030,9 @@ impl Handle {
         request: serde_json::Value,
     ) -> Result<serde_json::Value, RenderError> {
         let request: fieldglass::PointsRequest = read_request(request, "points request")?;
-        self.on_session(|s| to_js(serde_json::to_value(s.points(&request)?)))
+        self.on_session("points", Some("decode_slice"), |s| {
+            to_js(serde_json::to_value(s.points(&request)?))
+        })
     }
 
     /// See `vector_pairing_for_js`.
@@ -4541,6 +4562,56 @@ mod tests {
             handle.vector_mismatch(0, 1).expect_err("closed"),
         ] {
             assert_eq!(code(&e), Some("closed"), "{e}");
+        }
+    }
+
+    /// BUFR's calls on a NetCDF file are refused as `Session` refuses them on
+    /// a container of variables (#1997), with the same `called` and `instead`,
+    /// whether or not the file's store opened: one whose session refused it
+    /// still answers `wrong_addressing`, not the store's own error.
+    #[test]
+    fn a_feature_call_on_a_netcdf_file_is_wrong_addressing_with_or_without_its_store() {
+        let mut storeless = NetcdfFile::from_vec(ERSST.to_vec()).expect("opens");
+        storeless.store = Err(Error::invalid_option("a store this test refused"));
+        let handles = [
+            Handle::from_vec(ERSST.to_vec()).expect("opens"),
+            Handle {
+                inner: shared(Inner::Netcdf(Box::new(storeless))),
+            },
+        ];
+        for (which, handle) in handles.iter().enumerate() {
+            let request = json!({ "element": { "descriptor": 12101, "rank": 1 } });
+            let refusals = [
+                (
+                    "report_messages",
+                    Some("variables"),
+                    handle.report_messages(),
+                ),
+                ("report", Some("decode_slice"), handle.report(0, 0)),
+                (
+                    "report_elements",
+                    Some("variables"),
+                    handle.report_elements(),
+                ),
+                ("feature_types", None, handle.feature_types()),
+                ("points", Some("decode_slice"), handle.points(request)),
+            ];
+            for (called, instead, result) in refusals {
+                let e = result.expect_err(called);
+                match e.api() {
+                    Some(Error::WrongAddressing {
+                        expected,
+                        called: said,
+                        instead: told,
+                        ..
+                    }) => {
+                        assert_eq!(expected, "variables", "{which} {called}");
+                        assert_eq!(said, called, "{which}");
+                        assert_eq!(told.as_deref(), instead, "{which} {called}");
+                    }
+                    other => panic!("{which} {called}: {other:?}"),
+                }
+            }
         }
     }
 }

@@ -567,8 +567,9 @@ impl Handle {
     }
 
     /// Which way this container is addressed: `"messages"` or `"variables"`,
-    /// or `"features"` for a BUFR file, which the full entry opens and reads
-    /// with `reportMessages`, `report` and `points`.
+    /// or `"features"` for a BUFR file. Only the `@fieldglass/wasm/full` entry
+    /// opens one; this answer is never `"features"` from the default entry,
+    /// which refuses a BUFR file as `unsupported_format`.
     ///
     /// **Ask this first.** GRIB is a stream of self-describing messages, so an
     /// index is the whole address and `Handle.count`, `Handle.message`

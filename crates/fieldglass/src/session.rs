@@ -8111,6 +8111,32 @@ mod grib2_compiled_out {
     }
 }
 
+/// The `bufr` half of [`grib1_compiled_out`] (#1997). The reduced builds of
+/// `cargo-test-umbrella-features` reach it: a workspace test build has `bufr`
+/// on, since the addon asks for it.
+#[cfg(all(test, not(feature = "bufr")))]
+mod bufr_compiled_out {
+    use super::*;
+
+    #[test]
+    fn a_bufr_message_is_refused_as_bufr_and_not_as_unknown_bytes() {
+        // BUFR section 0: "BUFR", a 3-byte total length, edition 4. Detection
+        // reads the magic and nothing past it.
+        let mut bytes = b"BUFR".to_vec();
+        bytes.extend_from_slice(&[0, 0, 8, 4]);
+        match Session::open(bytes) {
+            Err(Error::UnsupportedFormat { detail }) => {
+                assert!(
+                    detail.contains("BUFR") && detail.contains("bufr"),
+                    "the refusal must name the container and the feature that \
+                     would decode it, not just decline: {detail}"
+                );
+            }
+            other => panic!("expected an UnsupportedFormat naming BUFR, got {other:?}"),
+        }
+    }
+}
+
 // Finding messages and variables by name (#1071). A child module, as `window`
 // is, so the rest of this file is unchanged by it.
 mod lookup;
