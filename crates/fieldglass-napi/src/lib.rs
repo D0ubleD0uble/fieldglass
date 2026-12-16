@@ -38,6 +38,8 @@ use std::sync::Mutex;
 mod characterization;
 mod directory_store;
 mod file_source;
+// A combined map of two fields from two handles (#1070).
+mod across;
 // The one handle this addon exports, and the module functions that open one
 // (#1073).
 mod handle;

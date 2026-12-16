@@ -12,6 +12,7 @@ import {
   useColorTableStore,
   type PickerColormap,
 } from "./color-tables";
+import { CompareViews, isCross, type CrossCompare, type CrossRider } from "./compare-views";
 import { PanelCommandRunner } from "./panel-commands";
 import { csvWarnBytes, defaultColormap } from "./settings";
 import { HandleLeases, HeldHandles } from "./handle-leases";
@@ -98,6 +99,7 @@ import {
   composeTitleLine,
   composeTruncationNote,
   CSV_FIELD_A_NOTE,
+  composeSliceNote,
   derivedLabel,
   heldSliceParts,
   memberLabel,
@@ -256,12 +258,14 @@ function axesOf(spec: SliceSpec): SliceAxes {
 }
 
 /** What a slice panel draws: its slice, or that slice combined with Field B,
- *  a slice of `variableIndexB` on the same axes at `sliceIndicesB` (#239). */
+ *  a slice of `variableIndexB` on the same axes at `sliceIndicesB` (#239), or
+ *  the field of another open map (#1070). */
 export function sliceTarget(
   spec: SliceSpec,
-  compare: { variableIndexB: number; sliceIndicesB: number[]; op: CombineOp } | null | undefined,
+  compare: { variableIndexB: number; sliceIndicesB: number[]; op: CombineOp } | CrossCompare | null | undefined,
 ): GridTarget {
   if (!compare) return sliceOf(spec);
+  if (isCross(compare)) return { a: sliceOf(spec), b: compare.b, op: compare.op, fileB: compare.fileB };
   return {
     a: sliceOf(spec),
     b: sliceOf({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }),
@@ -270,9 +274,19 @@ export function sliceTarget(
 }
 
 /** What a message panel draws: its message, or that message combined with
- *  message B (#239). */
-export function messageTarget(index: number, compare: GribCompare | null | undefined): GridTarget {
-  return compare ? { a: index, b: compare.messageIndexB, op: compare.op } : index;
+ *  message B (#239), or with the field of another open map (#1070). */
+export function messageTarget(index: number, compare: GribCompare | CrossCompare | null | undefined): GridTarget {
+  if (!compare) return index;
+  if (isCross(compare)) return { a: index, b: compare.b, op: compare.op, fileB: compare.fileB };
+  return { a: index, b: compare.messageIndexB, op: compare.op };
+}
+
+/** The Compare rider an answer echoes (#1145): the page's own, or, for a
+ *  difference with another map, what its page sent, named afresh (#1070). A
+ *  handle is no message. */
+function echoOf<C extends object>(compare: C | CrossCompare | undefined): C | CrossCompare["echo"] | null {
+  if (!compare) return null;
+  return isCross(compare) ? compare.echo : compare;
 }
 
 /** The name a render panel calls its file or store by (#1038): the last part
@@ -535,8 +549,26 @@ export class FieldglassEditorProvider
    *  `commands.test.ts`. */
   public static readonly manageColorTablesCommand = "fieldglass.manageColorTables";
 
+  /** The open maps, as Compare With… offers them to one another (#1070). */
+  public readonly compareViews = new CompareViews(
+    (op) => combineOpRegistry().find((o) => o.value === op)?.label ?? op,
+  );
+
+  /** A request's Compare rider: a difference with another open map (#1070),
+   *  or why it can't be drawn, or the page's own, as `own` reads it.
+   *  `render`: the request draws the map, and reads the other map's field
+   *  now; any other reads the one the picture was drawn with. */
+  private riderOf<C>(
+    panel: vscode.WebviewPanel,
+    req: unknown,
+    own: (req: unknown) => C | undefined,
+    render = false,
+  ): C | CrossCompare | string | undefined {
+    return this.compareViews.rider(panel, req, render) ?? own(req);
+  }
+
   /** The commands that run on the active map panel (#1062). */
-  public readonly panelCommands = new PanelCommandRunner(() => this._renderPanelKinds.keys());
+  public readonly panelCommands = new PanelCommandRunner(() => this._renderPanelKinds.keys(), this.compareViews);
 
   /** Open View… (#1528): a saved `.fgview.json`, or a PNG's view. Checked
    *  against `package.json` by `view-file.test.ts`. */
@@ -2065,11 +2097,13 @@ export class FieldglassEditorProvider
     options: RenderOptions,
     signal: AbortSignal,
   ): Promise<RenderedGrid> {
-    const key = JSON.stringify([target, options]);
+    // Another file's `b` (#1070) is told apart by its handle, which is no JSON.
+    const fileB = typeof target === "object" && "fileB" in target ? target.fileB : undefined;
+    const key = JSON.stringify([target, options], (k, v: unknown) => (k === "fileB" ? undefined : v));
     const kept = last.kept;
-    if (kept && kept.reader === reader && kept.key === key) return kept.rendered;
+    if (kept && kept.reader === reader && kept.fileB === fileB && kept.key === key) return kept.rendered;
     const rendered = await this.offThread.run(reader, "renderGrid", [target, options], signal);
-    last.kept = { reader, key, rendered };
+    last.kept = { reader, fileB, key, rendered };
     return rendered;
   }
 
@@ -2448,12 +2482,14 @@ export class FieldglassEditorProvider
 
     const paint = async (
       options: RenderOptions,
-      compare: GribCompare | undefined,
+      rider: GribCompare | CrossCompare | string | undefined,
       ask: { seq?: number },
       signal: AbortSignal,
       named = false,
     ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
+      // A difference with another map that can't be drawn says why (#1070).
+      const compare = typeof rider === "string" ? undefined : rider;
       // The message asked for: `shown` can move while the render runs.
       const drawn = shown;
       // On the editor's page every answer names the message it draws, not
@@ -2481,6 +2517,7 @@ export class FieldglassEditorProvider
       // its own (#1972), and the answer's options name them.
       let drawnWith = onAMapWhereNeeded(options, drawn.supports, drawn.reprojectable);
       try {
+        if (typeof rider === "string") throw new Error(rider);
         const palette = paletteDefaultOf(loadNative(), gribPaletteSubject(drawn, compare));
         const paletteNote = paletteNoteFor(drawnWith, palette);
         drawnWith = withSettingColormap(withPaletteDefault(drawnWith, palette), settingColormap);
@@ -2502,7 +2539,7 @@ export class FieldglassEditorProvider
           ...picked,
           // The rider this map combined with, which the probe, the contours
           // and the CSV export follow until the next map lands (#1145).
-          compare: compare ?? null,
+          compare: echoOf(compare),
         };
       } catch (err) {
         unlessSuperseded(err);
@@ -2594,11 +2631,11 @@ export class FieldglassEditorProvider
         if (viewer && req.type === "ready" && choosing && !picking && gate.handle) {
           const again = restoredMessage(listed, req.restoring);
           if (again !== undefined && moveTo(again, seqOf(req)) === null) {
-            return paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, viewer);
+            return paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare, true), seqOf(req), signal, viewer);
           }
         }
         return refuse(seqOf(req)) ??
-          paint(resolveRerenderOptions(req), resolveGribCompare(req), seqOf(req), signal, viewer);
+          paint(resolveRerenderOptions(req), this.riderOf(panel, req, resolveGribCompare, true), seqOf(req), signal, viewer);
       },
       // Every other request would read a message nobody chose.
       withheld: () => (picking ? MESSAGE_GONE : choosing ? PICK_FROM_LIST : null),
@@ -2608,14 +2645,21 @@ export class FieldglassEditorProvider
       // (#1065): the probe, contours and zonal mean are of the picture.
       field: (req) => {
         const m = onScreen();
-        const compare = resolveGribCompare(req);
+        const rider = this.riderOf(panel, req, resolveGribCompare);
+        const compare = typeof rider === "string" ? undefined : rider;
         return {
           index: m.index,
           field: m.index,
           target: messageTarget(m.index, compare),
           palette: gribPaletteSubject(m, compare),
+          ...(typeof rider === "string" ? { refused: rider } : {}),
         };
       },
+      // The message on screen, which another map compares with (#1070).
+      drawn: () => (drawnMessage
+        ? { field: drawnMessage.index, label: gribFieldLabel(drawnMessage), units: drawnMessage.units ?? null }
+        : null),
+      mapName: () => source,
       vectors: projectVectors,
       pick: (req) => pick(req.messageIndex),
       // Export CSV beside Export PNG (#1039): the message the panel draws,
@@ -3210,6 +3254,9 @@ export class FieldglassEditorProvider
     let lost: string | null = opts.lost ?? null;
     // The panel's last picture, which a page loaded again asks for (#1065).
     const lastDrawn: LastDrawn = {};
+    // The slice the last render drew, and how a list names it, which another
+    // map compares with (#1070). `null` while none is drawn.
+    let drawnSlice: { field: SliceRequest; label: string; units: string | null } | null = null;
     const write = () => {
       panel.webview.html = renderImagePanelHtml(
         panel.webview,
@@ -3327,11 +3374,15 @@ export class FieldglassEditorProvider
     const paint = async (
       requested: RenderOptions,
       spec: SliceSpec,
-      compare: NetcdfCompare | undefined,
+      rider: NetcdfCompare | CrossCompare | string | undefined,
       ask: { seq?: number },
       signal: AbortSignal,
     ): Promise<GridReadyMessage | GridErrorMessage> => {
       const reader = gate.handle;
+      // A difference with another map that can't be drawn says why (#1070).
+      const compare = typeof rider === "string" ? undefined : rider;
+      // Field B when it is a slice of this file.
+      const ownB = isCross(compare) ? undefined : compare;
       if (!reader) {
         // With no handle nothing is placed, so the picker and the Overlay row
         // stop offering what only a placed slice takes (#839). The page heads
@@ -3361,6 +3412,7 @@ export class FieldglassEditorProvider
         grid?.reprojectable === true,
       );
       try {
+        if (typeof rider === "string") throw new Error(rider);
         // A difference or a direction the user chose no colors for is drawn
         // in its own (#1972).
         const palette = paletteDefaultOf(loadNative(), slicePaletteSubject(renderedVar(spec), compare));
@@ -3384,6 +3436,11 @@ export class FieldglassEditorProvider
           axisOf(reader, spec.variableIndex),
           memoAxisDecimals,
         );
+        drawnSlice = {
+          field: sliceOf(spec),
+          label: [renderedVar(spec).name, composeSliceNote(held ?? [], null)].filter((x) => !!x).join(" · "),
+          units: renderedVar(spec).units ?? null,
+        };
         return {
           ...ask,
           ...buildGridReadyMessage(
@@ -3399,9 +3456,9 @@ export class FieldglassEditorProvider
           // indices when it is a difference of two slices of this variable.
           slice: spec,
           compareSliceIndicesB:
-            compare && compare.variableIndexB === spec.variableIndex ? compare.sliceIndicesB : null,
+            ownB && ownB.variableIndexB === spec.variableIndex ? ownB.sliceIndicesB : null,
           // The rider this map combined with, as for a GRIB panel (#1145).
-          compare: compare ?? null,
+          compare: echoOf(compare),
         };
       } catch (err) {
         unlessSuperseded(err);
@@ -3424,7 +3481,7 @@ export class FieldglassEditorProvider
         // refusal's code, never its wording (#1155).
         const nothingToDraw =
           errorCode(err) === "unsupported" &&
-          [renderedVar(spec), compare ? variables.find((v) => v.index === compare.variableIndexB) : undefined]
+          [renderedVar(spec), ownB ? variables.find((v) => v.index === ownB.variableIndexB) : undefined]
             .some((v) => v !== undefined && v.dims.some((d) => d.length === 0));
         return {
           type: "gridError",
@@ -3457,6 +3514,9 @@ export class FieldglassEditorProvider
       // map the line is a row or column of it; along a held axis Field B stays
       // where it is drawn, as it does while Field A steps (the owner's
       // decision on #1208).
+      // A difference with another map has no line yet: its two files are
+      // read apart, and `decodeLineCombined` reads one (#1070).
+      if (this.compareViews.rider(panel, req) !== undefined) return none;
       const compare = resolveNetcdfCompare(req);
       const indicesB = compare
         ? lineIndices({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }, req.gridI, req.gridJ)
@@ -3573,21 +3633,26 @@ export class FieldglassEditorProvider
         // `ready` carries the webview's (state-restored) selections and slice,
         // exactly like a rerenderRequest, so a remount repaints what the user
         // had; a fresh panel sends its defaults.
-        return paint(resolveRerenderOptions(req), spec, resolveNetcdfCompare(req), seqOf(req), signal);
+        return paint(resolveRerenderOptions(req), spec, this.riderOf(panel, req, resolveNetcdfCompare, true), seqOf(req), signal);
       },
       withheld: () => null,
       // A difference map's contours, probe and zonal mean are the combined
       // field's, not slice A's (#329, #1208).
       field: (req) => {
         const spec = specOf(req);
-        const compare = resolveNetcdfCompare(req);
+        const rider = this.riderOf(panel, req, resolveNetcdfCompare);
+        const compare = typeof rider === "string" ? undefined : rider;
         return {
           index: spec.variableIndex,
           field: sliceOf(spec),
           target: sliceTarget(spec, compare),
           palette: slicePaletteSubject(renderedVar(spec), compare),
+          ...(typeof rider === "string" ? { refused: rider } : {}),
         };
       },
+      // The slice on screen, which another map compares with (#1070).
+      drawn: () => drawnSlice,
+      mapName: () => subject.source,
       vectors: sliceVectors,
       line,
       axis,
@@ -3663,6 +3728,8 @@ export class FieldglassEditorProvider
         .then((reply) => {
           if (closed || isSuperseded(asked.signal.reason) || gate.page !== page) return;
           post(reply);
+          // A map drawing a difference with this one follows its field (#1070).
+          if (reply.type === "gridReady") this.compareViews.drew(panel);
         }, (err: unknown) => {
           if (isSuperseded(err)) return;
           console.error("[Fieldglass] %s failed:", kind, err);
@@ -3683,6 +3750,15 @@ export class FieldglassEditorProvider
     });
     let axisAsks = 0;
     let closed = false;
+    // Compare With… offers this map to the others while it is open (#1070).
+    const offered = subject.drawn
+      ? this.compareViews.add({
+        panel,
+        name: () => subject.mapName?.() ?? panel.title,
+        handle: () => gate.handle,
+        drawn: subject.drawn,
+      })
+      : undefined;
     const listening = panel.webview.onDidReceiveMessage((m: unknown) => {
       if (!isPanelRequest(m)) return;
       // Cancel asks nothing of the file, so it skips the gate, which could
@@ -3694,6 +3770,8 @@ export class FieldglassEditorProvider
         return;
       }
       if (!gate.admit(m, subject.current(), (current) => subject.adopt(current, m))) return;
+      // The camera and click a side-by-side map follows (#1070).
+      this.compareViews.heard(panel, m as unknown as { type: string } & Record<string, unknown>);
       switch (m.type) {
         case "ready":
         case "rerenderRequest":
@@ -3744,6 +3822,7 @@ export class FieldglassEditorProvider
         closed = true;
         listening.dispose();
         rewrites.dispose();
+        offered?.dispose();
         // Nobody is left to answer; a call the worker is running ends with it.
         for (const asked of inFlight.values()) asked.abort(new CanceledError());
         inFlight.clear();
@@ -4000,6 +4079,10 @@ async function answerField(
   if (!reader) return refusalFor(req, asked.index, FILE_UNREADABLE, true);
   const withheld = subject.withheld();
   if (withheld !== null) return refusalFor(req, asked.index, withheld, false);
+  // The overlays are the field's own; the rest read the difference (#1070).
+  if (asked.refused !== undefined && req.type !== "overlayRequest") {
+    return refusalFor(req, asked.index, asked.refused, false);
+  }
   switch (req.type) {
     case "overlayRequest":
       return projectOverlay(run, reader, asked, req, signal);
@@ -4210,7 +4293,7 @@ async function zonal(
 /** A render panel's last picture, by the handle and the request that drew
  *  it (#1065). */
 interface LastDrawn {
-  kept?: { reader: Handle; key: string; rendered: RenderedGrid };
+  kept?: { reader: Handle; fileB: Handle | undefined; key: string; rendered: RenderedGrid };
 }
 
 /** The variable a saved view's selection names (#1065), among `variables`:
@@ -4744,7 +4827,7 @@ export interface GridReadyMessage {
    *  field (#1145). The probe, the contours and the CSV export follow it, not
    *  the Compare controls, which a render still on its way will follow.
    *  Absent only from a message built outside a render panel. */
-  compare?: GribCompare | NetcdfCompare | null;
+  compare?: GribCompare | NetcdfCompare | CrossRider | null;
 }
 
 /** A slice's answers as the render panel takes them; see

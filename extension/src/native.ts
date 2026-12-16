@@ -469,8 +469,15 @@ export interface CombinedFields {
   op: string;
 }
 
+/** Two fields of two files combined as {@link CombinedFields} are (#1070):
+ *  `a` of the handle called, and `b` of `fileB`, another open file on the
+ *  same grid. */
+export interface CombinedFiles extends CombinedFields {
+  fileB: Handle;
+}
+
 /** What the map pipeline draws: one field, or two combined. */
-export type GridTarget = GridField | CombinedFields;
+export type GridTarget = GridField | CombinedFields | CombinedFiles;
 
 /** Two lines combined point by point under `op` (#1208): the line plot
  *  through a Compare map. Both run along the same `alongDim`. Along an axis of
@@ -672,6 +679,11 @@ export interface Handle {
    *  `lat,lon,value` table); missing points are empty value cells. Any other
    *  format throws `invalid_option`, with the nearest suggested. */
   exportCsv(field: GridField, format: "matrix" | "long"): Uint8Array;
+  /** Why field `a` of this file and field `b` of `other` do not line up cell
+   *  for cell, in the words a combined map of the two is refused with, or
+   *  `null` when they do (#1070). `other` may be this handle. Decodes
+   *  nothing. */
+  gridMismatch(a: GridField, other: Handle, b: GridField): string | null;
   /** Where the slice on these image axes sits (#574). Decodes nothing. */
   sliceGrid(axes: SliceAxes): SliceGrid;
   /** The coordinate values along one axis, for labeling a cross-section

@@ -14,7 +14,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { importedColorTables, saveImportedColorTable } from "../../color-tables";
-import { BACKGROUND_ITEMS, EXPORT_COMMAND, EXPORT_MENU, noMapText, PANEL_COMMANDS, PanelCommandRunner } from "../../panel-commands";
+import { BACKGROUND_ITEMS, EXPORT_COMMAND, EXPORT_MENU, noMapText, OWN_FIELDS, PANEL_COMMANDS, PanelCommandRunner } from "../../panel-commands";
 import { csvSizeText, FieldglassEditorProvider, openWithViewType, LatestSearch, searchExcludeGlob, withSettingColormap, zarrStoreFolderPaths } from "../../provider";
 import type { RenderOptions } from "../../native";
 import { csvWarnBytes, forgetReportedSettings, mapDefaults, PROJECTION_SETTING_VALUES, SETTING } from "../../settings";
@@ -571,7 +571,13 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
     );
     await panel.waitSent(isType("gridReady"), from, "sst drawn");
     await vscode.commands.executeCommand("fieldglass.toggleControls");
-    assert.strictEqual(await vscode.commands.executeCommand("fieldglass.compareWith"), true);
+    // Another map an earlier test left open is offered too (#1070); this
+    // field's own Compare is the one asked for.
+    const own = await pickingWith(
+      (items) => items.find((i) => i.label === OWN_FIELDS),
+      () => vscode.commands.executeCommand("fieldglass.compareWith"),
+    );
+    assert.strictEqual(own.result, true);
     const state = await pollAsync(async () => {
       const s = await panel.drive([]);
       return s.focused && s.focused.startsWith("select#compare-op") ? s : undefined;
