@@ -1984,6 +1984,15 @@ first: **`F: icon_d2_t_2m.grib2`** alone in an empty folder `A`, and
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#1997, BUFR through `Session`, the Node addon and `@fieldglass/wasm/full`.**
+  API only: the extension has no BUFR page yet (#1998), so a BUFR file still
+  opens nowhere in VS Code. `crates/fieldglass/tests/bufr_session.rs` checks
+  every report and every point of the reader's fixtures against the
+  `.values.json` eccodes 2.48 wrote, the conformance suite's `bufr/` cases
+  hold the addon's `conformance_host` and the full entry's
+  `tests/node/conformance.mjs` to one answer, and the default entry's run
+  checks it carries none of it.
+
 - **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
   extension never shows this error's text, since it asks `addressing` first.
   The conformance suite records each case's `called` and `instead` and both

@@ -395,6 +395,16 @@ const OPS_THIS_BINDING_DOES_NOT_BIND = new Map([
   ['pngWithView', 'the browser module does not bind fieldglass::png_with_view'],
 ]);
 
+/** Whether this build reads BUFR (#1997): the full entry,
+ *  `@fieldglass/wasm/full`, does, and the default one leaves it out (owner
+ *  decision, 2026-12-15). A default build skips the suite's `bufr/` cases,
+ *  which ask its calls or open its files; the full build compares every one,
+ *  counted below. */
+const READS_BUFR = typeof wasm.Handle.prototype.reportMessages === 'function';
+
+/** The suite's `bufr/` cases, each compared on a build that reads BUFR. */
+const BUFR_CASES = suite.cases.filter((c) => c.id.startsWith('bufr/')).length;
+
 /** The listed ops `handle` has a method for: each one is a skip that should
  *  have become a comparison. */
 function listedButBound(handle) {
@@ -404,6 +414,7 @@ function listedButBound(handle) {
 /** Whether this binding can pose the question a case asks at all. */
 function comparable(caseSpec) {
   if (OPS_THIS_BINDING_DOES_NOT_BIND.has(caseSpec.op)) return false;
+  if (!READS_BUFR && caseSpec.id.startsWith('bufr/')) return false;
   return caseSpec.args.shortRead === null || caseSpec.args.shortRead === undefined;
 }
 
@@ -523,6 +534,13 @@ function withHandle(caseSpec, handle) {
     return wire(handle.findMessages(args.filter), `${current}: findMessages`);
   }
   if (op === 'variable') return wire(handle.variable(args.name), `${current}: variable`);
+  // A BUFR file's reports and points (#1997), on the full entry, each
+  // compared whole.
+  if (op === 'reportMessages') return wire(handle.reportMessages(), `${current}: reportMessages`);
+  if (op === 'report') return wire(handle.report(args.index, args.subset), `${current}: report`);
+  if (op === 'reportElements') return wire(handle.reportElements(), `${current}: reportElements`);
+  if (op === 'featureTypes') return wire(handle.featureTypes(), `${current}: featureTypes`);
+  if (op === 'points') return wire(handle.points(args.points), `${current}: points`);
   // What the listing leaves out and why (#1073): the same two lists the Node
   // addon's `leftOut()` and `undrawable()` return, held to one recording.
   if (op === 'leftOut') return wire(handle.leftOut(), `${current}: leftOut`);
@@ -798,10 +816,26 @@ for (const entry of suite.cases) {
   }
 }
 
-// Each of the suite's `wrong_addressing` cases was checked for its names.
-if (wrongAddressingCases !== 8) {
+// Each of the suite's `wrong_addressing` cases was checked for its names: four
+// more on a build that reads BUFR, whose message and decode calls refuse a file
+// of reports, and whose report and points calls refuse a message stream.
+const wantWrongAddressing = READS_BUFR ? 12 : 8;
+if (wrongAddressingCases !== wantWrongAddressing) {
   failures += 1;
-  console.error(`FAIL wrong_addressing: ${wrongAddressingCases} cases checked for the calls they name, not 8`);
+  console.error(
+    `FAIL wrong_addressing: ${wrongAddressingCases} cases checked for the calls they name, not ${wantWrongAddressing}`,
+  );
+}
+
+// Every `bufr/` case reached a build that reads BUFR, and none reached one that
+// does not.
+{
+  const bufrReached = suite.cases.filter((c) => c.id.startsWith('bufr/') && comparable(c)).length;
+  const want = READS_BUFR ? BUFR_CASES : 0;
+  if (bufrReached !== want || (READS_BUFR && BUFR_CASES === 0)) {
+    failures += 1;
+    console.error(`FAIL bufr: ${bufrReached} of the suite's ${BUFR_CASES} bufr/ cases compared, not ${want}`);
+  }
 }
 
 // The ops that moved into the suite from files of their own (#1683), each with

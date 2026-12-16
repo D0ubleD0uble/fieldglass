@@ -82,14 +82,17 @@ mod zarr;
 #[cfg(feature = "zarr")]
 pub use zarr::open_store;
 
+#[cfg(feature = "bufr")]
+mod bufr;
+
 /// The API's wire types as TypeScript, generated from
 /// `crates/fieldglass/schema/api.schema.json` by `tools/gen_api_declarations.py`
 /// and checked against it in CI. wasm-bindgen copies this into the package's
 /// `.d.ts`, which is what lets the methods below name `MessageInfo` rather than
 /// `any`.
 ///
-/// Every build embeds this file, and `RENDERED_RASTER` below. The planner's and
-/// Zarr's types are in the two feature-gated sections after that,
+/// Every build embeds this file, and `RENDERED_RASTER` below. The planner's,
+/// Zarr's and BUFR's types are in the feature-gated sections after that,
 /// which only a build with that feature embeds, so the default package's
 /// `.d.ts` declares nothing it does not contain (#1158).
 #[wasm_bindgen(typescript_custom_section)]
@@ -124,6 +127,12 @@ const FETCHPLAN_DECLARATIONS: &str = include_str!("api.fetchplan.generated.d.ts"
 #[cfg(feature = "zarr")]
 #[wasm_bindgen(typescript_custom_section)]
 const ZARR_DECLARATIONS: &str = include_str!("api.zarr.generated.d.ts");
+
+/// BUFR's report and point types (`ReportMessage`, `Report`, `PointFeatures`
+/// and the rest), split out the same way (#1997).
+#[cfg(feature = "bufr")]
+#[wasm_bindgen(typescript_custom_section)]
+const BUFR_DECLARATIONS: &str = include_str!("api.bufr.generated.d.ts");
 
 /// The shader snippet a GPU host pastes into its own fragment program.
 ///
@@ -259,7 +268,7 @@ fn refuse_non_object(value: &JsValue, what: &str) -> Result<(), JsValue> {
 /// first enumerates every key it has, and the type's own rule then applies.
 ///
 /// Shared by the planner's arguments and the Zarr window's (#1081, #1083).
-#[cfg(any(feature = "fetchplan", feature = "zarr"))]
+#[cfg(any(feature = "fetchplan", feature = "zarr", feature = "bufr"))]
 fn strict<T: serde::de::DeserializeOwned>(value: JsValue, what: &str) -> Result<T, JsValue> {
     refuse_non_object(&value, what)?;
     let json: serde_json::Value =
@@ -550,15 +559,16 @@ impl Handle {
         self.session = None;
     }
 
-    /// `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"` or, from `openStore`,
-    /// `"zarr"`.
+    /// `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"`, `"bufr"` from the full
+    /// entry, or, from `openStore`, `"zarr"`.
     #[wasm_bindgen(unchecked_return_type = "SourceFormat")]
     pub fn format(&self) -> Result<JsValue, JsValue> {
         to_js(&self.session()?.format())
     }
 
-    /// Which of the two ways this container is addressed: `"messages"` or
-    /// `"variables"`.
+    /// Which way this container is addressed: `"messages"` or `"variables"`,
+    /// or `"features"` for a BUFR file, which the full entry opens and reads
+    /// with `reportMessages`, `report` and `points`.
     ///
     /// **Ask this first.** GRIB is a stream of self-describing messages, so an
     /// index is the whole address and `Handle.count`, `Handle.message`

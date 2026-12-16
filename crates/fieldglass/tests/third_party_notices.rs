@@ -498,7 +498,7 @@ fn assert_same_crates(package: &str, listed: &Crates, graph: &Crates) {
 
 /// "Regenerated when that graph changes" is held by this test: the npm NOTICE
 /// lists exactly the crates in the wasm module's graph, across both entries
-/// (the default one, and `full/` with the fetch planner and Zarr).
+/// (the default one, and `full/` with the fetch planner, Zarr and BUFR).
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn the_npm_notice_lists_the_wasm_module_s_crates() {
@@ -510,7 +510,7 @@ fn the_npm_notice_lists_the_wasm_module_s_crates() {
     ];
     let default = tree_crates(&wasm);
     let mut full_args = wasm.to_vec();
-    full_args.extend(["--features", "fetchplan,zarr"]);
+    full_args.extend(["--features", "fetchplan,zarr,bufr"]);
     let full = tree_crates(&full_args);
     assert!(
         default.iter().any(|(name, _)| name == "wasm-bindgen"),
@@ -743,7 +743,7 @@ fn the_npm_notice_carries_the_mit_and_isc_crates_copyright() {
         "--target",
         "wasm32-unknown-unknown",
         "--features",
-        "fetchplan,zarr",
+        "fetchplan,zarr,bufr",
     ]));
     assert_license_blocks(NPM, notice_of(NPM), &graph);
 }

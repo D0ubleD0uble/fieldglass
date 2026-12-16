@@ -68,14 +68,14 @@ fetch planner and Zarr stores, and links these as well:
 The Fieldglass crates themselves — `fieldglass`, `fieldglass-core`,
 `fieldglass-grib1`, `fieldglass-grib2`, `fieldglass-netcdf`, and
 `fieldglass-aec`, which decodes GRIB2 §5.42 CCSDS / AEC packing, and in the
-`full/` entry `fieldglass-fetchplan` and `fieldglass-zarr`, whose blosc, LZ4
-and BloscLZ decoders are written in Rust here — are part of this project and
-carry the same MIT OR Apache-2.0 terms as the package.
+`full/` entry `fieldglass-fetchplan`, `fieldglass-bufr` and `fieldglass-zarr`,
+whose blosc, LZ4 and BloscLZ decoders are written in Rust here — are part of
+this project and carry the same MIT OR Apache-2.0 terms as the package.
 
 This list is generated from the module's own dependency graph
 (`cargo tree -p fieldglass-wasm --target wasm32-unknown-unknown
--e normal,no-proc-macro`, and with `--features fetchplan,zarr` for the `full/`
-entry) and is regenerated when that graph changes. `cargo deny check` holds
+-e normal,no-proc-macro`, and with `--features fetchplan,zarr,bufr` for the
+`full/` entry) and is regenerated when that graph changes. `cargo deny check` holds
 the whole workspace to an allowed-license set on every pull request, so a crate
 whose terms this project cannot ship never reaches a release.
 

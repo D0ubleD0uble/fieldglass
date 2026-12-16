@@ -29,7 +29,7 @@ Code extension behave the same.
 ./build.sh nodejs   # CommonJS for Node        → pkg/nodejs
 ./build.sh web --simd    # the +simd128 variant → pkg/web-simd
 ./build.sh web --no-opt  # skip wasm-opt
-./build.sh web --features=fetchplan,zarr   # the full entry → pkg/web-fetchplan-zarr
+./build.sh web --features=fetchplan,zarr,bufr   # the full entry → pkg/web-fetchplan-zarr-bufr
 
 ./pack.sh           # the npm package, both entries → pkg/npm + a .tgz
 ```
@@ -77,7 +77,7 @@ The package ships the module built two ways, and a page loads one of them:
 | Import | Built with | What it has |
 |---|---|---|
 | `@fieldglass/wasm` | the default features | GRIB1, GRIB2 and NetCDF: open, decode, place, warp, paint, probe, contour, combine |
-| `@fieldglass/wasm/full` | `--features=fetchplan,zarr` | all of that, plus the fetch planner and Zarr stores |
+| `@fieldglass/wasm/full` | `--features=fetchplan,zarr,bufr` | all of that, plus the fetch planner, Zarr stores and BUFR reports with their code meanings |
 
 Each entry has its own `.wasm` file and its own `.d.ts` type file, which
 declares only what that entry has. Keeping `full` as its own import name also
@@ -150,8 +150,8 @@ test runs on every pull request except `parity.mjs` and `range_hosts.mjs`,
 which need the native addon built.
 
 `tests/node/fetchplan.mjs` checks the fetch planner against the full entry
-built for Node (`build.sh nodejs --features=fetchplan,zarr`, read from
-`pkg/nodejs-fetchplan-zarr`). It plans one GFS field from a committed `.idx`
+built for Node (`build.sh nodejs --features=fetchplan,zarr,bufr`, read from
+`pkg/nodejs-fetchplan-zarr-bufr`). It plans one GFS field from a committed `.idx`
 sidecar and checks the [`Range` header](https://www.rfc-editor.org/rfc/rfc9110.html#field.range) it makes. It checks the envelope of the
 bytes that range fetched, and uses `verifyMessage` to check they really are the
 field the sidecar line named. `verifyMessage` must refuse the record for
