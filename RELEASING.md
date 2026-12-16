@@ -271,7 +271,7 @@ cargo publish -p fieldglass-netcdf
 ```
 
 Then, on crates.io, add a Trusted Publishing entry for **each of the four
-crates**: repository `openfieldglass/fieldglass`, workflow `release.yml`. After
+crates**: repository `openfieldglass/fieldglass`, workflow `release.yml`, environment `crates-io`. After
 that the workflow takes over and the token can be revoked.
 
 Until that bootstrap happens, a stable tag's `publish-crates` job will fail on
@@ -288,7 +288,7 @@ cargo publish -p fieldglass-aec     # with a scoped API token
 ```
 
 then add its Trusted Publishing entry (repository `openfieldglass/fieldglass`,
-workflow `release.yml`) and re-run the `publish-crates` job. It is first in the
+workflow `release.yml`, environment `crates-io`) and re-run the `publish-crates` job. It is first in the
 loop, so a missed bootstrap fails the job before any other crate goes out, and
 the re-run skips whatever is already published.
 
@@ -328,7 +328,7 @@ cargo publish -p fieldglass-geotiff     # API token with the publish-new scope
 ```
 
 then add its Trusted Publishing entry (repository `openfieldglass/fieldglass`,
-workflow `release.yml`) before re-running the job, which skips the three
+workflow `release.yml`, environment `crates-io`) before re-running the job, which skips the three
 crates already out and publishes the rest. A missed bootstrap fails the job
 after aec and core are out, so the failure is partial; the re-run is safe.
 
@@ -452,7 +452,8 @@ no more than 2 days before pushing the tag, open the package on npmjs.com →
 
 - organization `openfieldglass`, repository `fieldglass`;
 - workflow filename `release.yml`;
-- no environment;
+- environment `npm` (only the `publish-wasm-npm` job declares it, and it
+  deploys from `v*` tags only);
 - **allow `npm publish`**. Configurations created after 2026-09-03 allow only
   `npm stage publish` unless this is ticked. A staged version is not public
   until a maintainer approves it, so the job would succeed with nothing
