@@ -12,7 +12,7 @@ import {
   useColorTableStore,
   type PickerColormap,
 } from "./color-tables";
-import { CompareViews, isCross, type CrossCompare, type CrossRider } from "./compare-views";
+import { combinedInUnitsOfA, CompareViews, isCross, type CrossCompare, type CrossRider } from "./compare-views";
 import { PanelCommandRunner } from "./panel-commands";
 import { csvWarnBytes, defaultColormap } from "./settings";
 import { HandleLeases, HeldHandles } from "./handle-leases";
@@ -2535,6 +2535,13 @@ export class FieldglassEditorProvider
         movedFrom = null;
         return {
           ...buildGridReadyMessage(rendered, drawn, drawnWith, { kind: "message", name: source }),
+          ...(compare && !combinedInUnitsOfA(
+            compare.op,
+            drawn.units,
+            isCross(compare) ? compare.unitsB : listed.find((m) => m.index === compare.messageIndexB)?.units ?? null,
+          )
+            ? { summaryUnits: "" }
+            : {}),
           paletteNote,
           ...ask,
           ...picked,
@@ -3451,6 +3458,13 @@ export class FieldglassEditorProvider
             { kind: "variable", name: subject.source },
             held ?? [],
           ),
+          ...(compare && !combinedInUnitsOfA(
+            compare.op,
+            renderedVar(spec).units,
+            isCross(compare) ? compare.unitsB : variables.find((v) => v.index === compare.variableIndexB)?.units ?? null,
+          )
+            ? { summaryUnits: "" }
+            : {}),
           paletteNote,
           sliceGrid: sliceAnswer(grid, arrowsOffered()),
           // The slice drawn, which the subtitle names (#1041), and Field B's
@@ -4789,6 +4803,10 @@ export interface GridReadyMessage {
    *  reason as {@link GridReadyMessage.titleLine}: a slice panel's export was
    *  named after the variable it opened on (#822). */
   defaultPngName: string;
+  /** The units {@link GridReadyMessage.summary}'s figures are said in
+   *  (#1059): the field's own; for a combined map, A's when B's are the same
+   *  unit ({@link combinedInUnitsOfA}), and `""` otherwise. */
+  summaryUnits: string;
   /** {@link RenderedGrid.summary}: the field drawn in brief, which the map's
    *  text for a screen reader states (#1059). `null` when no grid point has a
    *  value. */
@@ -5484,6 +5502,7 @@ export function buildGridReadyMessage(
     defaultPngName: composeDefaultPngName(meta, source, slice),
     truncationNote: composeTruncationNote(rendered),
     summary: rendered.summary,
+    summaryUnits: meta.units ?? "",
   };
 }
 

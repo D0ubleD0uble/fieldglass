@@ -712,11 +712,10 @@ function syncMapText() {
   const label = p
     ? composeMapLabel(p.titleLine, compareOpLabel(p), isCrossSectionOf(p.slice || null))
     : composeMapLabel(null);
-  // A combined map's values are in neither field's units for certain: a
-  // difference does not convert them, and a ratio has none of its own.
-  // Its status line says how the two compare (#1070), so the summary
-  // gives its figures bare.
-  const units = p && p.compare ? '' : (p ? p.parameterUnits : '');
+  // The provider says which units the figures are in: a combined map's
+  // only when its two fields share them (summaryUnits). A page answer
+  // from before it, with none, keeps the field's own.
+  const units = p ? (typeof p.summaryUnits === 'string' ? p.summaryUnits : p.parameterUnits) : '';
   const summary = p ? composeMapSummary(p.summary ?? null, units, p.wholeNumbers === true) : '';
   if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
   if (text.textContent !== summary) text.textContent = summary;

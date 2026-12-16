@@ -19,6 +19,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import type { FieldglassEditorProvider } from "../../provider";
+import { combinedInUnitsOfA } from "../../compare-views";
 import type { FieldSummary } from "../../native";
 import { composeMapLabel, composeMapSummary } from "../../webview/render-panel/shared";
 import { classicNetcdf, extensionPath, isType, type Msg, openReal, provider, type RealPanel } from "./real-panel";
@@ -366,7 +367,8 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
 
   test("a map with nothing drawn says so, and the summary follows the field the list draws", async () => {
     const p = await provider();
-    const opened = await openFile(p, "pick.grib2", Buffer.concat([field(0, 270), field(2, 5)]));
+    // Temperature and potential temperature in K, and a lapse rate in K m-1.
+    const opened = await openFile(p, "pick.grib2", Buffer.concat([field(0, 270), field(2, 5), field(8, 1)]));
     const { panel } = opened;
     try {
       await panel.waitSent(drawnOrRefused, 0, "the first answer");
@@ -396,15 +398,20 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
       assert.ok(Math.abs(s.mean - mean) <= 1e-9 * Math.max(1, Math.abs(mean)), `${s.mean} against ${mean}`);
       assert.match(state.dom.summary?.text ?? "", /^Minimum .* at .*\. Mean .*, over [\d,]+ grid points weighted alike\. Maximum .* at .*\.$/);
       assert.match(state.dom.summary?.text ?? "", / K at /, "a single field's figures carry its units");
-      // A difference is in neither field's units for certain, since it
-      // converts none: its figures are given bare.
+      // A difference of two fields in kelvin is in kelvin.
       const compared = panel.sent.length;
       await panel.drive([{ id: "compare-op", value: "a_minus_b" }, { id: "compare-field-b", value: 0 }]);
       await panel.waitSent((m: Msg) => m.type === "gridReady" && m.compare?.messageIndexB === 0, compared, "the difference");
       state = await panel.theme({ dom: { summary: "#map-summary" } });
       const diff = state.dom.summary?.text ?? "";
-      assert.match(diff, /^All [\d,]+ grid points with a value are \u2212?[\d.]+\.$/, "the difference is one value, given bare");
-      assert.doesNotMatch(diff, /\bK\b/, `no units on a difference: ${diff}`);
+      assert.match(diff, /^All [\d,]+ grid points with a value are \u2212?[\d.]+ K\.$/, `the difference keeps the shared units: ${diff}`);
+      // Less a field in another unit, it is in none: a difference converts
+      // nothing.
+      const other = panel.sent.length;
+      await panel.drive([{ id: "compare-field-b", value: 2 }]);
+      await panel.waitSent((m: Msg) => m.type === "gridReady" && m.compare?.messageIndexB === 2, other, "the difference in two units");
+      const mixed = (await panel.theme({ dom: { summary: "#map-summary" } })).dom.summary?.text ?? "";
+      assert.match(mixed, /^All [\d,]+ grid points with a value are \u2212?[\d.]+\.$/, `K less K m-1 is said in no unit: ${mixed}`);
     } finally {
       await opened.close();
     }
@@ -437,6 +444,13 @@ suite("A keyboard and a screen reader reach everything (#1059)", function () {
     assert.strictEqual(composeMapSummary(summary({ min: 0, max: 0, mean: 0, count: 1 }), "mm"), "Its one grid point with a value is 0.0000 mm.");
     assert.strictEqual(composeMapSummary(summary({ min: 2, max: 2, mean: 2, count: 1500 }), "K", true), "All 1,500 grid points with a value are 2 K.");
     assert.strictEqual(composeMapSummary(null, "K"), "No grid point has a value.");
+    // Whose units a combined map's figures are in.
+    assert.strictEqual(combinedInUnitsOfA("a_minus_b", "K", "kelvin"), true, "one unit however spelled");
+    assert.strictEqual(combinedInUnitsOfA("a_minus_b", "degC", "degree_C"), true);
+    assert.strictEqual(combinedInUnitsOfA("a_minus_b", "K", "Pa"), false);
+    assert.strictEqual(combinedInUnitsOfA("a_minus_b", "K", null), false, "unknown is not the same");
+    assert.strictEqual(combinedInUnitsOfA("mean", "K", "K"), true);
+    assert.strictEqual(combinedInUnitsOfA("ratio", "K", "K"), false, "a ratio has none");
     assert.strictEqual(composeMapLabel("2 m temperature"), "Map of 2 m temperature");
     assert.strictEqual(composeMapLabel("t", "A \u2212 B"), "Map of t, A \u2212 B");
     assert.strictEqual(composeMapLabel("t", "", true), "Cross-section of t");

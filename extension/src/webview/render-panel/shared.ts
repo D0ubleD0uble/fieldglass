@@ -1956,8 +1956,8 @@ function summaryPlace(p: SummaryPoint): string {
  *  an area mean. `null` is a field with no value anywhere: the summary is
  *  also `null` for a display grid, which no panel draws. Numbers read as
  *  the probe reads them ({@link formatReading}, five figures). `units` is
- *  empty for a field with none, and for a combined map, whose two fields'
- *  units may differ and are not converted. */
+ *  empty for a field with none, and for a combined map whose two fields'
+ *  units differ or are unstated, since a combine converts none. */
 export function composeMapSummary(s: FieldSummary | null, units: string, whole?: boolean): string {
   if (!s) return "No grid point has a value.";
   const shownUnits = displayUnits(units);

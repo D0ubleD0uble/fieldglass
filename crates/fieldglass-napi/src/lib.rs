@@ -3979,6 +3979,15 @@ type KeptField = std::sync::Arc<dyn std::any::Any + Send + Sync>;
 
 /// The fields one summary was worked out from, and how they were combined:
 /// one field and `""`, or `a`, `b` and the combine's wire tag.
+///
+/// The key leaves out the placement, though a summary places its extremes
+/// by it. That is sound because a values `Arc` is placed one way for as long
+/// as it is drawable: a handle reads the placement afresh with the values,
+/// and the one path that changes it after the fact, `attachGrid` on an ICON
+/// field the file does not place, starts from a field `render_placed`
+/// refuses at `drawable()?`, before any summary is worked out or kept. So
+/// the same `Arc`, drawn once the grid is attached, has no summary kept
+/// from before, and its first is worked out on the placement it keeps.
 pub(crate) struct SummaryOf<'a> {
     from: Vec<KeptField>,
     op: &'a str,
