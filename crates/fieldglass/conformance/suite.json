@@ -45978,7 +45978,7 @@
     },
     {
       "id": "grib2_rule/0/decode",
-      "fixture": "fieldglass-grib2/tests/fixtures/validator/bitmap_short.grib2",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/bitmap_short.grib2",
       "op": "decode",
       "args": {
         "index": 0,

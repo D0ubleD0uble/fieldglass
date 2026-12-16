@@ -40,7 +40,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "crates/fieldglass-grib2/tests/fixtures"
-OUT = FIXTURES / "validator"
+OUT = FIXTURES.parent / "validator_fixtures"
 GRIB_DUMP = "/usr/bin/grib_dump"
 PINNED = "2.34.1"
 

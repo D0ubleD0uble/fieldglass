@@ -1406,7 +1406,7 @@ pub fn cases() -> Vec<Case> {
     // red here.
     out.push(Case {
         id: "grib2_rule/0/decode".to_string(),
-        fixture: format!("{G2}validator/bitmap_short.grib2"),
+        fixture: "fieldglass-grib2/tests/validator_fixtures/bitmap_short.grib2".to_string(),
         op: Op::Decode,
         args: Args {
             dtype: Some(Dtype::Auto),

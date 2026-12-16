@@ -1490,7 +1490,7 @@ refuses their coordinates (`crates/fieldglass/tests/kerchunk_grib.rs`), and
 the general fix is tracked separately. eccodes and its samples are released
 under the Apache 2.0 license.
 
-## `validator/`: one fixture per GRIB2 rule (#2004)
+## `../validator_fixtures/`: one fixture per GRIB2 rule (#2004)
 
 Each file breaks one rule the reader checks (ADR-0022), for
 `tests/validator.rs`. Every one is a committed, eccodes-written fixture from

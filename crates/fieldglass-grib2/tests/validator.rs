@@ -13,7 +13,7 @@ fn read(path: &str) -> Vec<u8> {
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    read(&format!("tests/fixtures/validator/{name}.grib2"))
+    read(&format!("tests/validator_fixtures/{name}.grib2"))
 }
 
 fn validate(name: &str) -> Vec<Finding> {
@@ -41,7 +41,7 @@ fn range(f: &Finding) -> (u64, u64) {
 
 /// `grib_dump -O` as committed for `name` (eccodes 2.34.1).
 fn dump(name: &str) -> String {
-    std::fs::read_to_string(format!("tests/fixtures/validator/{name}.grib_dump_O.txt"))
+    std::fs::read_to_string(format!("tests/validator_fixtures/{name}.grib_dump_O.txt"))
         .expect("dump")
 }
 
@@ -448,7 +448,7 @@ fn a_refusal_names_the_rule_its_fatal_finding_cites() {
 fn every_committed_fixture_that_decodes_gives_no_fatal_finding() {
     let mut dirs = vec![
         "tests/fixtures".to_string(),
-        "tests/fixtures/validator".to_string(),
+        "tests/validator_fixtures".to_string(),
         "../fieldglass/tests/fixtures".to_string(),
         "../fieldglass-grib1/tests/other_edition".to_string(),
     ];
