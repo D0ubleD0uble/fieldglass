@@ -224,7 +224,7 @@ pub enum Grib1MessageKind {
 /// those. The scan that finds the messages reads in growing windows rather than
 /// a byte at a time; see [`from_source`](Self::from_source).
 ///
-/// [ADR-0005]: https://github.com/D0ubleD0uble/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
+/// [ADR-0005]: https://github.com/openfieldglass/fieldglass/blob/master/docs/decisions/0005-byte-access-and-the-remote-seam.md
 // No `Clone` and no `PartialEq`, deliberately (#556). By default this owns
 // the whole file buffer, so a derived `Clone` would duplicate it silently at a
 // call site that reads like a cheap copy, and two readers over identical bytes

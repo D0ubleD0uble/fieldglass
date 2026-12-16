@@ -649,6 +649,10 @@ jobs:
     # made: a version on crates.io cannot be taken back, only yanked.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    # crates.io's trusted publisher names this environment, so only this job
+    # can exchange an OIDC token for a crates.io token. The environment
+    # deploys from `v*` tags only.
+    environment: crates-io
     permissions:
       contents: read
       # Trusted Publishing exchanges this OIDC token for a short-lived registry
@@ -752,6 +756,12 @@ jobs:
       # two files in step. The Rust pin is the workflow-wide RUSTUP_TOOLCHAIN.
       BINARYEN_VERSION: version_132
       BINARYEN_SHA256: 195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572
+    # npm's trusted publisher names this environment, so only this job can
+    # exchange an OIDC token for an npm token. The environment deploys from
+    # `v*` tags only. This job also runs on a workflow_dispatch dry run, which
+    # has no tag and never publishes, so it takes the environment only on a
+    # tag: the environment would refuse a run from a branch.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'npm' || '' }}
     permissions:
       contents: read
       # Trusted Publishing exchanges this OIDC token for a short-lived npm
