@@ -1189,6 +1189,75 @@ pub struct RenderedGrid {
     /// `fieldglass::combine_truncation`, so a difference map keeps the label
     /// of either side that is band-limited. `null` for every other map.
     pub truncation: Option<SpectralTruncation>,
+    /// The values drawn in brief, the whole field's and not the window's
+    /// (#1059): `fieldglass::render::field_summary`, which a host reads to a
+    /// reader who cannot see the map. `null` when no grid point has a value,
+    /// and for a display grid, whose values are not the file's.
+    pub summary: Option<FieldSummary>,
+}
+
+/// `fieldglass::render::FieldSummary` as this host's object (#1059).
+#[napi(object, use_nullable = true)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FieldSummary {
+    /// Grid points with a finite value; never 0.
+    pub count: f64,
+    /// The smallest value.
+    pub min: f64,
+    /// The mean, each grid point weighted alike.
+    pub mean: f64,
+    /// The largest value.
+    pub max: f64,
+    /// The first grid point holding `min`, in storage order.
+    pub min_at: SummaryPoint,
+    /// How many grid points hold `min`.
+    pub min_count: f64,
+    /// The first grid point holding `max`, in storage order.
+    pub max_at: SummaryPoint,
+    /// How many grid points hold `max`.
+    pub max_count: f64,
+}
+
+/// One grid point of a `FieldSummary`: its cell, and its position when
+/// the grid places it.
+#[napi(object, use_nullable = true)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SummaryPoint {
+    /// The column, as a probe names it.
+    pub grid_i: u32,
+    /// The row, as a probe names it.
+    pub grid_j: u32,
+    /// Degrees north; `null` where the grid does not place the point.
+    pub lat: Option<f64>,
+    /// Degrees east in `[-180, 180)`; `null` exactly when `lat` is.
+    pub lon: Option<f64>,
+}
+
+impl From<fieldglass::render::FieldSummary> for FieldSummary {
+    fn from(s: fieldglass::render::FieldSummary) -> Self {
+        // Exact up to 2^53 points, far past any grid this addon can hold.
+        Self {
+            count: s.count as f64,
+            min: s.min,
+            mean: s.mean,
+            max: s.max,
+            min_at: s.min_at.into(),
+            min_count: s.min_count as f64,
+            max_at: s.max_at.into(),
+            max_count: s.max_count as f64,
+        }
+    }
+}
+
+impl From<fieldglass::render::SummaryPoint> for SummaryPoint {
+    fn from(p: fieldglass::render::SummaryPoint) -> Self {
+        Self {
+            grid_i: p.grid_i,
+            grid_j: p.grid_j,
+            lat: p.lat,
+            lon: p.lon,
+        }
+    }
 }
 
 /// The band limit of a rendered spectral map (#637): `fieldglass`'s
@@ -1399,6 +1468,7 @@ impl std::fmt::Debug for RenderedGrid {
             .field("used_lon_max", &self.used_lon_max)
             .field("projection_summary", &self.projection_summary)
             .field("truncation", &self.truncation)
+            .field("summary", &self.summary)
             .finish()
     }
 }
@@ -1586,7 +1656,8 @@ impl MessageStream {
         // onto a global lat/lon grid and hands it back like any decoded field
         // (#330), so this path never special-cases it.
         let (raw, placed) = self.resolved(index)?;
-        let mut rendered = render_placed(&self.warps, &placed, &raw, options)?;
+        let mut rendered =
+            render_placed(&self.warps, &placed, &raw, &SummaryOf::field(&raw), options)?;
         rendered.truncation = self.truncation(index)?.map(Into::into);
         Ok(rendered)
     }
@@ -1606,7 +1677,14 @@ impl MessageStream {
         options: &RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
         let combined = self.combined(index_a, index_b, op)?;
-        let mut rendered = render_placed(&self.warps, &combined.placed, &combined.values, options)?;
+        let of = SummaryOf::combined(&combined.raw_a, &combined.raw_b, op);
+        let mut rendered = render_placed(
+            &self.warps,
+            &combined.placed,
+            &combined.values,
+            &of,
+            options,
+        )?;
         rendered.truncation =
             fieldglass::combine_truncation(self.truncation(index_a)?, self.truncation(index_b)?)
                 .map(Into::into);
@@ -2891,8 +2969,12 @@ fn kept_grid<'a>(
 }
 
 /// Two Zarr slices combined: `a`, which the result is placed as and named
-/// by, and the combined values.
-type CombinedSlices = (std::sync::Arc<ZarrSlice>, Vec<Option<f64>>);
+/// by, `b`, and the combined values.
+type CombinedSlices = (
+    std::sync::Arc<ZarrSlice>,
+    std::sync::Arc<ZarrSlice>,
+    Vec<Option<f64>>,
+);
 
 /// The slices a `ZarrStore` keeps (#1273): a `PinnedLru` of 8 M cells. A kept
 /// slice costs 16 bytes a cell (the `Option` every display reads; #1807 dropped
@@ -3028,7 +3110,8 @@ impl ZarrStore {
         // A plain draw: the combined map is no longer the one on screen.
         PinnedLru::locked(&self.slices).unpin();
         let slice = self.slice(variable_index, y_dim, x_dim, &slice_indices)?;
-        render_placed(&self.warps, &slice.placed, &slice.values, &options)
+        let of = SummaryOf::field(&slice);
+        render_placed(&self.warps, &slice.placed, &slice.values, &of, &options)
     }
 
     /// Geographic polylines projected onto this slice's raster.
@@ -3196,7 +3279,7 @@ impl ZarrStore {
         op: String,
         options: RenderOptions,
     ) -> Result<RenderedGrid, RenderError> {
-        let (a, values) = self.combined(
+        let (a, b, values) = self.combined(
             variable_index_a,
             y_dim,
             x_dim,
@@ -3205,7 +3288,8 @@ impl ZarrStore {
             &slice_indices_b,
             &op,
         )?;
-        render_placed(&self.warps, &a.placed, &values, &options)
+        let of = SummaryOf::combined(&a, &b, &op);
+        render_placed(&self.warps, &a.placed, &values, &of, &options)
     }
 
     /// Probe the combined field, so the readout matches the displayed map
@@ -3224,7 +3308,7 @@ impl ZarrStore {
         px: u32,
         py: u32,
     ) -> Result<Option<ProbeResult>, RenderError> {
-        let (a, values) = self.combined(
+        let (a, _, values) = self.combined(
             variable_index_a,
             y_dim,
             x_dim,
@@ -3263,7 +3347,7 @@ impl ZarrStore {
         options: RenderOptions,
         interval: Option<f64>,
     ) -> Result<ProjectedOverlay, RenderError> {
-        let (a, values) = self.combined(
+        let (a, _, values) = self.combined(
             variable_index_a,
             y_dim,
             x_dim,
@@ -3400,7 +3484,7 @@ impl ZarrStore {
         b: &fieldglass::SliceRequest,
         op: &str,
     ) -> Result<LineResult, RenderError> {
-        let (a_slice, values) = self.combined(
+        let (a_slice, _, values) = self.combined(
             a.variable,
             a.y_dim,
             a.x_dim,
@@ -3521,7 +3605,7 @@ impl ZarrStore {
             let a = self.slice_keyed(key_a, variable_index_a, y_dim, x_dim, slice_indices_a)?;
             let b = self.slice_keyed(key_b, variable_index_b, y_dim, x_dim, slice_indices_b)?;
             let values = combined_field(&a.placed, &a.values, &b.placed, &b.values, op.as_str())?;
-            Ok((a, values))
+            Ok((a, b, values))
         })();
         if combined.is_err() {
             // A refused pair is not on screen: leave nothing pinned.
@@ -3889,6 +3973,225 @@ fn render_from_source(
     )
 }
 
+/// A field a handle keeps, held for what it is rather than its type: a GRIB
+/// message's values or a kept slice. What [`SUMMARIES`] knows a field by.
+type KeptField = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
+/// The fields one summary was worked out from, and how they were combined:
+/// one field and `""`, or `a`, `b` and the combine's wire tag.
+///
+/// The key leaves out the placement, though a summary places its extremes
+/// by it. That is sound because a values `Arc` is placed one way for as long
+/// as it is drawable: a handle reads the placement afresh with the values,
+/// and the one path that changes it after the fact, `attachGrid` on an ICON
+/// field the file does not place, starts from a field `render_placed`
+/// refuses at `drawable()?`, before any summary is worked out or kept. So
+/// the same `Arc`, drawn once the grid is attached, has no summary kept
+/// from before, and its first is worked out on the placement it keeps.
+pub(crate) struct SummaryOf<'a> {
+    from: Vec<KeptField>,
+    op: &'a str,
+}
+
+impl<'a> SummaryOf<'a> {
+    /// One kept field, drawn alone.
+    pub(crate) fn field<T: std::any::Any + Send + Sync>(field: &std::sync::Arc<T>) -> Self {
+        Self {
+            from: vec![field.clone()],
+            op: "",
+        }
+    }
+
+    /// Fields already held as [`KeptField`]s, combined under `op`.
+    pub(crate) fn kept(from: Vec<KeptField>, op: &'a str) -> Self {
+        Self { from, op }
+    }
+
+    /// Two kept fields combined under `op`.
+    pub(crate) fn combined<A, B>(a: &std::sync::Arc<A>, b: &std::sync::Arc<B>, op: &'a str) -> Self
+    where
+        A: std::any::Any + Send + Sync,
+        B: std::any::Any + Send + Sync,
+    {
+        Self {
+            from: vec![a.clone(), b.clone()],
+            op,
+        }
+    }
+}
+
+/// One remembered summary: the fields it came from, held weakly, the
+/// combine, and the summary.
+struct SummaryEntry {
+    from: Vec<std::sync::Weak<dyn std::any::Any + Send + Sync>>,
+    op: String,
+    summary: Option<fieldglass::render::FieldSummary>,
+}
+
+/// How many summaries [`SUMMARIES`] keeps: two maps side by side and the
+/// difference of them, with one to spare.
+const SUMMARIES_KEPT: usize = 4;
+
+/// The last few fields' summaries (#1059), so a repaint of the same field (a
+/// pan, a zoom, a color change, a linked render) does not go over every cell
+/// again: the summary is of the field alone, whatever the view.
+///
+/// A field is known by the address of the `Arc` its handle keeps it in. Each
+/// entry holds that `Arc` weakly, which keeps the address from being given
+/// to another field while the entry stands, so a field decoded again, or
+/// another field, never reads an old summary; and holds nothing of the
+/// values themselves. Shared by every handle, since the addresses are unique
+/// across them, and so that a difference across two files is kept as well.
+static SUMMARIES: SummaryMemo = SummaryMemo(Mutex::new(Vec::new()));
+
+/// Summaries kept by the fields they are of; see [`SUMMARIES`].
+struct SummaryMemo(Mutex<Vec<SummaryEntry>>);
+
+impl SummaryMemo {
+    /// The summary of the field `of` names, kept or worked out by `compute`
+    /// and kept.
+    fn summary(
+        &self,
+        of: &SummaryOf<'_>,
+        compute: impl FnOnce() -> Option<fieldglass::render::FieldSummary>,
+    ) -> Option<fieldglass::render::FieldSummary> {
+        let same = |e: &SummaryEntry| {
+            e.op == of.op
+                && e.from.len() == of.from.len()
+                && e.from
+                    .iter()
+                    .zip(&of.from)
+                    .all(|(w, a)| std::ptr::addr_eq(w.as_ptr(), std::sync::Arc::as_ptr(a)))
+        };
+        {
+            let mut kept = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(at) = kept.iter().position(same) {
+                // The most recent last, so the oldest goes first.
+                let entry = kept.remove(at);
+                let summary = entry.summary;
+                kept.push(entry);
+                return summary;
+            }
+        }
+        let summary = compute();
+        let mut kept = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A field whose summary is gone with it has no use for its entry.
+        kept.retain(|e| e.from.iter().all(|w| w.strong_count() > 0));
+        if kept.len() >= SUMMARIES_KEPT {
+            kept.remove(0);
+        }
+        kept.push(SummaryEntry {
+            from: of.from.iter().map(std::sync::Arc::downgrade).collect(),
+            op: of.op.to_string(),
+            summary,
+        });
+        summary
+    }
+}
+
+#[cfg(test)]
+mod summary_memo_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn memo() -> SummaryMemo {
+        SummaryMemo(Mutex::new(Vec::new()))
+    }
+
+    /// A summary told apart by its count, and how many were worked out.
+    fn counted(calls: &std::cell::Cell<u64>) -> Option<fieldglass::render::FieldSummary> {
+        calls.set(calls.get() + 1);
+        // Unplaced, which a summary does not need.
+        let source = fieldglass::Source {
+            geometry: Err(fieldglass::Error::unsupported("no grid".to_string())),
+            ni: 1,
+            nj: 1,
+            scan: fieldglass::Scan::north_down(),
+            family: "latlon",
+            points_per_row: None,
+        };
+        fieldglass::render::field_summary(&source, &[Some(calls.get() as f64)])
+    }
+
+    #[test]
+    fn a_repaint_of_the_same_field_keeps_its_summary() {
+        let memo = memo();
+        let calls = std::cell::Cell::new(0);
+        let a = Arc::new(vec![Some(1.0)]);
+        let first = memo.summary(&SummaryOf::field(&a), || counted(&calls));
+        let again = memo.summary(&SummaryOf::field(&a), || counted(&calls));
+        assert_eq!(calls.get(), 1, "worked out once");
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn another_field_or_combine_is_worked_out_afresh() {
+        let memo = memo();
+        let calls = std::cell::Cell::new(0);
+        let a = Arc::new(vec![Some(1.0)]);
+        let b = Arc::new(vec![Some(1.0)]);
+        memo.summary(&SummaryOf::field(&a), || counted(&calls));
+        memo.summary(&SummaryOf::field(&b), || counted(&calls));
+        assert_eq!(calls.get(), 2, "equal values, another field");
+        memo.summary(&SummaryOf::combined(&a, &b, "a_minus_b"), || {
+            counted(&calls)
+        });
+        memo.summary(&SummaryOf::combined(&b, &a, "a_minus_b"), || {
+            counted(&calls)
+        });
+        memo.summary(&SummaryOf::combined(&a, &b, "b_minus_a"), || {
+            counted(&calls)
+        });
+        assert_eq!(
+            calls.get(),
+            5,
+            "the order and the combine tell two maps apart"
+        );
+        memo.summary(&SummaryOf::combined(&a, &b, "a_minus_b"), || {
+            counted(&calls)
+        });
+        assert_eq!(calls.get(), 5, "and the same pair is kept");
+    }
+
+    #[test]
+    fn a_field_decoded_again_is_not_read_an_old_summary() {
+        let memo = memo();
+        let calls = std::cell::Cell::new(0);
+        let a = Arc::new(vec![Some(1.0)]);
+        memo.summary(&SummaryOf::field(&a), || counted(&calls));
+        drop(a);
+        // Its address is held by the entry, so this is another one.
+        let again = Arc::new(vec![Some(1.0)]);
+        memo.summary(&SummaryOf::field(&again), || counted(&calls));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn it_keeps_a_few_and_lets_the_oldest_go() {
+        let memo = memo();
+        let calls = std::cell::Cell::new(0);
+        let fields: Vec<_> = (0..=SUMMARIES_KEPT)
+            .map(|_| Arc::new(vec![Some(1.0)]))
+            .collect();
+        for f in &fields {
+            memo.summary(&SummaryOf::field(f), || counted(&calls));
+        }
+        let n = calls.get();
+        memo.summary(&SummaryOf::field(&fields[SUMMARIES_KEPT]), || {
+            counted(&calls)
+        });
+        assert_eq!(calls.get(), n, "the newest is kept");
+        memo.summary(&SummaryOf::field(&fields[0]), || counted(&calls));
+        assert_eq!(calls.get(), n + 1, "the oldest went");
+    }
+}
+
 /// Paint a placed field. Every handle renders through this: the GRIB
 /// handles from their `Placed`, a store or NetCDF file from the placement of
 /// the slice it kept (#659, #1273, #1807).
@@ -3896,21 +4199,28 @@ fn render_from_source(
 /// The warp goes through the handle's memo (#1233): a repaint that changes
 /// only the colors, or draws another field on the same grid, samples through
 /// the last warp's pixel-to-cell map rather than running the inverse map
-/// again, and paints the same picture to the byte.
+/// again, and paints the same picture to the byte. The field's summary is
+/// kept the same way, by the fields `of` names ([`SUMMARIES`]).
 fn render_placed(
     warps: &fieldglass::WarpMemo,
     placed: &Placed,
     raw: &[Option<f64>],
+    of: &SummaryOf<'_>,
     options: &RenderOptions,
 ) -> Result<RenderedGrid, RenderError> {
     placed.drawable()?;
-    render_over(
+    let source = placed.source();
+    let mut rendered = render_over(
         Some((warps, &placed.geometry)),
-        &placed.source(),
+        &source,
         raw,
         options,
         fieldglass::min_max_ignoring_mask(raw.iter().copied()),
-    )
+    )?;
+    rendered.summary = SUMMARIES
+        .summary(of, || fieldglass::render::field_summary(&source, raw))
+        .map(Into::into);
+    Ok(rendered)
 }
 
 /// The paint step under `render_placed`, with the present-cell range the
@@ -4074,6 +4384,8 @@ fn render_over(
         projection_summary: summary,
         // Only a GRIB handle's spectral message has one, and it sets it.
         truncation: None,
+        // `render_placed` sets it: a display grid's values are not the file's.
+        summary: None,
     })
 }
 

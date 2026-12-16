@@ -60,6 +60,14 @@ impl Operand {
             OperandCells::Slice(s) => &s.values,
         }
     }
+
+    /// The field as its handle keeps it, which a summary is kept by.
+    fn kept(&self) -> crate::KeptField {
+        match &self.cells {
+            OperandCells::Message(v) => v.clone(),
+            OperandCells::Slice(s) => s.clone(),
+        }
+    }
 }
 
 impl MessageStream {
@@ -122,7 +130,8 @@ pub(crate) fn render(
     options: &RenderOptions,
 ) -> Result<RenderedGrid, RenderError> {
     let values = combined(a, b, op)?;
-    let mut rendered = render_placed(warps, &a.placed, &values, options)?;
+    let of = crate::SummaryOf::kept(vec![a.kept(), b.kept()], op);
+    let mut rendered = render_placed(warps, &a.placed, &values, &of, options)?;
     rendered.truncation =
         fieldglass::combine_truncation(a.truncation.clone(), b.truncation.clone()).map(Into::into);
     Ok(rendered)

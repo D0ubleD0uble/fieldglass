@@ -51,6 +51,9 @@ export interface CrossCompare {
   op: CombineOp;
   b: GridField;
   fileB: Handle;
+  /** B's units as its map states them, which the summary of the difference
+   *  is said in when they are A's (#1059). */
+  unitsB: string | null;
   echo: CrossRider;
 }
 
@@ -137,7 +140,10 @@ export class CompareViews {
   /** The field of the other map each difference was last drawn with: a
    *  click or the contours read the picture on screen, not a field the
    *  other map moved to since, until the difference is drawn again. */
-  private readonly pinned = new Map<vscode.WebviewPanel, { view: string; b: GridField; fileB: Handle; echo: CrossRider }>();
+  private readonly pinned = new Map<
+    vscode.WebviewPanel,
+    { view: string; b: GridField; fileB: Handle; unitsB: string | null; echo: CrossRider }
+  >();
   /** The field each map showed when the maps differencing with it were last
    *  told, so they redraw only when it changes. */
   private readonly followed = new Map<vscode.WebviewPanel, string>();
@@ -277,15 +283,15 @@ export class CompareViews {
       return COMPARED_MAP_CLOSED;
     }
     const pin = this.pinned.get(panel);
-    if (!render && pin && pin.view === c.view) return { op, b: pin.b, fileB: pin.fileB, echo: pin.echo };
+    if (!render && pin && pin.view === c.view) return { op, b: pin.b, fileB: pin.fileB, unitsB: pin.unitsB, echo: pin.echo };
     const b = other.drawn();
     const fileB = other.handle();
     if (!b) return `Nothing is drawn on ${other.name()} to compare with.`;
     if (!fileB) return `The file of ${other.name()} can no longer be read.`;
     const own = this.viewOf(panel);
     const echo = { op, view: c.view, caption: own ? this.caption(op, own, other, c.view) : this.opLabel(op) };
-    if (render) this.pinned.set(panel, { view: c.view, b: b.field, fileB, echo });
-    return { op, b: b.field, fileB, echo };
+    if (render) this.pinned.set(panel, { view: c.view, b: b.field, fileB, unitsB: b.units, echo });
+    return { op, b: b.field, fileB, unitsB: b.units, echo };
   }
 
   /** What `panel`'s page asked for, once its panel admitted it: the camera
@@ -424,6 +430,18 @@ const UNIT_SPELLINGS: Record<string, string> = {
 function unitKey(units: string | null): string | null {
   if (units === null) return null;
   return UNIT_SPELLINGS[units.toLowerCase()] ?? units;
+}
+
+/** Whether a combined map's figures are in A's units (#1059): when B states
+ *  the same unit, however spelled ({@link UNIT_SPELLINGS}), as the "units
+ *  differ" caption compares them. Not when either field leaves its units
+ *  unstated, since a combine converts nothing, and not for a ratio, which
+ *  of two fields in one unit has none of its own. */
+export function combinedInUnitsOfA(op: string, unitsA: string | null, unitsB: string | null): boolean {
+  const ua = unitsA?.trim() || null;
+  const ub = unitsB?.trim() || null;
+  if (op === "ratio" || ua === null || ub === null) return false;
+  return unitKey(ua) === unitKey(ub);
 }
 
 function keyOf(camera: Camera): string {

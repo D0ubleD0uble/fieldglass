@@ -29,6 +29,7 @@ import type {
 import {
   axisDecimals,
   composeBreadcrumb,
+  composeMapLabel,
   composeSubtitle,
   displayUnits,
   DRAWER_HIDE_TITLE,
@@ -1589,10 +1590,16 @@ ${steppedWidthCss(".drawer", "panel", 18, 0.34, 26)}
     }
     /* The Manual color range's min and max boxes wrap with the row and shrink
        to it, as the contour interval does (#1841). */
+    /* Read by a screen reader, not drawn (#1059). */
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
     #range-manual-fields { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; max-width: 100%; min-width: 0; }
-    .toolbar input[type="number"]:focus {
-      outline: 1px solid var(--vscode-focusBorder);
-      outline-offset: -1px;
+    /* The ring every control shows (#1059), rather than the 1px line inside
+       the box, which the box's own border could hide. */
+    .toolbar input[type="number"]:focus-visible {
+      ${FOCUS_RING_CSS}
     }
     /* NetCDF slice picker: the per-dimension index controls lay out inline and
        wrap within their row like the other groups. */
@@ -1783,8 +1790,14 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
       <div class="plot-row">
         <div class="axis-rail axis-y" id="axis-y" hidden></div>
         <div class="canvas-wrap">
-          <canvas id="canvas" width="320" height="320"></canvas>
-          <canvas id="overlay"></canvas>
+          <!-- The picture is the map's; a screen reader is given its name
+               and a summary of the field (#1059). The summary is a hidden
+               sibling, not the canvas's content, which a role="img" makes
+               presentational. The overlay draws on the same picture, so it
+               says nothing of its own. -->
+          <canvas id="canvas" width="320" height="320" role="img" aria-label="${escapeHtml(composeMapLabel(null))}" aria-describedby="map-summary"></canvas>
+          <canvas id="overlay" aria-hidden="true"></canvas>
+          <p id="map-summary" class="visually-hidden"></p>
           <div class="kept-note" id="kept-note" role="status" hidden>${escapeHtml(KEPT_PICTURE_NOTE)}</div>
         </div>
       </div>
@@ -1812,6 +1825,10 @@ ${viewer ? `<div class="viewer-frame"><div class="viewer" id="viewer">\n${extra.
   <div class="status-strip" id="status-strip">
     <div id="busy" class="busy" role="status" hidden><span class="busy-bar" aria-hidden="true"></span><span id="busy-text">Drawing…</span><button type="button" id="cancel-work" disabled>Cancel</button></div>
     <div id="status">Rendering…</div>
+    <!-- The status line as a screen reader hears it (#1059): only a line
+         that has settled, never "Rendering…" or each frame of playback,
+         which #anim-frame says already. -->
+    <div id="status-said" class="visually-hidden" aria-live="polite"></div>
     <div id="contour-status" class="contour-status" aria-live="polite"></div>
     <div id="vector-status" class="contour-status" aria-live="polite"></div>
     <div id="overlay-status" class="contour-status" aria-live="polite"></div>
@@ -1832,7 +1849,10 @@ ${slice ? `    <label class="plot-toggle" id="line-control"><input type="checkbo
   <div class="drawer-head">
 ${viewer ? `    <button type="button" id="open-new-panel" title="${escapeHtml(OPEN_IN_NEW_PANEL_TITLE)}">Open in New Panel</button>\n` : ""}    <button type="button" id="drawer-toggle" aria-expanded="true" aria-controls="drawer-body" title="${DRAWER_HIDE_TITLE}">Controls</button>
   </div>
-  <div class="toolbar" id="drawer-body" role="toolbar" aria-label="Render settings">
+  <!-- Not a toolbar (#1059): the drawer holds fields and pickers, each a
+       stop of its own for Tab, which a toolbar's one stop and arrow keys
+       would hide. The drawer is labeled "Controls" already. -->
+  <div class="toolbar" id="drawer-body">
     <div class="toolbar-row" id="export-row">
       <button type="button" id="export-png">Export PNG…</button>
       <button type="button" id="export-csv" title="${escapeHtml(EXPORT_CSV_TITLE)}">Export CSV…</button>
