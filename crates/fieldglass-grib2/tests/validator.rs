@@ -496,21 +496,38 @@ fn a_refusal_names_the_rule_its_fatal_finding_cites() {
 /// and every one it refuses gives at least one, which cites its rule. The
 /// fixtures the reader refuses are pinned, so a clean fixture that starts
 /// being refused fails here rather than being counted as broken.
+///
+/// The other crates' fixtures are read when they are there. A published
+/// `.crate` carries only this crate's own, so there the sweep is of those;
+/// in the repository every directory must be readable.
 #[test]
 fn every_committed_fixture_that_decodes_gives_no_fatal_finding() {
-    let mut dirs = vec![
-        "tests/fixtures".to_string(),
-        "tests/validator_fixtures".to_string(),
-        "../fieldglass/tests/fixtures".to_string(),
-        "../fieldglass-grib1/tests/other_edition".to_string(),
+    let mut siblings = vec![
+        "../fieldglass/tests/fixtures",
+        "../fieldglass-grib1/tests/other_edition",
     ];
     if cfg!(not(target_family = "wasm")) {
-        dirs.push("../../extension/src/test/fixtures".to_string());
+        siblings.push("../../extension/src/test/fixtures");
+    }
+    let present = siblings
+        .iter()
+        .filter(|d| std::path::Path::new(d).is_dir())
+        .count();
+    // All or none: a repository missing one of them is a broken checkout,
+    // not a published crate.
+    assert!(
+        present == 0 || present == siblings.len(),
+        "only {present} of {siblings:?} are readable"
+    );
+    let packaged = present == 0;
+    let mut dirs = vec!["tests/fixtures", "tests/validator_fixtures"];
+    if !packaged {
+        dirs.extend(siblings);
     }
     let mut clean = 0;
     let mut refused = Vec::new();
-    for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+    for &dir in &dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
             panic!("{dir} is not readable");
         };
         for entry in entries {
@@ -544,10 +561,11 @@ fn every_committed_fixture_that_decodes_gives_no_fatal_finding() {
     }
     refused.sort();
     assert!(clean > 100, "only {clean} clean fixtures found");
-    let mut pinned: Vec<&str> = REFUSED_FIXTURES.to_vec();
-    if cfg!(target_family = "wasm") {
-        pinned.retain(|f| !f.starts_with("../../extension"));
-    }
+    let pinned: Vec<&str> = REFUSED_FIXTURES
+        .iter()
+        .copied()
+        .filter(|f| dirs.iter().any(|d| f.starts_with(&format!("{d}/"))))
+        .collect();
     assert_eq!(refused, pinned);
 }
 
