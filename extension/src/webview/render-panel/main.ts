@@ -564,11 +564,41 @@ function sliceFields() {
   return sliceState ? { slice: sliceState } : {};
 }
 
+// A difference with another open map (#1070): the operation, the other
+// map as the host names it, and the words the status line names it by.
+// Set by Compare With…, which the host tells the page of, and kept with
+// the page while it is hidden; a choice in the Compare controls ends it.
+type CrossRider = { op: string; view: string; caption: string };
+let crossCompare: CrossRider | null = null;
+{
+  const saved = (vscode.getState() || {}).page;
+  const c = saved && (saved as { compareWith?: unknown }).compareWith as Partial<CrossRider> | undefined;
+  if (c && typeof c.op === 'string' && typeof c.view === 'string' && typeof c.caption === 'string') {
+    crossCompare = { op: c.op, view: c.view, caption: c.caption };
+  }
+}
+
+// A change the host asked for (#1070) while the page waited for its
+// first answer, which drops a render asked for then: asked for once
+// that answer is in.
+let renderOwed = false;
+function renderAsTold() {
+  if (mountAnswered) requestRender();
+  else renderOwed = true;
+}
+
+function setCrossCompare(rider: CrossRider | null) {
+  crossCompare = rider;
+  savePage({ compareWith: rider || undefined });
+}
+
 // The difference-map request rider (#239): when an operation is chosen
 // and a Field B is selected, combine field A (this message) with B. Off
 // (empty operation) or no picker → a plain single-field render. The
 // provider validates the op and index and falls back to single render.
 function compareRequest() {
+  // A difference with another map, which Compare With… chose (#1070).
+  if (crossCompare) return { compare: crossCompare };
   const opEl = document.getElementById('compare-op');
   if (!opEl || !opEl.value) return {};
   if (SLICE) {
@@ -4494,15 +4524,64 @@ function requestProbe(clientX: number, clientY: number) {
   const canvas = document.getElementById('canvas');
   const rect = canvas && canvas.getBoundingClientRect();
   if (!rect || rect.width <= 0 || rect.height <= 0) return;
-  const px = Math.floor((clientX - rect.left) / rect.width * lastPayload.width);
-  const py = Math.floor((clientY - rect.top) / rect.height * lastPayload.height);
+  probeAt((clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, false);
+}
+
+// Read the value at (fx, fy), the fraction of the image across and
+// down. `linked`: asked by the map beside this one (#1070), which is
+// not told of it again.
+function probeAt(fx: number, fy: number, linked: boolean) {
+  if (!lastPayload || !lastPayload.width) return;
+  const px = Math.floor(fx * lastPayload.width);
+  const py = Math.floor(fy * lastPayload.height);
   if (px < 0 || py < 0 || px >= lastPayload.width || py >= lastPayload.height) return;
   // Carry the compare rider so a click on a difference map reads the
   // combined field, not field A (#329). The slice and the rider are
-  // the image's on screen, not the pickers' (#1145).
+  // the image's on screen, not the pickers' (#1145). The fractions are
+  // where a map side by side with this one reads (#1070).
   vscode.postMessage(Object.assign(
-    { type: 'probeRequest', seq: channels.probe.ask(), px: px, py: py, options: currentOptions() },
+    { type: 'probeRequest', seq: channels.probe.ask(), px: px, py: py, fx: fx, fy: fy, options: currentOptions() },
+    linked ? { linked: true } : {},
     drawnSliceFields(), drawnCompareRequest()));
+}
+
+// The map beside this one moved its window or changed its projection
+// (#1070): this one does the same. A value that is not one is left as
+// it is.
+function applyLinkedCamera(c: Record<string, unknown>) {
+  const setPick = (id: string, v: unknown) => {
+    const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+    if (!el || (typeof v !== 'string' && typeof v !== 'number')) return;
+    if (el instanceof HTMLSelectElement && !Array.from(el.options).some((o) => o.value === String(v))) return;
+    el.value = String(v);
+  };
+  const projPick = document.getElementById('picker-projection') as HTMLSelectElement | null;
+  if (projPick && typeof c.projection === 'string' && projPick.value !== c.projection
+      && Array.from(projPick.options).some((o) => o.value === c.projection)) {
+    projPick.value = c.projection;
+    heldProjection = null;
+    syncProjectionControls();
+  }
+  const shape = projPick ? projPick.value : '';
+  if (shape === 'orthographic') {
+    setPick('picker-center-lat', c.centerLat);
+    setPick('picker-center-lon', c.centerLon);
+  } else if (shape === 'polar_stereographic') {
+    setPick('picker-preset-polar', c.projectionPreset);
+    setPick('picker-central-meridian', c.centerLon);
+  } else if (isWorldProjection(shape)) {
+    setPick('picker-world-meridian', c.centerLon);
+  }
+  const edges = [c.boundsLatMin, c.boundsLatMax, c.boundsLonMin, c.boundsLonMax];
+  if (edges.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    const [latMin, latMax, lonMin, lonMax] = edges as number[];
+    applyMapWindow({ latMin, latMax, lonMin, lonMax });
+  } else if (document.querySelector<HTMLInputElement>('input[name="bounds-mode"][value="manual"]:checked')) {
+    resetMapWindow();
+  } else {
+    snapshotState();
+    requestRender();
+  }
 }
 
 function handleProbeResult(msg: ProbeResultReply) {
@@ -4551,7 +4630,9 @@ let lineOf = '';
 
 // The operation a request's compare rider names, as its menu entry
 // reads, or '' for one field.
-function compareOpLabel(rider: { compare?: { op: string } | null } | null) {
+function compareOpLabel(rider: { compare?: { op: string; caption?: string } | null } | null) {
+  // A difference with another map names that map too (#1070).
+  if (rider && rider.compare && typeof rider.compare.caption === 'string') return rider.compare.caption;
   const op = rider && rider.compare ? rider.compare.op : '';
   const opEl = document.getElementById('compare-op');
   if (!op || !opEl) return '';
@@ -6623,7 +6704,9 @@ function attachControls() {
   // through the combined path (or back to single render when off).
   ['compare-op', 'compare-field-b'].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.addEventListener('change', requestRender);
+    // A choice here is the page's own comparison, which ends one with
+    // another map (#1070).
+    if (el) el.addEventListener('change', () => { if (crossCompare) setCrossCompare(null); requestRender(); });
   });
   const compareOp = document.getElementById('compare-op');
   if (compareOp) compareOp.addEventListener('change', syncCompareFieldB);
@@ -7285,6 +7368,25 @@ window.addEventListener('message', (event) => {
   else if (msg.type === 'exportPngDone') handleExportPngDone(msg);
   else if (msg.type === 'viewDone') handleViewDone(msg);
   else if (msg.type === 'runCommand') runCommand(msg);
+  // Compare With… another open map (#1070).
+  else if (msg.type === 'compareWith') {
+    setCrossCompare(msg.rider);
+    renderAsTold();
+  } else if (msg.type === 'compareEnded') {
+    if (crossCompare) {
+      setCrossCompare(null);
+      renderAsTold();
+    }
+  } else if (msg.type === 'compareFollow') {
+    if (crossCompare) renderAsTold();
+  } else if (msg.type === 'linkedCamera') {
+    if (!mountAnswered) renderOwed = true;
+    applyLinkedCamera(msg.camera || {});
+  } else if (msg.type === 'linkedProbe') probeAt(msg.fx, msg.fy, true);
+  if (renderOwed && mountAnswered && (msg.type === 'gridReady' || msg.type === 'gridError')) {
+    renderOwed = false;
+    requestRender();
+  }
   // An export clicked while a render was on its way goes ahead once
   // the last request is answered (#1374), and its lines with it (#1379).
   exportAnswered();

@@ -13,6 +13,7 @@
 
 import * as vscode from "vscode";
 
+import type { CompareMode, CompareViews } from "./compare-views";
 import {
   isExportBackground,
   type ExportBackground,
@@ -78,6 +79,22 @@ export const BACKGROUND_ITEMS: ReadonlyArray<{ background: ExportBackground; lab
   { background: "transparent", label: "Transparent", detail: "No background. The text is outlined in white so it reads on any color" },
 ];
 
+/** Compare With…'s entry that ends a comparison with another map (#1070). */
+export const STOP_COMPARING = "Stop Comparing";
+
+/** Compare With…'s entry for the page's own Compare controls. */
+export const OWN_FIELDS = "Another Field of This File…";
+
+/** The choices of Compare With… that are not a map, apart from any map id. */
+const STOP = "stop:";
+const OWN = "own:";
+
+/** How Compare With… compares two maps (#1070). */
+export const COMPARE_MODES: ReadonlyArray<{ mode: CompareMode; label: string; detail: string }> = [
+  { mode: "sideBySide", label: "Side by Side", detail: "The two maps next to each other, zoomed, panned and probed together" },
+  { mode: "difference", label: "Difference (A − B)", detail: "This map draws its field minus the other map's" },
+];
+
 /** The page's answer to a command. */
 export interface CommandAnswer {
   refused?: string;
@@ -104,8 +121,13 @@ export class PanelCommandRunner {
   private readonly waiting = new Map<number, { panel: vscode.WebviewPanel; answer: (a: CommandAnswer | "closed" | undefined) => void }>();
   private readonly heard = new WeakSet<vscode.WebviewPanel>();
 
-  /** `maps` lists every open map panel. */
-  constructor(private readonly maps: () => Iterable<vscode.WebviewPanel>) {}
+  /** `maps` lists every open map panel. `views` are the open maps Compare
+   *  With… offers beside the page's own fields (#1070); none offers only
+   *  those. */
+  constructor(
+    private readonly maps: () => Iterable<vscode.WebviewPanel>,
+    private readonly views?: CompareViews,
+  ) {}
 
   /** Hear `panel`'s answers. Called for every map panel as it opens. */
   listen(panel: vscode.WebviewPanel): void {
@@ -191,7 +213,12 @@ export class PanelCommandRunner {
   register(): vscode.Disposable[] {
     const byCommand = new Map(PANEL_COMMANDS.map((c) => [c.command, c]));
     const simple = PANEL_COMMANDS.filter(
-      (c) => !["fieldglass.renderVariable", "fieldglass.exportImage", "fieldglass.copyProbeValue"].includes(c.command),
+      (c) => ![
+        "fieldglass.renderVariable",
+        "fieldglass.exportImage",
+        "fieldglass.copyProbeValue",
+        "fieldglass.compareWith",
+      ].includes(c.command),
     );
     return [
       ...simple.map((c) => vscode.commands.registerCommand(c.command, async () => (await this.ask(c.title, c.action)) !== undefined)),
@@ -203,6 +230,9 @@ export class PanelCommandRunner {
       ),
       vscode.commands.registerCommand("fieldglass.copyProbeValue", () =>
         this.copyProbeValue(byCommand.get("fieldglass.copyProbeValue")!.title),
+      ),
+      vscode.commands.registerCommand("fieldglass.compareWith", () =>
+        this.compareWith(byCommand.get("fieldglass.compareWith")!.title),
       ),
       vscode.commands.registerCommand(EXPORT_COMMAND, () => this.exportMenu()),
     ];
@@ -261,6 +291,48 @@ export class PanelCommandRunner {
       key = picked.key;
     }
     return (await this.ask(title, "drawField", { field: key })) !== undefined;
+  }
+
+  /** Compare With…: another field of this file, in the page's Compare
+   *  controls, or another open map (#1070), side by side or as a difference.
+   *  With no other map open it is the page's controls, as before. */
+  private async compareWith(title: string): Promise<boolean> {
+    const panel = this.active();
+    const views = this.views;
+    if (!panel || !views) return (await this.ask(title, "compare")) !== undefined;
+    const offered = views.offer(panel);
+    const comparing = views.comparing(panel);
+    if (offered.length === 0 && !comparing) return (await this.ask(title, "compare")) !== undefined;
+    type Item = vscode.QuickPickItem & { choice: string };
+    const items: Item[] = [
+      ...(comparing ? [{ label: STOP_COMPARING, detail: "Each map shows its own field, on its own", choice: STOP }] : []),
+      { label: OWN_FIELDS, detail: "Pick Field B and the operation in this map's Compare controls", choice: OWN },
+      ...offered.map((v) => ({
+        label: v.title,
+        description: v.label ?? "nothing drawn",
+        detail: v.refusal ?? "On the same grid",
+        choice: v.id,
+      })),
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      title: "Compare With",
+      placeHolder: "Another field of this file, or another open map",
+      matchOnDescription: true,
+    });
+    if (!picked) return false;
+    if (picked.choice === STOP) return views.stop(panel);
+    if (picked.choice === OWN) return (await this.ask(title, "compare")) !== undefined;
+    const how = await vscode.window.showQuickPick(
+      COMPARE_MODES.map((m) => ({ ...m })),
+      { title: `Compare With ${picked.label}`, placeHolder: "How to compare the two maps" },
+    );
+    if (!how) return false;
+    const refused = views.start(panel, picked.choice, how.mode);
+    if (refused !== null) {
+      void vscode.window.showInformationMessage(`Fieldglass: ${refused}`);
+      return false;
+    }
+    return true;
   }
 
   /** Copy Value at Probe: the reading under the last click, as the probe

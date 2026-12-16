@@ -40,7 +40,8 @@ use fieldglass::{
 };
 use napi::JsValue;
 use napi::bindgen_prelude::{
-    Float64ArraySlice, FromNapiValue, Function, Object, Uint8Array, Uint32ArraySlice, Unknown,
+    ClassInstance, Float64ArraySlice, FromNapiValue, Function, Object, Uint8Array,
+    Uint32ArraySlice, Unknown,
 };
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
@@ -830,6 +831,59 @@ pub(crate) fn target_arg(
     Ok(serde_json::Value::from_unknown(value)?)
 }
 
+/// [`target_arg`] for a target that may name, as `fileB`, the handle its `b`
+/// is read from (#1070): the target without that key, and the handle, shared
+/// as a call off the host's thread shares its own.
+///
+/// `fileB` is taken only beside `a`, `b` and `op`. Anything but a `Handle` there
+/// is refused as `invalid_option`; `null` and `undefined` are the target's own
+/// handle, as left out.
+pub(crate) fn target_with_file(
+    env: &Env,
+    value: Unknown<'_>,
+    what: &str,
+) -> Result<(serde_json::Value, Option<Handle>), RenderError> {
+    let is_object = value.get_type()? == napi::ValueType::Object
+        && !value.is_array()?
+        && !is_binary(env, value)?;
+    if !is_object {
+        return Ok((target_arg(env, value, what)?, None));
+    }
+    let object = Object::from_unknown(value)?;
+    let keys = Object::keys(&object)?;
+    if !keys.iter().any(|k| k == "fileB") {
+        return Ok((target_arg(env, value, what)?, None));
+    }
+    let named: Unknown<'_> = object.get_named_property("fileB")?;
+    let file_b = match named.get_type()? {
+        napi::ValueType::Undefined | napi::ValueType::Null => None,
+        napi::ValueType::Object => match ClassInstance::<Handle>::from_unknown(named) {
+            Ok(handle) => Some(handle.share()?),
+            Err(_) => return Err(unreadable(what, &NOT_A_HANDLE)),
+        },
+        _ => return Err(unreadable(what, &NOT_A_HANDLE)),
+    };
+    // The rest of the target, read as one without `fileB` is: a handle is no
+    // JSON, and the caller's object is left as it was.
+    let mut rest = Object::new(env)?;
+    for key in keys.iter().filter(|k| *k != "fileB") {
+        let v: Unknown<'_> = object.get_named_property(key)?;
+        rest.set_named_property(key, v)?;
+    }
+    let target = target_arg(env, rest.to_unknown(), what)?;
+    if file_b.is_some() && !matches!(grid_target(target.clone())?, GridTarget::Combined { .. }) {
+        return Err(unreadable(
+            what,
+            &"`fileB` names the file a combined target's `b` is read from, and a single \
+              field has no `b`",
+        ));
+    }
+    Ok((target, file_b))
+}
+
+/// What a `fileB` that is not a handle is refused with.
+const NOT_A_HANDLE: &str = "`fileB` is the `Handle` that `b` is read from";
+
 /// Read decode options the way the browser module does: `null` or left out is
 /// the default, and anything but an object is refused.
 fn decode_options(value: Option<serde_json::Value>) -> Result<DecodeOptions, RenderError> {
@@ -1443,10 +1497,11 @@ impl Handle {
         #[napi(ts_arg_type = "RenderOptions")] options: Unknown<'_>,
     ) -> napi::Result<RenderedGrid> {
         let throw = |e: RenderError| e.throw(&env);
-        let target = target_arg(&env, target, "target").map_err(throw)?;
+        let (target, file_b) = target_with_file(&env, target, "target").map_err(throw)?;
         let options =
             strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
-        self.render_grid(target, options).map_err(throw)
+        self.render_grid_with(file_b.as_ref(), target, options)
+            .map_err(throw)
     }
 
     /// Paint a `DisplayGrid` through the `renderGrid` pipeline (#1082). The
@@ -1484,7 +1539,8 @@ impl Handle {
         #[napi(ts_arg_type = "Polylines")] lines: Unknown<'_>,
     ) -> napi::Result<ProjectedOverlay> {
         let throw = |e: RenderError| e.throw(&env);
-        let target = target_arg(&env, target, "target").map_err(throw)?;
+        // A combined target projects onto `a`'s grid, wherever `b` is read.
+        let (target, _) = target_with_file(&env, target, "target").map_err(throw)?;
         let options =
             strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         let lines = object_arg(&env, lines, "polylines").map_err(throw)?;
@@ -1504,15 +1560,20 @@ impl Handle {
         #[napi(ts_arg_type = "ContourSpacing | undefined | null")] spacing: Option<Unknown<'_>>,
     ) -> napi::Result<ProjectedOverlay> {
         let throw = |e: RenderError| e.throw(&env);
-        let target = target_arg(&env, target, "target").map_err(throw)?;
+        let (target, file_b) = target_with_file(&env, target, "target").map_err(throw)?;
         let options =
             strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
         let spacing = spacing
             .map(|s| strict_object_arg::<ContourSpacing>(&env, s, "contour spacing"))
             .transpose()
             .map_err(throw)?;
-        self.project_contours(target, options, spacing.and_then(|s| s.interval))
-            .map_err(throw)
+        self.project_contours_with(
+            file_b.as_ref(),
+            target,
+            options,
+            spacing.and_then(|s| s.interval),
+        )
+        .map_err(throw)
     }
 
     /// Arrows for a vector field built from two messages, or two slices of a
@@ -1553,10 +1614,11 @@ impl Handle {
         py: u32,
     ) -> napi::Result<Option<ProbeResult>> {
         let throw = |e: RenderError| e.throw(&env);
-        let target = target_arg(&env, target, "target").map_err(throw)?;
+        let (target, file_b) = target_with_file(&env, target, "target").map_err(throw)?;
         let options =
             strict_object_arg::<RenderOptions>(&env, options, "options object").map_err(throw)?;
-        self.probe_pixel(target, options, px, py).map_err(throw)
+        self.probe_pixel_with(file_b.as_ref(), target, options, px, py)
+            .map_err(throw)
     }
 
     /// Each row's mean over longitude, against latitude (#240). Refused for a
@@ -1570,8 +1632,26 @@ impl Handle {
         #[napi(ts_arg_type = "GridTarget")] target: Unknown<'_>,
     ) -> napi::Result<LineResult> {
         let throw = |e: RenderError| e.throw(&env);
-        let target = target_arg(&env, target, "target").map_err(throw)?;
-        self.zonal_mean(target).map_err(throw)
+        let (target, file_b) = target_with_file(&env, target, "target").map_err(throw)?;
+        self.zonal_mean_with(file_b.as_ref(), target).map_err(throw)
+    }
+
+    /// Why field `a` of this handle and field `b` of `other` do not line up
+    /// cell for cell, in the words a combined map of the two is refused with;
+    /// `null` when they do (#1070). `other` may be this handle. Reads where
+    /// each field sits and decodes neither.
+    #[napi(js_name = "gridMismatch")]
+    pub fn grid_mismatch_for_js(
+        &self,
+        env: Env,
+        #[napi(ts_arg_type = "GridField")] a: Unknown<'_>,
+        other: &Handle,
+        #[napi(ts_arg_type = "GridField")] b: Unknown<'_>,
+    ) -> napi::Result<Option<String>> {
+        let throw = |e: RenderError| e.throw(&env);
+        let a = target_arg(&env, a, "field `a`").map_err(throw)?;
+        let b = target_arg(&env, b, "field `b`").map_err(throw)?;
+        self.grid_mismatch(a, other, b).map_err(throw)
     }
 
     /// One field as CSV, as its UTF-8 bytes to write straight to disk (#341):
@@ -2182,6 +2262,164 @@ impl Handle {
             )
             .into()),
         }
+    }
+}
+
+/// The pipeline twins for a combined target whose `b` is read from another
+/// handle (#1070). Each takes `file_b`, the handle a target's `fileB` named,
+/// and with none is the twin of its name without `_with`.
+impl Handle {
+    /// `render_grid`, with `b` read from `file_b` when given.
+    pub(crate) fn render_grid_with(
+        &self,
+        file_b: Option<&Handle>,
+        target: serde_json::Value,
+        options: RenderOptions,
+    ) -> Result<RenderedGrid, RenderError> {
+        let Some(file_b) = file_b else {
+            return self.render_grid(target, options);
+        };
+        self.across(file_b, target, "render_grid", |warps, a, b, op| {
+            across::render(warps, a, b, op, &options)
+        })
+    }
+
+    /// `project_contours`, with `b` read from `file_b` when given.
+    pub(crate) fn project_contours_with(
+        &self,
+        file_b: Option<&Handle>,
+        target: serde_json::Value,
+        options: RenderOptions,
+        interval: Option<f64>,
+    ) -> Result<ProjectedOverlay, RenderError> {
+        let Some(file_b) = file_b else {
+            return self.project_contours(target, options, interval);
+        };
+        self.across(file_b, target, "project_contours", |warps, a, b, op| {
+            across::contours(warps, a, b, op, &options, interval)
+        })
+    }
+
+    /// `probe_pixel`, with `b` read from `file_b` when given.
+    pub(crate) fn probe_pixel_with(
+        &self,
+        file_b: Option<&Handle>,
+        target: serde_json::Value,
+        options: RenderOptions,
+        px: u32,
+        py: u32,
+    ) -> Result<Option<ProbeResult>, RenderError> {
+        let Some(file_b) = file_b else {
+            return self.probe_pixel(target, options, px, py);
+        };
+        self.across(file_b, target, "probe_pixel", |warps, a, b, op| {
+            across::probe(warps, a, b, op, &options, (px, py))
+        })
+    }
+
+    /// `zonal_mean`, with `b` read from `file_b` when given.
+    pub(crate) fn zonal_mean_with(
+        &self,
+        file_b: Option<&Handle>,
+        target: serde_json::Value,
+    ) -> Result<LineResult, RenderError> {
+        let Some(file_b) = file_b else {
+            return self.zonal_mean(target);
+        };
+        self.across(file_b, target, "zonal_mean", |_, a, b, op| {
+            across::zonal_mean(a, b, op)
+        })
+    }
+
+    /// Read a combined target's `a` from this handle and its `b` from
+    /// `file_b`, and hand both to `run` with this handle's warp memo.
+    ///
+    /// The op is refused before either field is read, as a combine on one
+    /// handle refuses it. `b` is read first and its handle let go of before
+    /// this one is taken, so neither lock is held while the other is waited
+    /// on: `file_b` may be this handle.
+    fn across<T>(
+        &self,
+        file_b: &Handle,
+        target: serde_json::Value,
+        called: &str,
+        run: impl FnOnce(
+            &fieldglass::WarpMemo,
+            &across::Operand,
+            &across::Operand,
+            &str,
+        ) -> Result<T, RenderError>,
+    ) -> Result<T, RenderError> {
+        let GridTarget::Combined { a, b, op } = grid_target(target)? else {
+            return Err(unreadable(
+                "target",
+                &"`fileB` names the file a combined target's `b` is read from, and a single \
+                  field has no `b`",
+            ));
+        };
+        fieldglass::op_from_wire(&op).into_refusal()?;
+        let b = file_b.inner()?.read().operand(b, true, called)?;
+        let shared = self.inner()?;
+        let held = shared.read();
+        let a = held.operand(a, false, called)?;
+        run(held.warps()?, &a, &b, &op)
+    }
+
+    /// See `grid_mismatch_for_js`.
+    pub(crate) fn grid_mismatch(
+        &self,
+        a: serde_json::Value,
+        other: &Handle,
+        b: serde_json::Value,
+    ) -> Result<Option<String>, RenderError> {
+        let (a, b) = (grid_field(a)?, grid_field(b)?);
+        // One handle at a time, as `across` reads them.
+        let b = other.inner()?.read().placement(b)?;
+        let a = self.inner()?.read().placement(a)?;
+        Ok(across::aligned_or_why(&a, &b))
+    }
+}
+
+/// What a container answers for one field of a combined map read across two
+/// handles (#1070).
+impl Inner {
+    /// Field `field` as an operand; `kept` as `MessageStream::operand` takes
+    /// it. `called` names the call in the refusal of a field of the wrong
+    /// kind for this container.
+    fn operand(
+        &self,
+        field: GridField,
+        kept: bool,
+        called: &str,
+    ) -> Result<across::Operand, RenderError> {
+        match (self, field) {
+            (Inner::Grib1(h), GridField::Message(i)) => h.stream.operand(i, kept),
+            (Inner::Grib2(h), GridField::Message(i)) => h.stream.operand(i, kept),
+            (Inner::Netcdf(h), GridField::Slice(s)) => h.store()?.operand(&s, kept),
+            (Inner::Zarr(h), GridField::Slice(s)) => h.operand(&s, kept),
+            (inner, _) => Err(wrong_target(inner, called)),
+        }
+    }
+
+    /// Where field `field` sits, decoding nothing.
+    fn placement(&self, field: GridField) -> Result<across::Placement, RenderError> {
+        match (self, field) {
+            (Inner::Grib1(h), GridField::Message(i)) => h.stream.placement(i),
+            (Inner::Grib2(h), GridField::Message(i)) => h.stream.placement(i),
+            (Inner::Netcdf(h), GridField::Slice(s)) => h.store()?.placement(&s),
+            (Inner::Zarr(h), GridField::Slice(s)) => h.placement(&s),
+            (inner, _) => Err(wrong_target(inner, "grid_mismatch")),
+        }
+    }
+
+    /// The container's warp memo, which a map drawn on its grid goes through.
+    fn warps(&self) -> Result<&fieldglass::WarpMemo, RenderError> {
+        Ok(match self {
+            Inner::Grib1(h) => &h.stream.warps,
+            Inner::Grib2(h) => &h.stream.warps,
+            Inner::Netcdf(h) => &h.store()?.warps,
+            Inner::Zarr(h) => &h.warps,
+        })
     }
 }
 

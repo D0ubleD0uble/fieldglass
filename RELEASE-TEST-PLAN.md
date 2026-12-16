@@ -2046,6 +2046,48 @@ and a Zarr store folder whose name does not end in `.zarr`:
 
 ---
 
+## 36. Compare With… another open map, side by side or as a difference (#1070)
+
+`extension/src/test/suite/compare-maps.test.ts` holds, through the real
+command and pages, a difference across two files read at three cells against
+both files' own values, its Balance colors, a mismatched grid refused with its
+reason, and a projection, a zoom and a click passed between two maps side by
+side. What no test sees is the two maps laid out beside each other, how the
+quick picks read, and how it feels to pan one map and watch the other follow.
+
+**`F: extension/src/test/fixtures/ersst_v5_187001_cdf1.nc`**, and a copy of
+it saved as `ersst-copy.nc` in the same folder, and
+**`F: crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2`**.
+
+- [ ] **The list names each open map.** Open the ERSST file and draw `sst`.
+      Open the copy and draw `ssta`. Open the GRIB file. Back on the first
+      map, run *Compare With…*: the list offers *Another Field of This File…*,
+      then `ersst-copy.nc` with `ssta` and *On the same grid*, then the GRIB
+      file with a reason that starts *The two fields are on different grids*.
+      Failure looks like the GRIB map offered as on the same grid, or a map
+      missing from the list.
+- [ ] **A map on another grid is refused.** Pick the GRIB map, then
+      *Difference*: a notification says it can't be compared and why, and the
+      map is unchanged.
+- [ ] **priority** **Difference.** Run it again and pick `ersst-copy.nc`, then
+      *Difference (A − B)*: the map redraws in Balance, centered on 0, and the
+      status line names the copy. Click a point: the readout is the `sst` value
+      there minus the `ssta` value, which you can check by clicking the same
+      point on the copy. Draw `sst` on the copy: the first map redraws near 0
+      everywhere. Close the copy: the first map shows `sst` alone again, with a
+      notification saying why.
+- [ ] **priority** **Side by side.** Open the copy again and draw `ssta`. On
+      the first map run *Compare With…*, pick the copy, then *Side by Side*:
+      the copy opens beside it, and the focus stays on the first map. Pick
+      Equirectangular on one map, zoom with the wheel and drag to pan: the
+      other follows each time, to the same window. Click a point on either map:
+      both readouts show the same grid cell. Failure looks like the two windows
+      drifting apart, or one map redrawing over and over.
+- [ ] **Stop Comparing.** Run *Compare With…* and pick *Stop Comparing*: a
+      zoom on one map no longer moves the other.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

@@ -28,7 +28,9 @@ use napi::bindgen_prelude::{
 use napi::{Env, JsValue, Task, ValueType};
 use napi_derive::napi;
 
-use crate::handle::{object_arg, object_arg_or_absent, strict_object_arg, target_arg};
+use crate::handle::{
+    object_arg, object_arg_or_absent, strict_object_arg, target_arg, target_with_file,
+};
 use crate::{
     ContourSpacing, Handle, LineResult, ProbeResult, ProjectedOverlay, ProjectedVectors,
     RenderError, RenderOptions, RenderedGrid, VectorPair,
@@ -40,6 +42,8 @@ enum OffThreadCall {
     RenderGrid {
         target: serde_json::Value,
         options: RenderOptions,
+        /// The handle a combined target's `b` is read from (#1070), shared.
+        file_b: Option<Handle>,
     },
     ProjectOverlay {
         target: serde_json::Value,
@@ -51,6 +55,7 @@ enum OffThreadCall {
         target: serde_json::Value,
         options: RenderOptions,
         interval: Option<f64>,
+        file_b: Option<Handle>,
     },
     ProjectVectors {
         pair: VectorPair,
@@ -61,9 +66,11 @@ enum OffThreadCall {
         options: RenderOptions,
         px: u32,
         py: u32,
+        file_b: Option<Handle>,
     },
     ZonalMean {
         target: serde_json::Value,
+        file_b: Option<Handle>,
     },
     DecodeLine {
         line: serde_json::Value,
@@ -113,16 +120,22 @@ fn optional<'a>(args: &[Unknown<'a>], i: usize) -> napi::Result<Option<Unknown<'
 impl OffThreadCall {
     /// Read `method`'s arguments as its synchronous method reads them.
     fn read(env: &Env, method: &str, args: &[Unknown<'_>]) -> Result<Self, RenderError> {
-        let target = |i| target_arg(env, arg(env, args, i)?, "target");
+        let target = |i| target_with_file(env, arg(env, args, i)?, "target");
         let options =
             |i| strict_object_arg::<RenderOptions>(env, arg(env, args, i)?, "options object");
         Ok(match method {
-            "renderGrid" => Self::RenderGrid {
-                target: target(0)?,
-                options: options(1)?,
-            },
+            "renderGrid" => {
+                let (target, file_b) = target(0)?;
+                Self::RenderGrid {
+                    target,
+                    options: options(1)?,
+                    file_b,
+                }
+            }
             "projectOverlay" => {
-                let (target, options) = (target(0)?, options(1)?);
+                // A combined target projects onto `a`'s grid, wherever `b` is
+                // read.
+                let ((target, _), options) = (target(0)?, options(1)?);
                 let lines: crate::Polylines<'_> = object_arg(env, arg(env, args, 2)?, "polylines")?;
                 Self::ProjectOverlay {
                     target,
@@ -132,7 +145,7 @@ impl OffThreadCall {
                 }
             }
             "projectContours" => {
-                let (target, options) = (target(0)?, options(1)?);
+                let ((target, file_b), options) = (target(0)?, options(1)?);
                 let spacing = optional(args, 2)?
                     .map(|s| strict_object_arg::<ContourSpacing>(env, s, "contour spacing"))
                     .transpose()?;
@@ -140,19 +153,27 @@ impl OffThreadCall {
                     target,
                     options,
                     interval: spacing.and_then(|s| s.interval),
+                    file_b,
                 }
             }
             "projectVectors" => Self::ProjectVectors {
                 pair: strict_object_arg(env, arg(env, args, 0)?, "vector pair")?,
                 options: options(1)?,
             },
-            "probePixel" => Self::ProbePixel {
-                target: target(0)?,
-                options: options(1)?,
-                px: u32::from_unknown(arg(env, args, 2)?)?,
-                py: u32::from_unknown(arg(env, args, 3)?)?,
-            },
-            "zonalMean" => Self::ZonalMean { target: target(0)? },
+            "probePixel" => {
+                let (target, file_b) = target(0)?;
+                Self::ProbePixel {
+                    target,
+                    options: options(1)?,
+                    px: u32::from_unknown(arg(env, args, 2)?)?,
+                    py: u32::from_unknown(arg(env, args, 3)?)?,
+                    file_b,
+                }
+            }
+            "zonalMean" => {
+                let (target, file_b) = target(0)?;
+                Self::ZonalMean { target, file_b }
+            }
             "decodeLine" => Self::DecodeLine {
                 line: object_arg(env, arg(env, args, 0)?, "line")?,
                 options: object_arg_or_absent(env, optional(args, 1)?, "options object")?,
@@ -181,7 +202,11 @@ impl OffThreadCall {
     fn run(self, handle: &Handle) -> Result<OffThreadResult, RenderError> {
         use Either6 as R;
         Ok(match self {
-            Self::RenderGrid { target, options } => R::A(handle.render_grid(target, options)?),
+            Self::RenderGrid {
+                target,
+                options,
+                file_b,
+            } => R::A(handle.render_grid_with(file_b.as_ref(), target, options)?),
             Self::ProjectOverlay {
                 target,
                 options,
@@ -192,15 +217,19 @@ impl OffThreadCall {
                 target,
                 options,
                 interval,
-            } => R::B(handle.project_contours(target, options, interval)?),
+                file_b,
+            } => R::B(handle.project_contours_with(file_b.as_ref(), target, options, interval)?),
             Self::ProjectVectors { pair, options } => R::C(handle.project_vectors(pair, options)?),
             Self::ProbePixel {
                 target,
                 options,
                 px,
                 py,
-            } => R::D(handle.probe_pixel(target, options, px, py)?),
-            Self::ZonalMean { target } => R::E(handle.zonal_mean(target)?),
+                file_b,
+            } => R::D(handle.probe_pixel_with(file_b.as_ref(), target, options, px, py)?),
+            Self::ZonalMean { target, file_b } => {
+                R::E(handle.zonal_mean_with(file_b.as_ref(), target)?)
+            }
             Self::DecodeLine { line, options } => R::E(handle.decode_line(line, options)?),
             Self::DecodeLineCombined { line, options } => {
                 R::E(handle.decode_line_combined(line, options)?)
@@ -318,8 +347,15 @@ pub(crate) fn run_for_test(
     flag: &CancelFlag,
 ) -> Result<OffThreadResult, RenderError> {
     let call = match method {
-        "renderGrid" => OffThreadCall::RenderGrid { target, options },
-        "zonalMean" => OffThreadCall::ZonalMean { target },
+        "renderGrid" => OffThreadCall::RenderGrid {
+            target,
+            options,
+            file_b: None,
+        },
+        "zonalMean" => OffThreadCall::ZonalMean {
+            target,
+            file_b: None,
+        },
         other => panic!("no test call for {other}"),
     };
     let mut task = OffThread {
@@ -419,6 +455,7 @@ mod tests {
             handle: handle.share().unwrap(),
             call: Some(OffThreadCall::ZonalMean {
                 target: serde_json::json!(0),
+                file_b: None,
             }),
             flag: CancelFlag::new(),
         };

@@ -192,6 +192,10 @@ export interface ViewRecord {
     pausedRange?: number[];
     pausedPage?: number;
     focusAfterPick?: boolean;
+    /** A difference with another open map that Compare With… chose (#1070):
+     *  the operation, the host's name for that map, and the words the page
+     *  names it by. Not part of a view: it names a panel, not a file. */
+    compareWith?: { op: string; view: string; caption: string };
   };
 }
 

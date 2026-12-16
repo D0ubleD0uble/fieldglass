@@ -443,6 +443,10 @@ export interface RequestedField {
   /** What Rust's default-palette rule reads of `target` (#1972), so a
    *  contour run and a probe take the range the map was drawn with. */
   palette: PaletteSubject;
+  /** Why `target` can't be read: the other map a difference is drawn with
+   *  is gone (#1070). A contour, a probe and a zonal mean are refused with
+   *  it. */
+  refused?: string;
 }
 
 /** One render panel, as {@link PanelRequest}s are served for it. A GRIB
@@ -466,6 +470,11 @@ export interface PanelSubject {
   withheld(): string | null;
   /** The field `req` names. */
   field(req: FieldRequest): RequestedField;
+  /** The field the panel shows now, which another map compares with, and
+   *  how a list names it (#1070); `null` while none is drawn. */
+  drawn?(): { field: GridField; label: string } | null;
+  /** What a list of maps names this one by: its file's name (#1070). */
+  mapName?(): string;
   /** The arrows of a u/v pair. A GRIB panel's only. */
   vectors?(reader: Handle, req: VectorRequest, signal: AbortSignal): Promise<VectorResultReply>;
   /** The line through a probed cell. A slice panel's only. */

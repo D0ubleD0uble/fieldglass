@@ -19,8 +19,15 @@ export interface CombinedFields {
   op: string
 }
 
+/** Two fields of two files combined as {@link CombinedFields} are (#1070):
+ *  `a` of the handle called, and `b` of `fileB`, another file on the same
+ *  grid. */
+export interface CombinedFiles extends CombinedFields {
+  fileB: Handle
+}
+
 /** What the map pipeline draws: one field, or two combined. */
-export type GridTarget = GridField | CombinedFields
+export type GridTarget = GridField | CombinedFields | CombinedFiles
 
 /** Two lines combined point by point under `op`, as `decodeLineCombined`
  *  reads them: the line through a combined map. `readB` is `"held"` when the
