@@ -176,6 +176,7 @@ pub(crate) const DATA_NOTICES: &[DataNotice] = &[
             "fieldglass-grib2/src/tables_wmo.rs",
             "fieldglass-grib2/src/tables_cct.rs",
             "fieldglass-grib2/src/tables_constituent.rs",
+            "fieldglass-grib2/src/template_ranges.rs",
             "fieldglass-grib1/src/tables_cct.rs",
             "fieldglass-core/src/center_tables.rs",
         ],

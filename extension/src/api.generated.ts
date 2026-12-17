@@ -874,6 +874,12 @@ export type ApiError =
      * Empty when read from an error written before it existed.
      */
     location: ErrorLocation;
+    /**
+     * The `id` of the rule this refusal cites, to
+     * look up in `rules`; `null` when it cites none
+     * (ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).
+     */
+    rule: string | null;
   }
   /**
    * A message index outside `0..count()`.

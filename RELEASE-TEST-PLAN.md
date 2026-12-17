@@ -2268,6 +2268,14 @@ sounding (it starts with a bulletin heading, so copy it from its first
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
+  the extension does not call `findings()` or `validate_grib2` yet, and a
+  refused file shows the same error as before, now with a `rule` key the
+  extension does not read. `crates/fieldglass-grib2/tests/validator.rs`
+  checks every rule against a committed fixture and eccodes' `grib_dump -O`,
+  and the conformance case `grib2_rule/0/decode` holds both hosts to the
+  thrown error's `rule`.
+
 - **#1997, BUFR through `Session`, the Node addon and `@fieldglass/wasm/full`.**
   API only: the extension has no BUFR page yet (#1998), so a BUFR file still
   opens nowhere in VS Code. `crates/fieldglass/tests/bufr_session.rs` checks

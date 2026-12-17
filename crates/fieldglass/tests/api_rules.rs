@@ -1040,7 +1040,11 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Error>("Error", r#"{"code":"no_such_message","index":1,"count":0}"#);
     round_trip::<Error>(
         "Error",
-        r#"{"code":"decode","detail":"x","location":{"messageIndex":1,"fieldInMessage":2,"byteOffset":2154,"section":7,"template":"5.0","variable":null}}"#,
+        r#"{"code":"decode","detail":"x","location":{"messageIndex":1,"fieldInMessage":2,"byteOffset":2154,"section":7,"template":"5.0","variable":null},"rule":null}"#,
+    );
+    round_trip::<Error>(
+        "Error",
+        r#"{"code":"decode","detail":"x","location":{"messageIndex":0,"fieldInMessage":null,"byteOffset":176,"section":6,"template":null,"variable":null},"rule":"grib2.bitmap.length"}"#,
     );
     round_trip::<Error>(
         "Error",
