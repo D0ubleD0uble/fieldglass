@@ -1119,7 +1119,9 @@ const DETECT_PREFIX: usize = 8;
 /// a classic NetCDF version. `read_head` rather than a fixed read, so a
 /// source shorter than that says "no container" instead of "short read". An
 /// HDF5 signature after a userblock (#936) is past the prefix. Its offsets
-/// are a fixed handful, so this is a few small reads, not a scan.
+/// are a fixed handful, so this is a few small reads, not a scan. A file that
+/// is none of those has its first `DETECT_WINDOW` bytes read once, for a
+/// GRIB or BUFR message behind a WMO bulletin heading (#1998).
 #[cfg(any(
     feature = "grib1",
     feature = "grib2",
@@ -1131,10 +1133,17 @@ fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
     let head = read_head(source, 0, DETECT_PREFIX)?;
     let format = detect_from_bytes(&head);
     drop(head);
-    if format == CoreFormat::Unknown && fieldglass_core::find_hdf5_signature(source)?.is_some() {
+    if format != CoreFormat::Unknown {
+        return Ok(format);
+    }
+    if fieldglass_core::find_hdf5_signature(source)?.is_some() {
         return Ok(CoreFormat::NetCdf);
     }
-    Ok(format)
+    // A GRIB or BUFR message behind WMO bulletin framing (#1998) is only
+    // found by reading the whole window detection looks at. Only a file
+    // that is nothing else by now pays for that read.
+    let window = read_head(source, 0, fieldglass_core::DETECT_WINDOW)?;
+    Ok(detect_from_bytes(&window))
 }
 
 /// One slice's placement: the grid, its storage order, and its raster shape.
@@ -3312,7 +3321,10 @@ impl Session {
     /// The format is detected from the first eight bytes, which is all
     /// [`detect_from_bytes`] needs to tell a GRIB edition or a classic NetCDF
     /// file; an HDF5 signature after a userblock is looked for at the few
-    /// offsets it may sit at. Opening costs those small reads and not the file.
+    /// offsets it may sit at. Only when none of those match are the first
+    /// [`DETECT_WINDOW`](fieldglass_core::DETECT_WINDOW) bytes read, for a
+    /// GRIB or BUFR message behind a WMO bulletin heading. Opening costs those
+    /// small reads and not the file.
     ///
     /// # Files, not stores
     ///

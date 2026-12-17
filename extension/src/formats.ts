@@ -52,7 +52,7 @@ export const SUPPORTED_FORMATS: readonly SupportedFormat[] = [
   {
     name: "BUFR editions 3 and 4",
     extensions: [".bufr", ".bfr"],
-    note: "observations and tracks, read as reports; the file must start with its first message, not a bulletin heading",
+    note: "observations and tracks, read as reports",
     editor: "viewer",
     shortName: "BUFR",
   },

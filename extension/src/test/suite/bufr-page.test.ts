@@ -235,14 +235,6 @@ function fixture(name: string): Buffer {
   return fs.readFileSync(file);
 }
 
-/** A fixture from its first `BUFR` on: the DWD files carry a WMO bulletin
- *  heading before it, which detection doesn't read past (ADR-0020). */
-function fromFirstMessage(bytes: Buffer): Buffer {
-  const at = bytes.indexOf("BUFR");
-  assert.ok(at >= 0, "the fixture holds a message");
-  return bytes.subarray(at);
-}
-
 /** Draw `element` (`"12101:1"`) and wait until the page has shown it. */
 async function draw(page: BufrPage, element: string): Promise<{ drawn: Msg; state: BufrState }> {
   const from = page.sent.length;
@@ -263,7 +255,11 @@ suite("A BUFR file in the editor (#1998)", function () {
   this.timeout(120_000);
 
   test("DWD SYNOP: the messages and subsets, a subset's values, temperature at the stations", async () => {
-    const page = await openBufr("dwd_synop.bufr", fromFirstMessage(fixture("dwd_synop.bufr")));
+    // As committed: WMO bulletin headings, four of them NIL bulletins, come
+    // before the first `BUFR` at byte 233 (#1998).
+    const bytes = fixture("dwd_synop.bufr");
+    assert.strictEqual(bytes.indexOf("BUFR"), 233);
+    const page = await openBufr("dwd_synop.bufr", bytes);
     try {
       const report = await page.next("report", 0);
       assert.ok(report.report, `the first report: ${report.error}`);
@@ -330,7 +326,7 @@ suite("A BUFR file in the editor (#1998)", function () {
   });
 
   test("TEMP: a sounding's replication shows as nested rows; one station is drawn", async () => {
-    const page = await openBufr("dwd_temp.bufr", fromFirstMessage(fixture("dwd_temp.bufr")));
+    const page = await openBufr("dwd_temp.bufr", fixture("dwd_temp.bufr"));
     try {
       await page.next("report", 0);
       const s = await page.read();
@@ -369,7 +365,7 @@ suite("A BUFR file in the editor (#1998)", function () {
   });
 
   test("a truncated file lists its damaged message with the reason", async () => {
-    const page = await openBufr("cut.bufr", fromFirstMessage(fixture("dwd_temp.bufr")).subarray(0, 1000));
+    const page = await openBufr("cut.bufr", fixture("dwd_temp.bufr").subarray(0, 1000));
     try {
       const s = await page.read();
       assert.strictEqual(s.messages.length, 1);
