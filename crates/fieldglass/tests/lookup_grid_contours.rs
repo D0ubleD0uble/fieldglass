@@ -123,7 +123,14 @@ fn source_view_contours_on_a_lookup_grid_keep_their_fractional_positions() {
                     &values,
                     source.ni,
                     source.nj,
-                    source.scan.flips_source_rows(requested_flip),
+                    source
+                        .scan
+                        .source_rows(if requested_flip {
+                            fieldglass_core::RowOrder::Reversed
+                        } else {
+                            fieldglass_core::RowOrder::AsGiven
+                        })
+                        .is_reversed(),
                 );
                 let what = format!("{file} {var} (flip_y {requested_flip})");
                 let free = fieldglass::render::contour_polylines(&source, &values, &options, None)

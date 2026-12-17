@@ -965,7 +965,7 @@ pub fn colormaps() -> Vec<ColormapInfo> {
             name: c.name().to_string(),
             label: c.label().to_string(),
             kind: c.kind().as_str().to_string(),
-            stops: c.css_stops(COLORMAP_STOPS, false),
+            stops: c.css_stops(COLORMAP_STOPS, fieldglass::RampOrder::Forward),
         })
         .collect()
 }
@@ -1003,7 +1003,7 @@ fn compile_color_table(text: &str) -> Result<ParsedColorTable, RenderError> {
     let table = fieldglass::parse_cpt(text).map_err(|e| Error::invalid_option(e.to_string()))?;
     let colormap = table.to_colormap("imported", "Imported");
     Ok(ParsedColorTable {
-        stops: colormap.css_stops(COLORMAP_STOPS, false),
+        stops: colormap.css_stops(COLORMAP_STOPS, fieldglass::RampOrder::Forward),
         table: table.lut().to_vec(),
         slices: u32::try_from(table.slice_count()).unwrap_or(u32::MAX),
     })
@@ -4333,7 +4333,7 @@ fn render_over(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale.is_logarithmic(),
+        resolved.scale,
     )?;
     let Projected {
         values,
@@ -4358,23 +4358,25 @@ fn render_over(
         ))
         .into());
     }
-    let flip_y = if resolved.paints_the_source() {
-        source
-            .scan
-            .flips_source_rows(resolved.orientation.is_flipped())
+    let rows = if resolved.paints_the_source() {
+        source.scan.source_rows(resolved.orientation.rows())
     } else {
-        resolved.orientation.is_flipped()
+        resolved.orientation.rows()
     };
 
     let (paint_min, paint_max) = range.paint_domain();
     let (rgba, counts) = fieldglass::Palette::build(
         &resolved.colormap,
-        resolved.reverse_colormap,
+        if resolved.reverse_colormap {
+            fieldglass::RampOrder::Reversed
+        } else {
+            fieldglass::RampOrder::Forward
+        },
         paint_min,
         paint_max,
         resolved.scale,
     )
-    .paint_counted(&values, Some(&mask), width, height, flip_y);
+    .paint_counted(&values, Some(&mask), width, height, rows);
     // `Palette::paint` answers an empty buffer for a raster whose byte count
     // this target cannot address, so a `RenderedGrid` could otherwise carry
     // dimensions with no pixels behind them — and `new ImageData(rgba, width,
@@ -4552,7 +4554,7 @@ struct Placed {
     /// Raster rows.
     nj: u32,
     /// The storage order the display consults — only
-    /// `Scan::flips_source_rows` and the combine gate read it.
+    /// `Scan::source_rows` and the combine gate read it.
     scan: Scan,
     /// What the picker caption calls the family: the name the file declares,
     /// which the geometry deliberately collapses (a reduced grid arrives as its
@@ -5092,7 +5094,10 @@ mod color_table_tests {
         let resolved = ResolvedOptions::parse(&engine_options(&o).expect("the options read"))
             .expect("the table resolves");
         assert_eq!(
-            resolved.colormap.lut(false).as_slice(),
+            resolved
+                .colormap
+                .lut(fieldglass::RampOrder::Forward)
+                .as_slice(),
             parsed.table.as_slice()
         );
     }
@@ -5775,7 +5780,12 @@ mod overlay_projection_tests {
             global_latlon(Scan::new(false, j_scans_positive, false))
                 .source()
                 .scan
-                .flips_source_rows(toggle)
+                .source_rows(if toggle {
+                    fieldglass::RowOrder::Reversed
+                } else {
+                    fieldglass::RowOrder::AsGiven
+                })
+                .is_reversed()
         };
 
         // North→south scan (jScansPositively = 0): row 0 is already north, so
@@ -8824,7 +8834,10 @@ mod planar_geolocation_tests {
             runs.seg_lengths.iter().all(|&n| n == 2),
             "each contour segment projects as its own two-vertex run"
         );
-        let flip = placed.scan.flips_source_rows(false);
+        let flip = placed
+            .scan
+            .source_rows(fieldglass::RowOrder::AsGiven)
+            .is_reversed();
         let pixel_of = |(fi, fj): (f64, f64)| {
             let row = if flip { (nj - 1) as f64 - fj } else { fj };
             (fi + 0.5, row + 0.5)
@@ -10028,7 +10041,11 @@ mod curvilinear_render_tests {
         let scan = decoded(&file, var, y, x, &indices);
         assert_eq!(scan, decoded(&twin, twin_var, 0, 1, &twin_indices));
         assert_eq!(scan, Scan::new(false, true, false), "south to north");
-        assert!(scan.flips_source_rows(false), "so the source view turns it");
+        assert!(
+            scan.source_rows(fieldglass::RowOrder::AsGiven)
+                .is_reversed(),
+            "so the source view turns it"
+        );
     }
 
     /// Each cell is placed at the coordinates its own file gives it.
@@ -10200,7 +10217,10 @@ mod curvilinear_render_tests {
         assert!(meta.scan.j_positive, "the window's rows run south to north");
         let placed = handle.slice_placed(var, y, x).expect("the slice places");
         assert!(
-            placed.scan.flips_source_rows(false),
+            placed
+                .scan
+                .source_rows(fieldglass::RowOrder::AsGiven)
+                .is_reversed(),
             "so the source view flips to face north-up"
         );
 
@@ -10209,7 +10229,13 @@ mod curvilinear_render_tests {
         let (meta, _, _) = handle.slice_georef(var, y, x).expect("resolves");
         assert!(!meta.scan.j_positive, "north-first already");
         let placed = handle.slice_placed(var, y, x).expect("the slice places");
-        assert!(!placed.scan.flips_source_rows(false), "so it is left alone");
+        assert!(
+            !placed
+                .scan
+                .source_rows(fieldglass::RowOrder::AsGiven)
+                .is_reversed(),
+            "so it is left alone"
+        );
     }
 
     /// Bilinear is refused on a lookup grid rather than blending across a fold.

@@ -461,6 +461,10 @@ pub use fieldglass_core::colormap::{Colormap, PALETTE_LUT_LEN, Palette, colormap
 /// [`WarpOptions`] take (#1075).
 #[cfg(feature = "render")]
 pub use fieldglass_core::warp::Resampling;
+/// The orders a [`Palette`] paints in: which way its ramp runs, and which row
+/// of the values goes on top (#1075).
+#[cfg(feature = "render")]
+pub use fieldglass_core::{RowOrder, colormap::RampOrder};
 // Not advertised API: it exists so the napi and wasm hosts, which depend only
 // on this crate, quote a name the way the engine does (#1659). Its output is
 // wording for a message, not a format.

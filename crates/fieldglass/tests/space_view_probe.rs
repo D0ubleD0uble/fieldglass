@@ -70,7 +70,8 @@ fn probe_cell(source: &Source<'_>, values: &[Option<f64>], i: u32, j: u32) -> Pi
     assert_eq!(options.projection, fieldglass::Projection::Source);
     let py = if source
         .scan
-        .flips_source_rows(options.orientation.is_flipped())
+        .source_rows(options.orientation.rows())
+        .is_reversed()
     {
         source.nj - 1 - j
     } else {

@@ -5501,7 +5501,7 @@ impl Session {
     /// stored south-to-north (`jScansPositively`) arrives upside down on a
     /// canvas whose first row is the top; [`Orientation::NorthUp`] therefore
     /// turns it over, and [`Orientation::Flipped`] asks for the other one. This
-    /// is the same question [`Scan::flips_source_rows`] answers for
+    /// is the same question [`Scan::source_rows`] answers for
     /// [`crate::render::probe_pixel`] and [`crate::render::overlay_polylines`],
     /// asked here so all three agree about which row a pixel is (#573). A host
     /// that composed the scan itself before calling this would flip twice;
@@ -5996,7 +5996,7 @@ fn trace_contours(
         options.min,
         options.max,
         options.center,
-        options.scale.is_logarithmic(),
+        options.scale,
     )?;
     let chosen: Vec<f64> = if levels.is_empty() {
         match range.used() {
@@ -6308,16 +6308,16 @@ fn build_palette(
     PALETTE_BUILDS.with(|n| n.set(n.get() + 1));
     let colormap = options.resolved_colormap()?;
     let scale = options.scale;
-    let range = crate::color_range(
-        extremes,
-        options.min,
-        options.max,
-        options.center,
-        scale.is_logarithmic(),
-    )?;
+    let range = crate::color_range(extremes, options.min, options.max, options.center, scale)?;
     let (min, max) = range.paint_domain();
     Ok((
-        Palette::build(&colormap, options.reversed, min, max, scale),
+        Palette::build(
+            &colormap,
+            crate::render::ramp_order(options.reversed),
+            min,
+            max,
+            scale,
+        ),
         range,
     ))
 }
@@ -6347,10 +6347,7 @@ fn paint_cells(
     }
     let (palette, range) = build_palette(extremes, options)?;
     let values = field.values.to_f64();
-    let flip = field
-        .georef
-        .scan
-        .flips_source_rows(orientation.is_flipped());
+    let flip = field.georef.scan.source_rows(orientation.rows());
     let (rgba, counts) = palette.paint_counted(&values, Some(field.mask), field.ni, field.nj, flip);
     // `paint` answers an empty buffer for a raster whose byte count this
     // target cannot address (`usize` is 32 bits on wasm32, the host this

@@ -2930,7 +2930,7 @@ impl LonLatBox {
 /// * Only two questions need it, one flag each — reprojection eligibility reads
 ///   [`i_negative`](Self::i_negative), and which way up to draw the source view
 ///   reads [`j_positive`](Self::j_positive) — so a parameter is the honest
-///   shape. [`GridGeometry::reprojectable`] and [`Self::flips_source_rows`] are
+///   shape. [`GridGeometry::reprojectable`] and [`Self::source_rows`] are
 ///   those two questions.
 ///
 /// The flags describe the raster a decoder **returns**, not the raw GDS byte
@@ -2985,18 +2985,49 @@ impl Scan {
         Self::new(false, false, false)
     }
 
-    /// Whether painting the source grid at one pixel per grid point has to flip
-    /// the rows, given the flip the caller asked for.
+    /// The order to paint the source grid's rows in, at one pixel per grid
+    /// point, given the order the caller asked of a north-up picture.
     ///
     /// The source view paints grid point `(i, j)` at pixel `(i, j)`, so a
     /// [`j_positive`](Self::j_positive) grid — row 0 southernmost — arrives
-    /// upside down on a canvas whose first row is the top. Flipping it is what
-    /// makes north up (#286), and the caller's own request composes with it:
-    /// asking for a flipped view of an already-flipped grid is the grid as
-    /// stored.
+    /// upside down on a canvas whose first row is the top. Reversing it is
+    /// what makes north up (#286), and the caller's own request composes with
+    /// it: asking for a reversed view of an already-reversed grid is the grid
+    /// as stored. It took the request as a `bool` before #1075.
     #[must_use]
-    pub const fn flips_source_rows(self, requested_flip: bool) -> bool {
-        requested_flip ^ self.j_positive
+    pub const fn source_rows(self, requested: RowOrder) -> RowOrder {
+        match (requested, self.j_positive) {
+            (RowOrder::AsGiven, false) | (RowOrder::Reversed, true) => RowOrder::AsGiven,
+            (RowOrder::AsGiven, true) | (RowOrder::Reversed, false) => RowOrder::Reversed,
+        }
+    }
+}
+
+/// The order a raster's rows are painted in: as the values give them, first
+/// row at the top, or reversed, last row at the top (#1075).
+///
+/// What [`colormap::Palette::paint`](crate::colormap::Palette::paint) and
+/// [`project_polylines`](crate::overlay::project_polylines) take where they
+/// took a `flip_y: bool`, `true` being [`Reversed`](Self::Reversed). It says
+/// nothing about north: [`Scan::source_rows`] turns a request about the
+/// picture into this, from the grid's own scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum RowOrder {
+    /// The first row of values is the top row of the raster. The default.
+    #[default]
+    AsGiven,
+    /// The last row of values is the top row of the raster.
+    Reversed,
+}
+
+impl RowOrder {
+    /// Whether this is [`Reversed`](Self::Reversed).
+    #[must_use]
+    pub const fn is_reversed(self) -> bool {
+        matches!(self, Self::Reversed)
     }
 }
 
@@ -4276,18 +4307,30 @@ mod grid_questions_tests {
     fn a_south_to_north_scan_is_what_flips_the_source_view() {
         // North-down: the canvas order is already the grid order, so only the
         // caller's own request moves it.
-        assert!(!Scan::north_down().flips_source_rows(false));
-        assert!(Scan::north_down().flips_source_rows(true));
+        assert!(
+            !Scan::north_down()
+                .source_rows(crate::RowOrder::AsGiven)
+                .is_reversed()
+        );
+        assert!(
+            Scan::north_down()
+                .source_rows(crate::RowOrder::Reversed)
+                .is_reversed()
+        );
         // South-to-north: row 0 is the southernmost, so it arrives upside down
         // and the flip is what makes north up. Asking for a flipped view of it
         // is the grid as stored.
         let up = Scan::new(false, true, false);
-        assert!(up.flips_source_rows(false));
-        assert!(!up.flips_source_rows(true));
+        assert!(up.source_rows(crate::RowOrder::AsGiven).is_reversed());
+        assert!(!up.source_rows(crate::RowOrder::Reversed).is_reversed());
         // The other two flags never reach this answer.
         assert_eq!(
-            Scan::new(true, false, true).flips_source_rows(false),
-            Scan::north_down().flips_source_rows(false)
+            Scan::new(true, false, true)
+                .source_rows(crate::RowOrder::AsGiven)
+                .is_reversed(),
+            Scan::north_down()
+                .source_rows(crate::RowOrder::AsGiven)
+                .is_reversed()
         );
     }
 

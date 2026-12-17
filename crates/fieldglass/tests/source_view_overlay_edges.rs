@@ -430,7 +430,10 @@ fn a_grid_point_is_drawn_in_the_middle_of_its_cell() {
     let source = field.source();
     let geometry = source.geometry.as_ref().expect("placed");
     let (ni, nj) = (source.ni, source.nj);
-    let flip = source.scan.flips_source_rows(false);
+    let flip = source
+        .scan
+        .source_rows(fieldglass_core::RowOrder::AsGiven)
+        .is_reversed();
     let middle = |i: u32, j: u32| {
         let row = if flip { nj - 1 - j } else { j };
         (f64::from(i) + 0.5, f64::from(row) + 0.5)

@@ -451,6 +451,19 @@ const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
          `WarpOptions` (#1075)",
     ),
     (
+        "RowOrder",
+        Class::Engine,
+        "the row order `paint` and `project_polylines` draw in, the raw order a \
+         host composes from `Orientation` and the source scan; read in Rust, \
+         never sent (#1075)",
+    ),
+    (
+        "RampOrder",
+        Class::Engine,
+        "which end of a ramp the low values take, for the `Palette` and \
+         `colormap` builders; the wire option stays a `bool` (#1075)",
+    ),
+    (
         "UnknownName",
         Class::Engine,
         "a string option that names nothing, with the nearest name; a host \
