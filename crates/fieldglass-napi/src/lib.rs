@@ -1018,6 +1018,41 @@ pub struct CombineOpInfo {
     pub label: String,
 }
 
+/// Every finding a GRIB2 file gives, read past each message the reader
+/// refuses (ADR-0022, #2004): `fieldglass::validate_grib2`. For a file
+/// `open` refuses at its first bad message. A message refused at its
+/// structure is stepped over to the next, and the finding says where reading
+/// resumed; every field is decoded, and a field the reader refuses is a
+/// `fatal` finding. Bytes that hold no edition-2 message give a finding for
+/// the bytes outside any message, and one for each GRIB header of another
+/// edition there. The browser module's `validateGrib2`.
+#[napi(js_name = "validateGrib2", ts_return_type = "Finding[]")]
+pub fn validate_grib2_for_js(
+    env: Env,
+    bytes: napi::bindgen_prelude::Uint8Array,
+) -> napi::Result<serde_json::Value> {
+    validate_grib2(bytes.to_vec()).map_err(|e| e.throw(&env))
+}
+
+/// See `validate_grib2_for_js`.
+pub(crate) fn validate_grib2(bytes: Vec<u8>) -> Result<serde_json::Value, RenderError> {
+    to_js(serde_json::to_value(fieldglass::validate_grib2(bytes)?))
+}
+
+/// Every rule a finding can cite, by `id`, each once: its title and the
+/// specification references it enforces (ADR-0022). Where a host looks up a
+/// `Finding`'s `rule`. `fieldglass::rules`, and the browser module's
+/// `rules()`.
+#[napi(js_name = "rules", ts_return_type = "Rule[]")]
+pub fn rules_for_js(env: Env) -> napi::Result<serde_json::Value> {
+    rules().map_err(|e| e.throw(&env))
+}
+
+/// See `rules_for_js`.
+pub(crate) fn rules() -> Result<serde_json::Value, RenderError> {
+    to_js(serde_json::to_value(fieldglass::rules()))
+}
+
 /// Every field-combine operation, in menu order (#239). The panel builds its
 /// Compare dropdown and its op-validation set from this.
 ///
@@ -7265,6 +7300,40 @@ mod netcdf_slice_tests {
     /// `fieldglass::combine`; what is checked here is that this binding really
     /// routes through it — a handle whose entry point had kept a private
     /// vocabulary would accept a tag `combineOps()` never offered.
+    /// The validator's module functions (#2004): a file `open` refuses,
+    /// read past to a `fatal` finding whose rule the rule table holds, and
+    /// bytes with no GRIB2 message named as outside any message.
+    #[test]
+    fn validate_grib2_and_rules_are_the_engines() {
+        let broken = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fieldglass-grib2/tests/validator_fixtures/resume_after_delimited.grib2"
+        ))
+        .expect("fixture");
+        let found = validate_grib2(broken).expect("findings");
+        let found = found.as_array().expect("an array");
+        let fatal = found
+            .iter()
+            .find(|f| f["severity"] == "fatal")
+            .expect("a fatal finding");
+        let rules = rules().expect("rules");
+        let ids: Vec<&str> = rules
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|r| r["id"].as_str().expect("an id"))
+            .collect();
+        assert!(
+            ids.contains(&fatal["rule"].as_str().expect("a rule")),
+            "{fatal}"
+        );
+        assert_eq!(rules, serde_json::to_value(fieldglass::rules()).unwrap());
+        let outside =
+            validate_grib2(b"plain text, and no message in it".to_vec()).expect("findings");
+        assert_eq!(outside[0]["rule"], "fieldglass.grib2.outside-message");
+        assert_eq!(outside.as_array().map(Vec::len), Some(1));
+    }
+
     #[test]
     fn the_op_vocabulary_reaches_the_handles_from_the_engine() {
         let handle = handle(ERSST);
