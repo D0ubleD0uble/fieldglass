@@ -11,6 +11,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -119,6 +120,63 @@ class LinkTests(unittest.TestCase):
         fake = FakeFetch({"https://example.org/spec.html": rule_links.Response(0, body=b"not an https URL: http://x/")})
         problems = rule_links.link_problems(table(rule()), fake)
         self.assertTrue(problems and "not an https URL" in problems[0], problems)
+
+
+# The WMO e-Library's answer to any record, recorded 2026-12-17 (trimmed).
+WMO_CHALLENGE = rule_links.Response(
+    200,
+    "text/html; charset=UTF-8",
+    b'<html><head><title>WMO e-Library</title></head><body><h1 id="challenge-title"></h1>'
+    b'<script>en: {title: "Verification in progress", text: "Please complete the slider '
+    b'below to prove you are human."}; Altcha</script></body></html>',
+)
+WMO = "https://library.wmo.int/idurl/4/35625"
+
+
+class ChallengeTests(unittest.TestCase):
+    def test_a_challenge_page_is_not_verified(self) -> None:
+        fake = FakeFetch({"https://example.org/spec.html": WMO_CHALLENGE})
+        problems = rule_links.link_problems(table(rule(refs=[ref(url="https://example.org/spec.html")])), fake)
+        self.assertTrue(problems and "not verified" in problems[0] and "bot check" in problems[0], problems)
+
+    def test_a_challenge_page_fails_even_with_a_matching_anchor(self) -> None:
+        page = rule_links.Response(200, "text/html", b'Verification in progress <h2 id="sec">x</h2>')
+        fake = FakeFetch({"https://example.org/spec.html": page})
+        self.assertTrue(rule_links.link_problems(table(rule()), fake))
+
+    def test_html_from_a_pdf_host_is_not_verified(self) -> None:
+        page = rule_links.Response(200, "text/html", b"<html>plain</html>")
+        other = "https://pdfs.example.org/doc"
+        fake = FakeFetch({other: page})
+        with mock.patch.dict(rule_links.EXPECTED_CONTENT_TYPE, {"pdfs.example.org": "application/pdf"}):
+            problems = rule_links.link_problems(table(rule(refs=[ref(url=other)])), fake)
+        self.assertTrue(problems and "expected application/pdf" in problems[0], problems)
+
+    def test_a_pdf_from_a_pdf_host_passes(self) -> None:
+        fake = FakeFetch({WMO: rule_links.Response(200, "application/pdf")})
+        self.assertEqual(rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake), [])
+
+    def test_an_allowed_link_is_reported_not_failed(self) -> None:
+        fake = FakeFetch({WMO: WMO_CHALLENGE})
+        notes: list[str] = []
+        problems = rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, notes)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("not verified", notes[0])
+        self.assertIn("35625", notes[0])
+
+    def test_an_allowed_link_does_not_hide_a_dead_one(self) -> None:
+        fake = FakeFetch({WMO: rule_links.Response(404)})
+        problems = rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, [])
+        self.assertTrue(problems and "HTTP 404" in problems[0], problems)
+
+    def test_an_allow_entry_no_rule_cites_fails(self) -> None:
+        self.assertTrue(rule_links.allow_problems(table(rule())))
+        self.assertEqual(rule_links.allow_problems(table(rule(refs=[ref(url=WMO)]))), [])
+
+    def test_the_recorded_table_cites_every_allowed_link(self) -> None:
+        recorded = json.loads(rule_links.TABLE.read_text(encoding="utf-8"))
+        self.assertEqual(rule_links.allow_problems(recorded), [])
 
 
 class MainTests(unittest.TestCase):

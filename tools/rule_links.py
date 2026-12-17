@@ -17,6 +17,11 @@ It fails when:
 * a reference has no label or no edition, or a link that is not `https://`;
 * a link does not resolve: the server answers an error, redirects more than
   five times or off `https`, or cannot be reached;
+* a link answers 200 with a bot check or interstitial in place of the
+  document: the page carries a known challenge marker, or its content type is
+  not the one expected of its host (a PDF library answering HTML). Such a link
+  is "not verified", which is not the same as resolved, and fails unless
+  `ALLOW_UNVERIFIED` records the link with the reason it cannot be checked;
 * a link's `#fragment` names an anchor the HTML page does not have. A PDF's
   `#page=N` is not checked past the document resolving.
 
@@ -44,6 +49,36 @@ TIMEOUT_SECONDS = 30
 # a megabyte; a server that sends more is not read to the end.
 MAX_BODY_BYTES = 8 * 1024 * 1024
 USER_AGENT = "fieldglass-rule-links"
+
+# Text a bot check or interstitial carries and a cited document does not. A
+# host that answers 200 with one of these has not shown the document.
+CHALLENGE_MARKERS = (
+    "Verification in progress",
+    "prove you are human",
+    'id="challenge-title"',
+    "Altcha",
+    "Just a moment...",
+    "Attention Required! | Cloudflare",
+    "cf-browser-verification",
+)
+# What a host serves for the documents cited from it. A link whose page is
+# another type than its host's is a stand-in page, not the document.
+EXPECTED_CONTENT_TYPE = {
+    "library.wmo.int": "application/pdf",
+}
+# Links that cannot be machine-checked, each with the reason, taken by hand.
+# A link here is reported as not verified and does not fail the run; every
+# other unverified link does. An entry that no rule cites fails, so the list
+# cannot outlive the link.
+ALLOW_UNVERIFIED = {
+    "https://library.wmo.int/idurl/4/35625": (
+        "the WMO e-Library answers every record, real or not, with a slider bot "
+        "check (HTTP 200, text/html, 'Verification in progress'). Record 35625 "
+        "has not been confirmed to be the 2025 edition of the Manual on Codes "
+        "Volume I.2 (WMO-No. 306); the edition is stated by the WMO community "
+        "page for Volume I.2, which does not link the record"
+    ),
+}
 
 
 class Response:
@@ -89,8 +124,11 @@ def fetch(url: str, want_body: bool) -> Response:
                     return Response(resp.status)
                 url = urljoin(url, location)
                 continue
-            body = read_capped(resp) if want_body and resp.status == 200 else b""
-            return Response(resp.status, resp.getheader("Content-Type", ""), body)
+            ctype = resp.getheader("Content-Type", "")
+            # An HTML page is always read, so a challenge page is recognized.
+            read = resp.status == 200 and (want_body or "html" in ctype.lower())
+            body = read_capped(resp) if read else b""
+            return Response(resp.status, ctype, body)
         finally:
             conn.close()
     return Response(0, body=b"too many redirects")
@@ -153,8 +191,30 @@ def has_anchor(body: bytes, fragment: str) -> bool:
     return re.search(pattern, text) is not None
 
 
-def link_problems(table: dict, get=fetch) -> list[str]:
-    """Every link that does not resolve, or whose anchor is not on its page."""
+def unverified_reason(base: str, resp: Response) -> str | None:
+    """Why a 200 answer is not the document, or None when it may be."""
+    ctype = resp.content_type.lower()
+    if "html" in ctype:
+        text = resp.body.decode("utf-8", errors="replace")
+        for marker in CHALLENGE_MARKERS:
+            if marker in text:
+                return f"a bot check or interstitial page ({marker!r}), not the document"
+    expected = EXPECTED_CONTENT_TYPE.get(urlsplit(base).hostname or "")
+    if expected and expected not in ctype:
+        return f"expected {expected} from this host, got {resp.content_type or 'no content type'}"
+    return None
+
+
+def allow_problems(table: dict) -> list[str]:
+    """Allow entries for links no rule cites."""
+    cited = {url.partition("#")[0] for url in links(table)} | set(links(table))
+    return [f"ALLOW_UNVERIFIED lists {u}, which no rule cites" for u in sorted(ALLOW_UNVERIFIED) if u not in cited]
+
+
+def link_problems(table: dict, get=fetch, notes: list[str] | None = None) -> list[str]:
+    """Every link that does not resolve, is not the document, or whose anchor
+    is not on its page. A link in `ALLOW_UNVERIFIED` that is not the document
+    goes to `notes` instead."""
     out: list[str] = []
     for url, cited_by in sorted(links(table).items()):
         base, _, fragment = url.partition("#")
@@ -167,6 +227,15 @@ def link_problems(table: dict, get=fetch) -> list[str]:
         if resp.status != 200:
             detail = resp.body.decode(errors="replace") if resp.status == 0 else f"HTTP {resp.status}"
             out.append(f"{url} ({', '.join(cited_by)}): {detail}")
+            continue
+        why = unverified_reason(base, resp)
+        if why:
+            where = f"{url} ({', '.join(cited_by)})"
+            if url in ALLOW_UNVERIFIED or base in ALLOW_UNVERIFIED:
+                if notes is not None:
+                    notes.append(f"{where}: not verified, {why}. Allowed: {ALLOW_UNVERIFIED.get(url) or ALLOW_UNVERIFIED[base]}")
+            else:
+                out.append(f"{where}: not verified, {why}")
             continue
         if check_anchor and "html" in resp.content_type and not has_anchor(resp.body, fragment):
             out.append(f"{url} ({', '.join(cited_by)}): no anchor #{fragment} on the page")
@@ -184,14 +253,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"rule links: cannot read {args.table}: {e}", file=sys.stderr)
         return 1
     problems = table_problems(table)
+    notes: list[str] = []
+    if not problems:
+        problems = allow_problems(table)
     if not problems and not args.offline:
-        problems = link_problems(table)
+        problems = link_problems(table, notes=notes)
+    for n in notes:
+        print(f"rule links: NOT VERIFIED (allowed) {n}", file=sys.stderr)
     for p in problems:
         print(f"rule links: {p}", file=sys.stderr)
     if problems:
         return 1
     count = sum(len(r["references"]) for r in table["rules"])
-    print(f"rule links: {len(table['rules'])} rules, {count} references OK")
+    tail = f" ({len(notes)} link(s) not verified, allowed)" if notes else ""
+    print(f"rule links: {len(table['rules'])} rules, {count} references pass{tail}")
     return 0
 
 
