@@ -387,6 +387,18 @@ fn a_damaged_grid_file_is_refused_with_its_reason() {
             "not a grid number",
         ),
         (
+            // §3.101 holds the grid number in three octets (#2211).
+            "a grid number past three octets",
+            patched(
+                &good,
+                &name("number_of_grid_used"),
+                &[0, 0, 3, 0x84],
+                &16_777_216_i32.to_be_bytes(),
+            ),
+            "decode",
+            "is [16777216.0], not a grid number from 0 to 16777215",
+        ),
+        (
             "clon on the vertices",
             // clon's one dimension id: `cell` (0) becomes `vertex` (1).
             patched(
@@ -417,6 +429,60 @@ fn a_damaged_grid_file_is_refused_with_its_reason() {
         assert_eq!(err.code(), code, "{what}: {}", err.message());
         assert!(err.message().contains(says), "{what}: {}", err.message());
         assert_still_unresolved(&mut session);
+    }
+}
+
+/// The largest grid number three octets hold is one: it gets past the
+/// header's checks and is refused only for matching no field (#2211).
+#[test]
+fn a_grid_number_of_three_full_octets_is_a_grid_number() {
+    let bytes = patched(
+        &grid_file(),
+        &name("number_of_grid_used"),
+        &[0, 0, 3, 0x84],
+        &16_777_215_i32.to_be_bytes(),
+    );
+    let mut session = field();
+    let err = session.attach_grid(bytes).expect_err("matches no field");
+    assert_eq!(err.code(), "invalid_option", "{}", err.message());
+    assert!(
+        !err.message().contains("not a grid number"),
+        "{}",
+        err.message()
+    );
+    assert_still_unresolved(&mut session);
+}
+
+/// A `NaN` in a grid file's `clat` that has no `_FillValue` is a cell with
+/// no position, as a cell the variable's fill leaves out is (#2211): the
+/// grid is placed, and that cell alone has no center.
+#[test]
+fn a_nan_in_a_grid_files_clat_is_a_cell_with_no_position() {
+    let good = grid_file();
+    let layout = layout(&good);
+    let clat = &layout
+        .variables
+        .iter()
+        .find(|(n, _)| n == "clat")
+        .expect("clat")
+        .1;
+    let at = usize::try_from(clat.start).expect("fits") + 3 * 8;
+    let mut bytes = good;
+    bytes[at..at + 8].copy_from_slice(&f64::NAN.to_be_bytes());
+    let mut session = field();
+    session.attach_grid(bytes).expect("attaches");
+    let decoded = session
+        .decode(0, &DecodeOptions::default())
+        .expect("decodes");
+    assert_eq!(decoded.georef.placement, Placement::Placed);
+    let GridGeometry::Lookup(index) = &decoded.georef.geometry else {
+        panic!(
+            "a placed ICON field is a lookup, not {}",
+            decoded.georef.kind
+        );
+    };
+    for k in 0..CELLS {
+        assert_eq!(index.center(k, 0).is_some(), k != 3, "cell {k}");
     }
 }
 

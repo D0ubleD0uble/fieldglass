@@ -1954,10 +1954,18 @@ api_type! {
         /// How many points the values are on (`numberOfDataPoints`).
         pub points: u32,
         /// The model the originating center runs on this grid, where this
-        /// build knows it: for DWD (center 78), `ICON-D2` for grid 47,
-        /// `ICON-EU` for 62 and `ICON` for the global grid 26. `None` for any
-        /// other center or grid number. Worded for display: a center can
-        /// renumber its grids, so nothing is matched on it.
+        /// build knows it, and `None` where it does not. The grids a build
+        /// knows may grow in any release, so a grid that is `None` today may
+        /// be named later. This one knows the six ICON grids DWD (center 78)
+        /// publishes in its open data, each by one model: `ICON` for the
+        /// global grid 26, `ICON-EPS` for 39, `ICON-D2` for 47,
+        /// `ICON-ART-EU` for 61, `ICON-EU` for 62 and `ICON-EU-EPS` for 63.
+        /// DWD's other runs on these grids, such as ICON-ART on 39 and
+        /// ICON-D2-EPS on 47, get the same name. The name a grid is given
+        /// is worded for display and may also change in a later release. On
+        /// the cell centers (reference 1) it names a grid only when the
+        /// point count is that grid's cell count. A center can renumber its
+        /// grids, so nothing is matched on it.
         pub model: Option<String>,
     }
 

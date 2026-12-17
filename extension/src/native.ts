@@ -612,7 +612,9 @@ export interface Handle {
    *  Throws `decode` when the file can't be read, when more than
    *  `readLimit` bytes of it would be read or its grid's coordinates would
    *  be read into more than `readLimit` bytes (16 a point, asked from its
-   *  headers, #2206), or when reading it panicked. */
+   *  headers, #2206), or when reading it panicked. `readLimit` is a whole
+   *  number of bytes from 0 to `Number.MAX_SAFE_INTEGER`; anything else
+   *  throws `invalid_option` (#2210). */
   attachGridFile(path: string, readLimit?: number | null): void;
   /** The variables a slice can be drawn from, as the browser package lists
    *  them (#1073): `index` is the position every slice request names, and
