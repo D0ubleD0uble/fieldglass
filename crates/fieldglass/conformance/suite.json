@@ -65789,6 +65789,923 @@
           "rangeRefusal": null
         }
       }
+    },
+    {
+      "id": "validator/count_repaired/findings",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/values_count_no_bitmap.grib2",
+      "op": "findings",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "repaired",
+          "byteLength": 4,
+          "expected": "496",
+          "found": "495",
+          "location": {
+            "byteOffset": 160,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": 5,
+            "template": null,
+            "variable": null
+          },
+          "message": "section 5 states 495 values where section 3 has, with no bit map, 496 points; the reader decodes 496",
+          "object": null,
+          "rule": "grib2.data.count",
+          "severity": "repaired",
+          "unlisted": 0,
+          "used": "496"
+        }
+      ]
+    },
+    {
+      "id": "validator/templates_reserved/findings",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/templates_reserved.grib2",
+      "op": "findings",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "read_as_written",
+          "byteLength": 2,
+          "expected": null,
+          "found": "7",
+          "location": {
+            "byteOffset": 49,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": 3,
+            "template": null,
+            "variable": null
+          },
+          "message": "section 3 states template 3.7, which Code Table 3.1 reserves; the reader reads the section as written",
+          "object": null,
+          "rule": "grib2.template.number",
+          "severity": "suspicious",
+          "unlisted": 0,
+          "used": null
+        },
+        {
+          "action": "read_as_written",
+          "byteLength": 2,
+          "expected": null,
+          "found": "17",
+          "location": {
+            "byteOffset": 319,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": 4,
+            "template": null,
+            "variable": null
+          },
+          "message": "section 4 states template 4.17, which Code Table 4.0 reserves; the reader reads the section as written",
+          "object": null,
+          "rule": "grib2.template.number",
+          "severity": "suspicious",
+          "unlisted": 0,
+          "used": null
+        },
+        {
+          "action": "read_as_written",
+          "byteLength": 2,
+          "expected": null,
+          "found": "6",
+          "location": {
+            "byteOffset": 546,
+            "fieldInMessage": null,
+            "messageIndex": 2,
+            "section": 5,
+            "template": null,
+            "variable": null
+          },
+          "message": "section 5 states template 5.6, which Code Table 5.0 reserves; the reader reads the section as written",
+          "object": null,
+          "rule": "grib2.template.number",
+          "severity": "suspicious",
+          "unlisted": 0,
+          "used": null
+        }
+      ]
+    },
+    {
+      "id": "validator/resume_after_delimited/validate",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/resume_after_delimited.grib2",
+      "op": "validateGrib2",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "refused",
+          "byteLength": 1,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 316,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": 4,
+            "template": null,
+            "variable": null
+          },
+          "message": "parse error: message at offset 191: expected PDS (section 4), got section 9",
+          "object": null,
+          "rule": "grib2.section.order",
+          "severity": "fatal",
+          "unlisted": 0,
+          "used": null
+        }
+      ]
+    },
+    {
+      "id": "validator/resume_by_search/validate",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/resume_by_search.grib2",
+      "op": "validateGrib2",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "refused",
+          "byteLength": 8,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 199,
+            "fieldInMessage": null,
+            "messageIndex": 1,
+            "section": 0,
+            "template": null,
+            "variable": null
+          },
+          "message": "parse error: message at offset 191 claims length 10000 but only 382 bytes remain; its end could not be found, so the scan searched on from byte 192 for the next `GRIB` and resumed at byte 382",
+          "object": null,
+          "rule": "grib2.message.length",
+          "severity": "fatal",
+          "unlisted": 0,
+          "used": null
+        }
+      ]
+    },
+    {
+      "id": "validator/data_short/validate",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/data_short.grib2",
+      "op": "validateGrib2",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "refused",
+          "byteLength": 749,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 260,
+            "fieldInMessage": null,
+            "messageIndex": 0,
+            "section": 7,
+            "template": "5.0",
+            "variable": null
+          },
+          "message": "parse error: DS holds 248 values but 372 are required",
+          "object": null,
+          "rule": "grib2.data.values",
+          "severity": "fatal",
+          "unlisted": 0,
+          "used": null
+        }
+      ]
+    },
+    {
+      "id": "validator/outside_message/validate",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/outside_message.grib2",
+      "op": "validateGrib2",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "action": "ignored",
+          "byteLength": 14,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 0,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "14 bytes from byte 0 are not part of an edition-2 GRIB message and were not read",
+          "object": null,
+          "rule": "fieldglass.grib2.outside-message",
+          "severity": "repaired",
+          "unlisted": 0,
+          "used": null
+        },
+        {
+          "action": "ignored",
+          "byteLength": 3,
+          "expected": null,
+          "found": null,
+          "location": {
+            "byteOffset": 205,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "message": "3 bytes from byte 205 are not part of an edition-2 GRIB message and were not read",
+          "object": null,
+          "rule": "fieldglass.grib2.outside-message",
+          "severity": "repaired",
+          "unlisted": 0,
+          "used": null
+        }
+      ]
+    },
+    {
+      "id": "validator/clean/validate",
+      "fixture": "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2",
+      "op": "validateGrib2",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": []
+    },
+    {
+      "id": "validator/rules",
+      "fixture": "fieldglass-grib2/tests/validator_fixtures/first_field_base.grib2",
+      "op": "rules",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null
+      },
+      "expect": [
+        {
+          "id": "fieldglass.grib2.outside-message",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulation 92.1.2: a message begins with GRIB and ends with 7777",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Reader limit, not a GRIB2 rule: bytes outside an edition-2 message, such as a bulletin header, padding or a message of another edition, are not read"
+        },
+        {
+          "id": "fieldglass.grib2.point-limit",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 3, octets 7-10: number of data points",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Reader limit, not a GRIB2 rule: this reader decodes a grid of at most 67,108,864 points, where GRIB2 states a count in four octets"
+        },
+        {
+          "id": "fieldglass.tiff.ifd-limit",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 2, Image File Directory",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=14"
+            }
+          ],
+          "title": "Reader limit, not a TIFF rule: this reader reads at most 65,536 IFDs of one chain, where TIFF sets no limit"
+        },
+        {
+          "id": "gdal.tiff.metadata",
+          "references": [
+            {
+              "edition": "GDAL 3.12",
+              "label": "GDAL GeoTIFF driver, Metadata",
+              "url": "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#metadata"
+            }
+          ],
+          "title": "GDAL_METADATA (tag 42112) holds the well-formed XML GDAL's GeoTIFF driver writes"
+        },
+        {
+          "id": "gdal.tiff.nodata",
+          "references": [
+            {
+              "edition": "GDAL 3.12",
+              "label": "GDAL GeoTIFF driver, Nodata value",
+              "url": "https://gdal.org/en/release-3.12/drivers/raster/gtiff.html#nodata-value"
+            }
+          ],
+          "title": "GDAL_NODATA (tag 42113): the band's no-data value, as GDAL's GeoTIFF driver documents it"
+        },
+        {
+          "id": "geotiff.geokey.order",
+          "references": [
+            {
+              "edition": "OGC GeoTIFF Standard 1.1 (19-008r4)",
+              "label": "GeoTIFF 1.1 Requirement 1.6, GeoKeySort",
+              "url": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_tiff"
+            }
+          ],
+          "title": "The GeoKey directory's keys are sorted in ascending order by key"
+        },
+        {
+          "id": "grib2.bitmap.length",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 6, octets 7 onward: the bit map, one bit per data point",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 6.0, bit map indicator",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_6_0_CodeTable_en.csv"
+            }
+          ],
+          "title": "Section 6's bit map holds one bit for each data point of Section 3"
+        },
+        {
+          "id": "grib2.bitmap.previous",
+          "references": [
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 6.0, bit map indicator",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_6_0_CodeTable_en.csv"
+            },
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, code form, Note 4: sequences of sections 2 to 7, 3 to 7 or 4 to 7 may repeat, each section present and in order",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Bit-map indicator 254 applies a bit map defined earlier in the same message, for a grid of as many points"
+        },
+        {
+          "id": "grib2.code-table.value",
+          "references": [
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "WMO GRIB2 code and flag tables (Code Tables 3.8, 3.11, 3.12, 3.25, 5.4, 5.5, 5.6, 5.7 and 5.25, Flag Table 3.13)",
+              "url": "https://github.com/wmo-im/GRIB2/tree/v37"
+            },
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulation 92.1.4: all bits set to 1 code a value as missing",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "A coded value other than a template number, where the decode needs it, is one its code table defines: neither reserved in the tables version Section 1 states nor coded missing"
+        },
+        {
+          "id": "grib2.data.count",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 5, octets 6-9: number of data points where one or more values are specified in Section 7",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Section 5 octets 6-9, its number of values, count the points Section 7 carries: those the bit map sets, or every point of Section 3 when no bit map applies"
+        },
+        {
+          "id": "grib2.data.other",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulation 92.9.3: the data are packed by the method Section 5 identifies",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 5.0, data representation template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
+            }
+          ],
+          "title": "Any other check of Section 7, one no more specific rule names: the data are packed as Section 5's template says"
+        },
+        {
+          "id": "grib2.data.values",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulation 92.9.3: the data are packed by the method Section 5 identifies",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 5, octets 6-9: number of data points where one or more values are specified in Section 7",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Section 7's packed data decode to a value for every point the bit map sets, or for every point when no bit map applies"
+        },
+        {
+          "id": "grib2.grid.pl-sum",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 3, octets 7-10: number of data points",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 3, octets 11-12: the optional list of numbers of points",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 3.11, interpretation of list of numbers at end of section 3",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_3_11_CodeTable_en.csv"
+            }
+          ],
+          "title": "On a reduced grid, the numbers of points in the list at the end of Section 3 add up to its number of data points"
+        },
+        {
+          "id": "grib2.grid.point-count",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, Section 3, octets 7-10: number of data points",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 3.1, grid definition template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_3_1_CodeTable_en.csv"
+            }
+          ],
+          "title": "Section 3's number of data points equals the points its template defines: Ni x Nj, or 12 x Nside^2 for HEALPix"
+        },
+        {
+          "id": "grib2.message.edition",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulations 92.2.1 and 92.2.3: Section 0 is 16 octets and states the edition and the length of the whole message",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Section 0 octet 8 states GRIB edition 2"
+        },
+        {
+          "id": "grib2.message.end-marker",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulation 92.10.1: Section 8 is the four octets 7777",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            },
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulation 92.1.2: a message begins with GRIB and ends with 7777",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "A message ends with the four octets 7777, where Section 0's length says it ends"
+        },
+        {
+          "id": "grib2.message.length",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulations 92.2.1 and 92.2.3: Section 0 is 16 octets and states the edition and the length of the whole message",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Section 0 states the length of the whole message, at least its own 16 octets and Section 8's 4, and the message ends within the file"
+        },
+        {
+          "id": "grib2.section.length",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, regulations 92.3.1 and 92.3.2, applied to every section by 92.4.1 to 92.9.1: a section begins with its length in octets and its number",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "Each section states its length in its first four octets: at least its 5-octet header and the octets its template defines, and no further than the message, Section 7 ending where Section 8 begins"
+        },
+        {
+          "id": "grib2.section.order",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, code form, Note 3: the sections of a message and their order",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "The sections follow Section 0 in the order 1, 2 (optional), 3, 4, 5, 6, 7, then 8"
+        },
+        {
+          "id": "grib2.section.other",
+          "references": [
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 3.1, grid definition template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_3_1_CodeTable_en.csv"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 4.0, product definition template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_4_0_CodeTable_en.csv"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 5.0, data representation template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 6.0, bit map indicator",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_6_0_CodeTable_en.csv"
+            }
+          ],
+          "title": "Any other check of Sections 1 to 6, one no more specific rule names: each value a section states is one its template allows"
+        },
+        {
+          "id": "grib2.section.repeat",
+          "references": [
+            {
+              "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
+              "label": "FM 92 GRIB edition 2, code form, Note 4: sequences of sections 2 to 7, 3 to 7 or 4 to 7 may repeat, each section present and in order",
+              "url": "https://library.wmo.int/idurl/4/35625"
+            }
+          ],
+          "title": "A repeat within a message is sections 2 to 7, 3 to 7 or 4 to 7, every section of it present and in order"
+        },
+        {
+          "id": "grib2.template.number",
+          "references": [
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 3.1, grid definition template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_3_1_CodeTable_en.csv"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 4.0, product definition template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_4_0_CodeTable_en.csv"
+            },
+            {
+              "edition": "WMO GRIB2 code and flag tables, version 37",
+              "label": "Code Table 5.0, data representation template number",
+              "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
+            }
+          ],
+          "title": "The template number of Section 3, 4 or 5 is one Code Table 3.1, 4.0 or 5.0 defines, or one in its range for local use, in the tables version Section 1 states"
+        },
+        {
+          "id": "tiff.colormap",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 5, ColorMap",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=23"
+            }
+          ],
+          "title": "ColorMap holds 3 * 2**BitsPerSample unsigned 16-bit values"
+        },
+        {
+          "id": "tiff.fill-order",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 8, FillOrder",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=32"
+            }
+          ],
+          "title": "FillOrder is 1 or 2"
+        },
+        {
+          "id": "tiff.ifd.byte-counts",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 8, StripByteCounts",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=40"
+            },
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 15, TileByteCounts",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=68"
+            }
+          ],
+          "title": "Every strip or tile has a stored byte count that covers its data"
+        },
+        {
+          "id": "tiff.ifd.chain",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 2, Image File Directory",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=14"
+            }
+          ],
+          "title": "Each IFD's next-IFD offset is 0 or the offset of another IFD, and the chain never returns to an IFD it has passed"
+        },
+        {
+          "id": "tiff.ifd.duplicate-tag",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+            }
+          ],
+          "title": "An IFD holds one entry for a tag (inferred: TIFF defines each tag's value once and sorts entries by tag)"
+        },
+        {
+          "id": "tiff.ifd.entry-value",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+            }
+          ],
+          "title": "An IFD entry's value lies inside the file and has a type that can hold what its tag means"
+        },
+        {
+          "id": "tiff.ifd.tag-order",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 2, IFD Entry and its Types",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=15"
+            },
+            {
+              "edition": "OGC GeoTIFF Standard 1.1 (19-008r4)",
+              "label": "GeoTIFF 1.1 Requirement 1.5, TagSort",
+              "url": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_tiff"
+            }
+          ],
+          "title": "An IFD's entries are sorted in ascending order by tag"
+        },
+        {
+          "id": "tiff.predictor",
+          "references": [
+            {
+              "edition": "TIFF Revision 6.0, Final, June 3, 1992",
+              "label": "TIFF 6.0 Section 14, Predictor",
+              "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf#page=64"
+            }
+          ],
+          "title": "Predictor is 1 unless the blocks are compressed with a scheme it applies to"
+        }
+      ]
     }
   ]
 }

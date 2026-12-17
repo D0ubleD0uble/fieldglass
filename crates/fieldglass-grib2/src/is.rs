@@ -43,7 +43,7 @@ pub fn parse_indicator(bytes: &[u8]) -> Result<IndicatorSection, FieldglassError
             "GRIB2 IS requires {INDICATOR_SECTION_LEN} bytes, got {}",
             bytes.len()
         ))
-        .breaking(&crate::rules::MESSAGE_LENGTH));
+        .citing(&crate::rules::MESSAGE_LENGTH));
     }
     if &bytes[0..4] != b"GRIB" {
         return Err(FieldglassError::invalid_magic("GRIB", bytes));
@@ -54,7 +54,7 @@ pub fn parse_indicator(bytes: &[u8]) -> Result<IndicatorSection, FieldglassError
         return Err(FieldglassError::Parse(format!(
             "expected GRIB edition 2, got edition {edition}"
         ))
-        .breaking(&crate::rules::MESSAGE_EDITION));
+        .citing(&crate::rules::MESSAGE_EDITION));
     }
     let total_length = u64::from_be_bytes([
         bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],

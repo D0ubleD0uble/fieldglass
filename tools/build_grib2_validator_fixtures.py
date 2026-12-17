@@ -173,11 +173,11 @@ def fixtures() -> dict[str, bytes]:
     out["point_limit"] = put(
         put(put(r(), 37 + 6, u32(100_000_000)), 37 + 30, u32(10_000)), 37 + 34, u32(10_000)
     )
-    # grib2.template.value: HEALPix (template 3.150) Nside (§3 octets 32-35)
+    # grib2.section.other: HEALPix (template 3.150) Nside (§3 octets 32-35)
     # 0, which is no grid.
     h = base(H)
     out["template_value"] = put(h, section_at(h, 3) + 31, u32(0))
-    # grib2.data.packing: PNG packing (template 5.41) whose §7 does not start
+    # grib2.data.other: PNG packing (template 5.41) whose §7 does not start
     # with the PNG signature.
     g = base(G)
     out["data_packing"] = put(g, section_at(g, 7) + 5, b"XPNG")
