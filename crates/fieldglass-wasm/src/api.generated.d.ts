@@ -2410,12 +2410,15 @@ export type MessageFingerprint =
 export interface MessageGroup {
   /**
    * Names the group among the file's groups, for a host to keep in a
-   * saved view: 16 hex digits worked out from the codes its messages
-   * share, followed for a group of one that is not grouped by `-` and
-   * its message's index. Two groups of one listing never share it, and
-   * the same file gives the same ids in every session of this version.
-   * A later version may work them out differently, so a host that
-   * finds no group by a saved id falls back to the message it saved.
+   * saved view: 16 hex digits, a hash of the codes its messages share
+   * in a versioned byte encoding, followed for a group of one that is
+   * not grouped by `-` and its message's index. Two groups of one
+   * listing never share it (on a hash collision the later gains `-`
+   * and its first message's index). The same build and the same
+   * content give the same id, whatever the order of the messages or
+   * of the grids in the file. Another version may give other ids, so
+   * a host that finds no group by a saved id falls back to the
+   * message it saved.
    */
   id: string;
   /**
@@ -2423,9 +2426,11 @@ export interface MessageGroup {
    * type when the level is a dimension, else the one level), then
    * whatever else keeps it apart from a group with the same two, such
    * as `Positively perturbed forecast`, `probability above 0.254`,
-   * the one member, `0–24h accum`, or `grid 2` where groups that
-   * read alike are on different grids, joined by ` · `. Worded for
-   * display; it may be reworded.
+   * the one member, `0–24h accum` or `accumulation since the start`.
+   * Where groups would still read alike, each gains in words the
+   * first code that keeps them apart: `grid 2`, `process 81`,
+   * `analysis`. A group that is not grouped ends with its message.
+   * Joined by ` · `. Worded for display; it may be reworded.
    */
   label: string;
   /**

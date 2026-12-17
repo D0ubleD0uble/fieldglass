@@ -44057,9 +44057,58 @@
               ]
             }
           ],
-          "id": "d1db9a3a94a12a29",
-          "label": "Temperature · Isobaric surface (Pa)",
+          "id": "7e1bc8bdd1dacbcc",
+          "label": "Temperature · Isobaric surface (hPa)",
           "levelType": "Isobaric surface (Pa)",
+          "notGrouped": null,
+          "parameter": "Temperature",
+          "units": "K"
+        },
+        {
+          "abbreviation": "TMP",
+          "cells": [
+            {
+              "at": [],
+              "message": 4,
+              "validTime": "2026-12-17T00:00:00Z"
+            }
+          ],
+          "dimensions": [],
+          "fixed": [
+            {
+              "kind": "reference_time",
+              "values": [
+                {
+                  "label": "2026-12-16 00:00 UTC",
+                  "number": null,
+                  "time": "2026-12-16T00:00:00Z"
+                }
+              ]
+            },
+            {
+              "kind": "forecast",
+              "values": [
+                {
+                  "label": "+24h",
+                  "number": 24.0,
+                  "time": null
+                }
+              ]
+            },
+            {
+              "kind": "level",
+              "values": [
+                {
+                  "label": "2 m above ground",
+                  "number": 2.0,
+                  "time": null
+                }
+              ]
+            }
+          ],
+          "id": "da5fc2962bf8b352",
+          "label": "Temperature · 2 m above ground",
+          "levelType": "Specified height above ground (m)",
           "notGrouped": null,
           "parameter": "Temperature",
           "units": "K"
@@ -44071,19 +44120,12 @@
               "at": [
                 0
               ],
-              "message": 4,
-              "validTime": "2026-12-17T00:00:00Z"
-            },
-            {
-              "at": [
-                1
-              ],
               "message": 5,
               "validTime": "2026-12-17T00:00:00Z"
             },
             {
               "at": [
-                2
+                1
               ],
               "message": 6,
               "validTime": "2026-12-17T00:00:00Z"
@@ -44093,11 +44135,6 @@
             {
               "kind": "level",
               "values": [
-                {
-                  "label": "2 m above ground",
-                  "number": 2.0,
-                  "time": null
-                },
                 {
                   "label": "80 m above ground",
                   "number": 80.0,
@@ -44133,7 +44170,7 @@
               ]
             }
           ],
-          "id": "e4c1c05481b29d90",
+          "id": "c78f292afb539723",
           "label": "Temperature · Specified height above ground (m)",
           "levelType": "Specified height above ground (m)",
           "notGrouped": null,
@@ -44172,7 +44209,7 @@
               ]
             }
           ],
-          "id": "ea22b3cde5d2f2e9",
+          "id": "303a8d5a2e3ecb15",
           "label": "Temperature · Ground or water surface",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -44221,7 +44258,7 @@
               ]
             }
           ],
-          "id": "72c59a5f16e2bf94",
+          "id": "1c2ab32d6f62c5e2",
           "label": "U-component of wind · 10 m above ground",
           "levelType": "Specified height above ground (m)",
           "notGrouped": null,
@@ -44270,7 +44307,7 @@
               ]
             }
           ],
-          "id": "6bb1106086675135",
+          "id": "1fd3829e95a56d09",
           "label": "V-component of wind · 10 m above ground",
           "levelType": "Specified height above ground (m)",
           "notGrouped": null,
@@ -44324,7 +44361,7 @@
               ]
             }
           ],
-          "id": "8e6eb0a880e54a8c",
+          "id": "0869448cfda91526",
           "label": "Total precipitation · Ground or water surface · accumulation over 6h",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -44335,12 +44372,49 @@
           "abbreviation": "APCP",
           "cells": [
             {
-              "at": [],
+              "at": [
+                0
+              ],
               "message": 11,
               "validTime": "2026-12-17T00:00:00Z"
+            },
+            {
+              "at": [
+                1
+              ],
+              "message": 35,
+              "validTime": "2026-12-17T03:00:00Z"
+            },
+            {
+              "at": [
+                2
+              ],
+              "message": 36,
+              "validTime": "2026-12-17T06:00:00Z"
             }
           ],
-          "dimensions": [],
+          "dimensions": [
+            {
+              "kind": "forecast",
+              "values": [
+                {
+                  "label": "0–24h accum",
+                  "number": 24.0,
+                  "time": null
+                },
+                {
+                  "label": "0–27h accum",
+                  "number": 27.0,
+                  "time": null
+                },
+                {
+                  "label": "0–30h accum",
+                  "number": 30.0,
+                  "time": null
+                }
+              ]
+            }
+          ],
           "fixed": [
             {
               "kind": "reference_time",
@@ -44351,20 +44425,10 @@
                   "time": "2026-12-16T00:00:00Z"
                 }
               ]
-            },
-            {
-              "kind": "forecast",
-              "values": [
-                {
-                  "label": "0–24h accum",
-                  "number": 24.0,
-                  "time": null
-                }
-              ]
             }
           ],
-          "id": "58ae13f80c0fc8ac",
-          "label": "Total precipitation · Ground or water surface · 0–24h accum",
+          "id": "265dc2869749ad1b",
+          "label": "Total precipitation · Ground or water surface · accumulation since the start",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Total precipitation",
@@ -44574,8 +44638,8 @@
             }
           ],
           "fixed": [],
-          "id": "cf635bd0dcbf7c9b",
-          "label": "Relative humidity · Isobaric surface (Pa)",
+          "id": "0e9e8233ab06ccee",
+          "label": "Relative humidity · Isobaric surface (hPa)",
           "levelType": "Isobaric surface (Pa)",
           "notGrouped": null,
           "parameter": "Relative humidity",
@@ -44660,7 +44724,7 @@
             }
           ],
           "fixed": [],
-          "id": "53c9ae846ca9749c",
+          "id": "8b5e5b5b352cd5f6",
           "label": "Categorical Ice Pellets · Ground or water surface",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -44733,7 +44797,7 @@
             }
           ],
           "fixed": [],
-          "id": "2d5d259270b5bd65",
+          "id": "db19ab9f679c805b",
           "label": "Categorical Ice Pellets · Ground or water surface · average over 6h",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -44772,7 +44836,7 @@
               ]
             }
           ],
-          "id": "768221117b1c1dda",
+          "id": "f7da61b0045e51f1",
           "label": "Categorical Ice Pellets · Ground or water surface · 24–27h average",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -44811,7 +44875,7 @@
               ]
             }
           ],
-          "id": "209cab1c86551ab7",
+          "id": "6ce90c4f3101ba38",
           "label": "Total precipitation · Ground or water surface · 24–27h accum",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -44911,7 +44975,7 @@
               ]
             }
           ],
-          "id": "9ab522779cbea67a",
+          "id": "e7a455ccf3028fe4",
           "label": "U-component of wind · 2 m above ground · Positively perturbed forecast · member 1",
           "levelType": "Specified height above ground (m)",
           "notGrouped": null,
@@ -44985,7 +45049,7 @@
               ]
             }
           ],
-          "id": "2ff989c2c816e419",
+          "id": "9c0b8a0e268c6183",
           "label": "V-component of wind · 2 m above ground · Positively perturbed forecast",
           "levelType": "Specified height above ground (m)",
           "notGrouped": null,
@@ -45075,8 +45139,8 @@
               ]
             }
           ],
-          "id": "03ada1b5b9f43701",
-          "label": "Temperature · Ground or water surface · member 0",
+          "id": "eb9c38a5a380cb82",
+          "label": "Temperature · Ground or water surface · member 0 · extension d8a0eddda5fa6102",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Temperature",
@@ -45124,8 +45188,8 @@
               ]
             }
           ],
-          "id": "e074e0f67790fbc0",
-          "label": "Temperature · Ground or water surface · member 0",
+          "id": "9f58342bc1db8513",
+          "label": "Temperature · Ground or water surface · member 0 · extension cfefc4dda10b1bff",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Temperature",
@@ -45173,7 +45237,7 @@
               ]
             }
           ],
-          "id": "9b1e6d522b407c91",
+          "id": "40e22eda374547ba",
           "label": "Temperature · Ground or water surface · member 1",
           "levelType": "Ground or water surface",
           "notGrouped": null,
@@ -45237,8 +45301,8 @@
               ]
             }
           ],
-          "id": "a91017e8ff0a654c",
-          "label": "Temperature · Ground or water surface",
+          "id": "338b851f1aed5f77",
+          "label": "Temperature · Ground or water surface · us national weather service - national centres for environmental prediction (ncep) · extension 2138c2ee5747bd87",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Temperature",
@@ -45276,8 +45340,8 @@
               ]
             }
           ],
-          "id": "d13b4f95a376e775",
-          "label": "Temperature · Ground or water surface",
+          "id": "5a55d0794dddcc56",
+          "label": "Temperature · Ground or water surface · us national weather service - national centres for environmental prediction (ncep) · extension 6162bebc520dad72",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Temperature",
@@ -45315,8 +45379,8 @@
               ]
             }
           ],
-          "id": "6a9820124b2154f4",
-          "label": "Temperature · Ground or water surface",
+          "id": "ce9058510e2534f7",
+          "label": "Temperature · Ground or water surface · us national weather service - national centres for environmental prediction (ncep) · extension ca0691b400b5eed3",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Temperature",
@@ -45354,8 +45418,8 @@
               ]
             }
           ],
-          "id": "d236c83c43851901",
-          "label": "Temperature · Ground or water surface",
+          "id": "bc2ed574f6427cb9",
+          "label": "Temperature · Ground or water surface · uk meteorological office exeter (rsmc) · extension f5eef5ee3ec3828c",
           "levelType": "Ground or water surface",
           "notGrouped": null,
           "parameter": "Temperature",

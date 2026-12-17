@@ -1148,7 +1148,7 @@ output is a work of the U.S. Government and in the public domain
 
 | File | Bytes | SHA-256 | What it holds |
 |---|---|---|---|
-| `gfs_1p00_groups.grib2` | 844201 | `3ced683dd98f4b8f9969293700571409747f018c1d04916b71c666d6bfa13d61` | 35 messages of the 00Z run at +24, +27 and +30 hours and the 06Z run at +18 hours: TMP at four pressure levels, at 2, 80 and 100 m and at the surface; UGRD and VGRD at 10 m; APCP over 18-24, 0-24, 24-27 and 24-30 hours; RH from 1 hPa up to 0.04 hPa (written in pascals below 1 hPa); CICEP at the surface, instant and averaged. |
+| `gfs_1p00_groups.grib2` | 936733 | `7339dce6e1248e1abf5536ee6e7648fbfdb5841a643f16b113f76750da1c717a` | 37 messages of the 00Z run at +24, +27 and +30 hours and the 06Z run at +18 hours: TMP at four pressure levels, at 2, 80 and 100 m and at the surface; UGRD and VGRD at 10 m; APCP over 18-24, 0-24, 24-27 and 24-30 hours; RH from 1 hPa up to 0.04 hPa (written in pascals below 1 hPa); CICEP at the surface, instant and averaged; then APCP 0-27 and 0-30 hours, two running totals. |
 | `two_grids_groups.grib2` | 840 | `b6c9f8491442faee0c71ce1d7d156d71bfe1c2110c4a28c0861d899bfc74ce9f` | The +24 hour RH at 0.2 and 0.1 hPa from the file above, then the same two with their §3 grid moved one degree east (`Lo1` and `Lo2`, octets 51-54 and 60-63, each plus 1,000,000 micro-degrees). Only those octets differ. |
 
 cfgrib 0.9.15.1 over eccodes 2.50.2 (the PyPI wheels) is the oracle for how

@@ -22,6 +22,7 @@ second reference time), in this order:
     f030  RH at 0.1 mb; CICEP instant and 24-30 h average; APCP 24-30 h
           accumulation
     06Z f018  RH at 0.1 and 0.2 mb; CICEP instant and 12-18 h average
+    f027, f030  APCP 0-27 h and 0-30 h accumulations (running totals)
 
 `two_grids_groups.grib2`: the f024 RH at 0.1 and 0.2 mb, then the same two
 messages with their grid moved one degree east (§3 template 3.0 `Lo1` from 0
@@ -101,7 +102,10 @@ CUTS = [
             "CICEP:surface:18 hour fcst:",
             "CICEP:surface:12-18 hour ave fcst:",
         ],
-    ),
+    ),    # Two running totals, after the rest so the messages above keep their
+    # positions.
+    ("00/atmos/gfs.t00z.pgrb2.1p00.f027", ["APCP:surface:0-27 hour acc fcst:"]),
+    ("00/atmos/gfs.t00z.pgrb2.1p00.f030", ["APCP:surface:0-30 hour acc fcst:"]),
 ]
 
 # The two messages of `two_grids_groups.grib2`, as positions in the GFS

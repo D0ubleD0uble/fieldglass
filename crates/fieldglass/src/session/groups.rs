@@ -17,11 +17,33 @@
 //! | who wrote it | §1 center and sub-center, and the generating process (§4 octets 12 and 14) | PDS center, sub-center and generating process (octets 5, 26, 6) |
 //! | what kind of data | §1 production status, type of data and significance of the reference time (octets 20, 21, 12) | the time-range indicator (octet 21) |
 //! | the parameter | discipline, category and number; for a local category or number, the local tables version (§1 octet 11) | table version and parameter (octets 4 and 9) |
-//! | the level type | both fixed surface types (a layer is not a level) | the level type (octet 10) |
-//! | the product | the product template, and the octets of it the reader does not read into fields: a probability's type and limits, a percentile, a spatial process, a constituent | the PDS extension from octet 29, with the ensemble member's octets cleared |
+//! | the level type | both fixed surface types (a layer is not a level); 2 m and 10 m above ground, below | the level type (octet 10); 2 m and 10 m above ground, below |
+//! | the product | the product template, and the octets of it the reader does not read into fields: a probability's type and limits, a percentile, a spatial process, a constituent | the PDS extension from octet 29, with the ensemble member's number and the ensemble size cleared |
 //! | the ensemble | the type of ensemble forecast (Code Table 4.6) of a member, the derived forecast (Code Table 4.7) of a mean or spread | as the extension states it |
-//! | the time | the forecast time's unit, and each statistical process with its unit, length and increment | the time unit; P2 − P1 for a statistic over P1 to P2 (codes 2 to 5); P2 for any other code but 0, 1 and 10; N (octets 22-23) |
-//! | the grid | every octet of §3 after its header | the GDS as parsed, or the predefined grid number |
+//! | the time | each statistical process, its period (below) and its increment | the time-range indicator, 0 and 10 as one; for a statistic over P1 to P2 (codes 2 to 5) its period (below); P2 for any other code but 0, 1 and 10, with the time unit; N (octets 22-23) |
+//! | the grid | every octet of §3 after its header | every octet of the GDS, or the predefined grid number |
+//!
+//! **Two exceptions** follow how eccodes and cfgrib name parameters:
+//!
+//! - **2 m and 10 m above ground** (GRIB2 surface type 103 with no second
+//!   surface, GRIB1 level type 105) are groups of their own, as `2t`, `2d`,
+//!   `2r`, `10u` and `10v` are, while every other height above ground (80 m,
+//!   100 m) shares one group with a level slider (owner decision on #2292,
+//!   2026-12-17).
+//! - **A statistic's period.** One that starts at the reference time (a
+//!   GRIB2 forecast time of 0 with one statistical process, a GRIB1 P1 of 0)
+//!   is a running total, and its length is not part of the key, so 0–24 h,
+//!   0–27 h and 0–30 h form one group along the forecast. Any other is a
+//!   window, kept apart by its length in seconds, so 18–24 h and 24–30 h
+//!   form a `6h` group. A window that starts at the reference time (0–6 h)
+//!   is a running total by this rule.
+//!
+//! **The forecast coordinate** is the seconds from the reference time to
+//! where the message ends (an instant's lead, a statistic's end), whatever
+//! unit or code wrote it: +24 h and +1440 min are one value, and GRIB1's
+//! time-range indicators 0 and 10 too. A lead in a unit with no fixed number
+//! of seconds (a month) is compared as written, with its unit. A unit coded
+//! missing is still a group of its own.
 //!
 //! **What varies inside a group** are its dimensions, each only when it has
 //! more than one value: the ensemble member, the reference time, the
@@ -58,20 +80,25 @@ api_type! {
     #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
     pub struct MessageGroup {
         /// Names the group among the file's groups, for a host to keep in a
-        /// saved view: 16 hex digits worked out from the codes its messages
-        /// share, followed for a group of one that is not grouped by `-` and
-        /// its message's index. Two groups of one listing never share it, and
-        /// the same file gives the same ids in every session of this version.
-        /// A later version may work them out differently, so a host that
-        /// finds no group by a saved id falls back to the message it saved.
+        /// saved view: 16 hex digits, a hash of the codes its messages share
+        /// in a versioned byte encoding, followed for a group of one that is
+        /// not grouped by `-` and its message's index. Two groups of one
+        /// listing never share it (on a hash collision the later gains `-`
+        /// and its first message's index). The same build and the same
+        /// content give the same id, whatever the order of the messages or
+        /// of the grids in the file. Another version may give other ids, so
+        /// a host that finds no group by a saved id falls back to the
+        /// message it saved.
         pub id: String,
         /// The group as a list shows it: the parameter, then the level (its
         /// type when the level is a dimension, else the one level), then
         /// whatever else keeps it apart from a group with the same two, such
         /// as `Positively perturbed forecast`, `probability above 0.254`,
-        /// the one member, `0–24h accum`, or `grid 2` where groups that
-        /// read alike are on different grids, joined by ` · `. Worded for
-        /// display; it may be reworded.
+        /// the one member, `0–24h accum` or `accumulation since the start`.
+        /// Where groups would still read alike, each gains in words the
+        /// first code that keeps them apart: `grid 2`, `process 81`,
+        /// `analysis`. A group that is not grouped ends with its message.
+        /// Joined by ` · `. Worded for display; it may be reworded.
         pub label: String,
         /// The parameter's name, as [`crate::MessageInfo::parameter`] gives
         /// it for every message of the group.
@@ -225,86 +252,106 @@ mod rule {
     use crate::session::Session;
     use crate::session::lookup;
 
-    /// Everything that keeps two messages apart. Two messages are in one
-    /// group when their keys are equal.
+    /// The version of the key's byte encoding. A change to what the key holds
+    /// or how it is written changes this byte, and so every id.
+    const KEY_VERSION: u8 = 1;
+
+    /// Everything that keeps two messages apart, written as bytes: a version
+    /// byte, the edition, then each code the rule compares as a
+    /// length-prefixed field in a fixed order. Two messages are in one group
+    /// when their keys are equal, and a group's id is a hash of its key, so
+    /// the id depends on this encoding alone and not on any Rust type's
+    /// layout or `Debug` text.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-    enum Key {
-        #[cfg(feature = "grib1")]
-        Grib1(Grib1Key),
-        #[cfg(feature = "grib2")]
-        Grib2(Grib2Key),
+    struct Key(Vec<u8>);
+
+    impl Key {
+        fn new(edition: u8) -> Self {
+            Self(vec![KEY_VERSION, edition])
+        }
+
+        /// One field: its length as four octets, then its octets.
+        fn field(&mut self, bytes: &[u8]) -> &mut Self {
+            let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+            self.0.extend_from_slice(&len.to_be_bytes());
+            self.0.extend_from_slice(bytes);
+            self
+        }
+
+        fn u8(&mut self, v: u8) -> &mut Self {
+            self.field(&[v])
+        }
+
+        fn u16(&mut self, v: u16) -> &mut Self {
+            self.field(&v.to_be_bytes())
+        }
+
+        fn u32(&mut self, v: u32) -> &mut Self {
+            self.field(&v.to_be_bytes())
+        }
+
+        fn i64(&mut self, v: i64) -> &mut Self {
+            self.field(&v.to_be_bytes())
+        }
+
+        /// An optional value: an empty field for `None`.
+        fn opt(&mut self, v: Option<&[u8]>) -> &mut Self {
+            match v {
+                None => self.field(&[]),
+                Some(bytes) => {
+                    // A tag, so `Some` of no octets differs from `None`.
+                    let mut tagged = vec![1];
+                    tagged.extend_from_slice(bytes);
+                    self.field(&tagged)
+                }
+            }
+        }
+
+        fn id(&self) -> String {
+            String::from(GridFingerprint::of(&self.0))
+        }
     }
 
-    #[cfg(feature = "grib1")]
-    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-    struct Grib1Key {
-        centre: u8,
-        sub_centre: u8,
-        process: u8,
-        table_version: u8,
-        parameter: u8,
-        level_type: u8,
-        time_unit: u8,
-        time_range: u8,
-        /// What of P1 and P2 the time-range indicator makes part of the
-        /// product rather than its place on the forecast axis: P2 − P1 for a
-        /// statistic over P1 to P2, P2 for any code but 0, 1 and 10.
-        held: Option<i16>,
-        number_included: u16,
-        /// The PDS extension, its member's octets cleared.
-        extension: Vec<u8>,
-        grid: Grib1Grid,
+    /// How long a statistic runs, as the key compares it.
+    #[derive(Debug, Clone, Copy)]
+    enum Length {
+        /// From the reference time to the forecast's end: a running total,
+        /// whose length is where it ends, so it is the forecast coordinate
+        /// and not part of the key.
+        FromStart,
+        /// A window of this many seconds.
+        Seconds(i64),
+        /// A length whose unit has no fixed number of seconds (a month), as
+        /// written.
+        Written(u8, u32),
     }
 
-    /// A GRIB1 message's grid.
-    #[cfg(feature = "grib1")]
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    enum Grib1Grid {
-        /// A GDS, as the ordinal of its first appearance in the file.
-        Described(usize),
-        /// No GDS: the predefined grid the PDS names.
-        Predefined(u8),
+    impl Length {
+        fn write(self, key: &mut Key) {
+            match self {
+                Self::FromStart => key.u8(0),
+                Self::Seconds(s) => key.u8(1).i64(s),
+                Self::Written(unit, length) => key.u8(2).u8(unit).u32(length),
+            };
+        }
     }
-
-    #[cfg(feature = "grib2")]
-    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-    struct Grib2Key {
-        centre: u16,
-        sub_centre: u16,
-        process_type: u8,
-        process_id: u8,
-        production_status: u8,
-        data_type: u8,
-        reference_significance: u8,
-        discipline: u8,
-        category: u8,
-        number: u8,
-        /// The local tables version, for a local category or number.
-        local_tables: Option<u8>,
-        product_template: u16,
-        product_octets: Option<String>,
-        surfaces: (u8, u8),
-        ensemble_type: Option<u8>,
-        derived_forecast: Option<u8>,
-        time_unit: u8,
-        statistics: Vec<StatisticCodes>,
-        grid: GridFingerprint,
-    }
-
-    /// One statistical process as §4 writes it: the process, the unit and
-    /// length of its range, and the type, unit and length of its increment.
-    #[cfg(feature = "grib2")]
-    type StatisticCodes = (u8, u8, u32, Option<u8>, Option<u8>, Option<u32>);
 
     /// Where a message sits in its group.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     struct Coords {
         member: Option<u8>,
         reference: String,
-        /// The forecast's place on its axis, as written: GRIB2's forecast
-        /// time, GRIB1's P1 (or P1 and P2 as one number for code 10).
-        forecast: i64,
+        forecast: ForecastId,
         level: Option<LevelId>,
+    }
+
+    /// A forecast's place on its axis: the seconds from the reference time to
+    /// where it ends, whatever unit or time-range code wrote it; as written,
+    /// with its unit, when its end has no number of seconds.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    enum ForecastId {
+        Seconds(i64),
+        Written(u8, i64),
     }
 
     /// A level as written, reduced so one value has one spelling.
@@ -322,6 +369,20 @@ mod rule {
         coords: Coords,
     }
 
+    /// What a label says of a message beyond its parameter and level, and
+    /// the key's fields in words, for telling apart groups that read alike.
+    #[derive(Default)]
+    struct Describe {
+        pressure: bool,
+        /// A GRIB2 pressure level, whose values read in hectopascals.
+        hectopascals: bool,
+        statistic: Option<String>,
+        qualifiers: Vec<String>,
+        grid: Option<GridFingerprint>,
+        /// Each key field that a label can leave out, by name, in words.
+        fields: Vec<(&'static str, String)>,
+    }
+
     /// A group as it fills.
     struct Building {
         key: Option<Key>,
@@ -329,58 +390,32 @@ mod rule {
         members: Vec<(u32, Coords)>,
         taken: HashMap<Coords, u32>,
         not_grouped: Option<String>,
-        /// Whether a pressure level, ordered from the highest pressure.
-        pressure: bool,
-        /// The statistic over a period that every message of the group is,
-        /// worded, for a label whose forecast is a dimension.
-        statistic: Option<String>,
-        /// What else the label says: the ensemble type, a probability.
-        qualifiers: Vec<String>,
-        /// The grid, numbered from 0 in the order grids first appear in the
-        /// file; `None` when it is not known.
-        grid: Option<usize>,
-    }
-
-    /// A grid, for numbering the grids of a file.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    enum GridId {
-        #[cfg(feature = "grib1")]
-        Grib1(Grib1Grid),
-        #[cfg(feature = "grib2")]
-        Grib2(GridFingerprint),
+        describe: Describe,
     }
 
     pub(super) fn groups(session: &Session) -> Vec<MessageGroup> {
         let count = session.count();
         let mut building: Vec<Building> = Vec::new();
         let mut by_key: HashMap<Key, usize> = HashMap::new();
-        #[cfg(feature = "grib1")]
-        let mut grib1_grids: Vec<fieldglass_grib1::GridDescription> = Vec::new();
-        let mut grids: HashMap<GridId, usize> = HashMap::new();
         for index in 0..count {
             let i = index as usize;
             let (placed, describe): (Placed, Describe) = match &session.reader {
                 #[cfg(feature = "grib1")]
-                Reader::Grib1(r) => grib1_placed(r, i, &mut grib1_grids),
+                Reader::Grib1(r) => grib1_placed(r, i),
                 #[cfg(feature = "grib2")]
                 Reader::Grib2(r) => grib2_placed(&r.messages()[i]),
                 #[allow(unreachable_patterns)]
                 _ => return Vec::new(),
             };
-            let next = grids.len();
-            let grid = describe.grid.map(|id| *grids.entry(id).or_insert(next));
-            let alone = |reason: String, key: Option<Key>| Building {
+            let alone = |reason: String, key: Option<Key>, describe: Describe| Building {
                 key,
                 members: vec![(index, placed.coords.clone())],
                 taken: HashMap::new(),
                 not_grouped: Some(reason),
-                pressure: describe.pressure,
-                statistic: describe.statistic.clone(),
-                qualifiers: describe.qualifiers.clone(),
-                grid,
+                describe,
             };
             match placed.key {
-                Err(why) => building.push(alone(format!("not grouped: {why}"), None)),
+                Err(why) => building.push(alone(format!("not grouped: {why}"), None, describe)),
                 Ok(key) => match by_key.get(&key) {
                     Some(&g) => match building[g].taken.get(&placed.coords) {
                         Some(&other) => building.push(alone(
@@ -390,6 +425,7 @@ mod rule {
                                  tells the two apart"
                             ),
                             Some(key),
+                            describe,
                         )),
                         None => {
                             let group = &mut building[g];
@@ -406,10 +442,7 @@ mod rule {
                             members: vec![(index, placed.coords)],
                             taken,
                             not_grouped: None,
-                            pressure: describe.pressure,
-                            statistic: describe.statistic,
-                            qualifiers: describe.qualifiers,
-                            grid,
+                            describe,
                         });
                     }
                 },
@@ -420,12 +453,23 @@ mod rule {
             cache: HashMap::new(),
             clocks: HashMap::new(),
         };
-        let grids: Vec<Option<usize>> = building.iter().map(|g| g.grid).collect();
+        // The file's grids, numbered in the order they first appear.
+        let mut grid_numbers: HashMap<GridFingerprint, usize> = HashMap::new();
+        let mut fields = Vec::with_capacity(building.len());
+        for group in &mut building {
+            let mut own = std::mem::take(&mut group.describe.fields);
+            if let Some(grid) = group.describe.grid {
+                let next = grid_numbers.len();
+                let number = *grid_numbers.entry(grid).or_insert(next);
+                own.insert(0, ("grid", format!("grid {}", number + 1)));
+            }
+            fields.push(own);
+        }
         let mut groups: Vec<MessageGroup> = building
             .into_iter()
             .map(|group| finish(group, &mut infos))
             .collect();
-        name_the_grids(&mut groups, &grids);
+        name_apart(&mut groups, &fields);
         // Two keys whose ids are the same 64 bits: the later group's id gains
         // its first message's index, so no two groups of a listing share one.
         let mut seen = std::collections::HashSet::new();
@@ -437,15 +481,6 @@ mod rule {
             }
         }
         groups
-    }
-
-    /// What a label says of a message beyond its parameter and level.
-    #[derive(Default)]
-    struct Describe {
-        pressure: bool,
-        statistic: Option<String>,
-        qualifiers: Vec<String>,
-        grid: Option<GridId>,
     }
 
     /// What a value's label is read from, of one message: what its
@@ -559,6 +594,27 @@ mod rule {
         format!("{value}e{}", -scale).parse().ok()
     }
 
+    /// The forecast coordinate of a message: the seconds from its reference
+    /// time to where it ends, as [`lookup::step_hours`] reads the end (an
+    /// instant's lead, a statistic's end), or as written, with its unit.
+    fn forecast_id(
+        fingerprint: &MessageFingerprint,
+        lead_seconds: Option<i64>,
+        unit: u8,
+        written: i64,
+    ) -> ForecastId {
+        // `step_hours` divides whole seconds by 3600; multiplying back and
+        // rounding gives the seconds again for any lead GRIB can write.
+        #[allow(clippy::cast_possible_truncation)]
+        lookup::step_hours(fingerprint, lead_seconds)
+            .0
+            .map(|hours| (hours * 3_600.0).round())
+            .filter(|s| s.is_finite() && s.abs() < 9.0e15)
+            .map_or(ForecastId::Written(unit, written), |s| {
+                ForecastId::Seconds(s as i64)
+            })
+    }
+
     /// One axis's values, each with the message its label is read from.
     struct Axis<T> {
         values: Vec<(T, u32)>,
@@ -615,7 +671,7 @@ mod rule {
         members.sort_by(Ord::cmp);
         references.sort_by(Ord::cmp);
         forecasts.sort_by(Ord::cmp);
-        let pressure = group.pressure;
+        let pressure = group.describe.pressure;
         levels.sort_by(|a, b| level_order(*a, *b, pressure));
 
         let first = group.members[0].0;
@@ -646,10 +702,10 @@ mod rule {
             .map(|(f, message)| {
                 let described = infos.of(*message);
                 GroupValue {
-                    label: described
-                        .forecast
-                        .clone()
-                        .unwrap_or_else(|| format!("forecast time {f}")),
+                    label: described.forecast.clone().unwrap_or_else(|| match f {
+                        ForecastId::Seconds(s) => format!("{s} s"),
+                        ForecastId::Written(unit, v) => format!("forecast time {v} (unit {unit})"),
+                    }),
                     number: lookup::step_hours(&described.fingerprint, described.lead).0,
                     time: None,
                 }
@@ -698,15 +754,21 @@ mod rule {
         if let Some(level) = level_fixed {
             label.push(level);
         } else if let Some(kind) = &level_type {
-            label.push(kind.clone());
+            // The values of a GRIB2 pressure level read in hectopascals, so
+            // the level type does too.
+            label.push(if group.describe.hectopascals {
+                kind.replace("(Pa)", "(hPa)")
+            } else {
+                kind.clone()
+            });
         }
-        label.extend(group.qualifiers.iter().cloned());
+        label.extend(group.describe.qualifiers.iter().cloned());
         if !varies[0]
             && let Some(member) = axes[0].1.first()
         {
             label.push(member.label.clone());
         }
-        if let Some(statistic) = &group.statistic {
+        if let Some(statistic) = &group.describe.statistic {
             // A statistic says its period: the one forecast's words when it
             // is fixed, which name the period, and else what was done over
             // how long, which every value shares.
@@ -714,6 +776,9 @@ mod rule {
                 Some(forecast) => label.push(forecast.clone()),
                 None => label.push(statistic.clone()),
             }
+        }
+        if group.not_grouped.is_some() {
+            label.push(format!("message {first}"));
         }
 
         // The valid time of each forecast value at each reference time.
@@ -767,9 +832,13 @@ mod rule {
         }
 
         let id = match (&group.key, &group.not_grouped) {
-            (Some(key), None) => key_id(key),
-            (Some(key), Some(_)) => format!("{}-{first}", key_id(key)),
-            (None, _) => format!("{}-{first}", key_id_text("not grouped")),
+            (Some(key), None) => key.id(),
+            (Some(key), Some(_)) => format!("{}-{first}", key.id()),
+            (None, _) => {
+                let mut key = Key::new(0);
+                key.field(b"not grouped");
+                format!("{}-{first}", key.id())
+            }
         };
         MessageGroup {
             id,
@@ -785,24 +854,64 @@ mod rule {
         }
     }
 
-    /// Where groups the rule formed share a label and are on different
-    /// grids, each says which grid: `grid 2` for the second grid the file
-    /// holds. Groups of one that were not grouped keep their labels.
-    fn name_the_grids(groups: &mut [MessageGroup], grids: &[Option<usize>]) {
+    /// Groups the rule formed that read alike are told apart: each gains,
+    /// in words, the first of the key's fields whose values differ among
+    /// them (`grid 2`, `analysis`, `process 81`), field after field until
+    /// their labels differ. A group of one that was not grouped already
+    /// names its message.
+    fn name_apart(groups: &mut [MessageGroup], fields: &[Vec<(&'static str, String)>]) {
         let mut by_label: HashMap<String, Vec<usize>> = HashMap::new();
         for (at, group) in groups.iter().enumerate() {
             if group.not_grouped.is_none() {
                 by_label.entry(group.label.clone()).or_default().push(at);
             }
         }
-        for same in by_label.into_values() {
-            let first = grids[same[0]];
-            if same.iter().all(|&at| grids[at] == first) {
-                continue;
+        let mut alike: Vec<Vec<usize>> = by_label.into_values().filter(|s| s.len() > 1).collect();
+        alike.sort();
+        for same in alike {
+            // Every field name any of them has, in the order the first has
+            // them, then any the others add.
+            let mut names: Vec<&'static str> = Vec::new();
+            for &at in &same {
+                for (name, _) in &fields[at] {
+                    if !names.contains(name) {
+                        names.push(name);
+                    }
+                }
             }
-            for at in same {
-                if let Some(grid) = grids[at] {
-                    groups[at].label.push_str(&format!(" · grid {}", grid + 1));
+            let value = |at: usize, name: &str| {
+                fields[at]
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, v)| v.clone())
+            };
+            let mut extra: Vec<Vec<String>> = vec![Vec::new(); same.len()];
+            let distinct = |extra: &Vec<Vec<String>>| {
+                let mut seen = std::collections::HashSet::new();
+                extra.iter().all(|e| seen.insert(e.clone()))
+            };
+            for name in names {
+                if distinct(&extra) {
+                    break;
+                }
+                let values: Vec<Option<String>> = same.iter().map(|&at| value(at, name)).collect();
+                if values.iter().all(|v| *v == values[0]) {
+                    continue;
+                }
+                for (e, v) in extra.iter_mut().zip(values) {
+                    e.push(v.unwrap_or_else(|| format!("no {name}")));
+                }
+            }
+            if !distinct(&extra) {
+                // Nothing the key holds in words tells them apart: number them.
+                for (n, e) in extra.iter_mut().enumerate() {
+                    e.push(format!("#{}", n + 1));
+                }
+            }
+            for (&at, e) in same.iter().zip(extra) {
+                for words in e {
+                    groups[at].label.push_str(" · ");
+                    groups[at].label.push_str(&words);
                 }
             }
         }
@@ -823,16 +932,6 @@ mod rule {
             }
             _ => rfc3339.to_string(),
         }
-    }
-
-    fn key_id(key: &Key) -> String {
-        key_id_text(&format!("{key:?}"))
-    }
-
-    /// 16 hex digits of FNV-1a over `text`, the fold `core` fingerprints a
-    /// grid with.
-    fn key_id_text(text: &str) -> String {
-        String::from(GridFingerprint::of(text.as_bytes()))
     }
 
     /// Levels in a slider's order: by value, the highest pressure first on a
@@ -862,24 +961,28 @@ mod rule {
         }
     }
 
+    /// A code table's words for `code`, lowercased, or `<what> <code>`.
+    fn words(found: Option<&str>, what: &str, code: impl std::fmt::Display) -> String {
+        found.map_or_else(|| format!("{what} {code}"), str::to_lowercase)
+    }
+
     // ---- GRIB2 ------------------------------------------------------------
 
     #[cfg(feature = "grib2")]
     fn grib2_placed(msg: &fieldglass_grib2::Grib2Message) -> (Placed, Describe) {
         use super::super::{grib2_fingerprint, surface_codes};
-        use crate::api::MessageFingerprint;
 
         let fp = grib2_fingerprint(msg);
         let MessageFingerprint::Grib2 {
-            product_octets,
+            ref product_octets,
             ensemble_type,
             ensemble_member,
             derived_forecast,
             local_centre,
             first_surface,
             second_surface,
-            reference_time,
-            statistics,
+            ref reference_time,
+            ref statistics,
             ..
         } = fp
         else {
@@ -887,7 +990,7 @@ mod rule {
         };
         let mut describe = Describe::default();
         let common = msg.pds().common();
-        let coords = |forecast: i64, level: Option<LevelId>| Coords {
+        let coords = |forecast: ForecastId, level: Option<LevelId>| Coords {
             member: ensemble_member,
             reference: reference_time.clone(),
             forecast,
@@ -897,7 +1000,7 @@ mod rule {
             return (
                 Placed {
                     key: Err("its product template is not one this build reads"),
-                    coords: coords(0, None),
+                    coords: coords(ForecastId::Written(255, 0), None),
                 },
                 describe,
             );
@@ -914,7 +1017,13 @@ mod rule {
             .ok()
             .filter(|_| has_level)
             .map(|(a, b)| LevelId::Grib2(a, b));
-        let placed_coords = coords(common.forecast_time, level_id);
+        let forecast = forecast_id(
+            &fp,
+            lookup::grib2_lead_seconds(common),
+            common.forecast_time_unit,
+            common.forecast_time,
+        );
+        let placed_coords = coords(forecast, level_id);
 
         let unknown = if common.parameter_category == 255 || common.parameter_number == 255 {
             Some("its parameter is coded missing")
@@ -936,7 +1045,8 @@ mod rule {
         };
 
         describe.pressure = first.surface_type == 100;
-        describe.grid = Some(GridId::Grib2(msg.gds().fingerprint));
+        describe.hectopascals = describe.pressure;
+        describe.grid = Some(msg.gds().fingerprint);
         if let Some(kind) = ensemble_type {
             describe.qualifiers.push(
                 fieldglass_grib2::lookup_ensemble_type(kind)
@@ -953,66 +1063,175 @@ mod rule {
         {
             describe.qualifiers.push(words);
         }
+
+        // A statistic over one range that starts at the reference time is a
+        // running total; any other keeps its length.
+        let from_start = statistics.len() == 1
+            && common.forecast_time == 0
+            && statistics[0].increment_type != Some(1);
+        let lengths: Vec<Length> = statistics
+            .iter()
+            .map(|s| {
+                if from_start {
+                    Length::FromStart
+                } else {
+                    fieldglass_grib2::time_range_unit_seconds(s.length_unit)
+                        .and_then(|unit| i64::from(s.length).checked_mul(unit))
+                        .map_or(Length::Written(s.length_unit, s.length), Length::Seconds)
+                }
+            })
+            .collect();
         if !statistics.is_empty() {
             describe.statistic = Some(
                 statistics
                     .iter()
-                    .map(|s| {
-                        let process = fieldglass_grib2::lookup_statistical_process(s.process)
-                            .map_or_else(
-                                || format!("statistical process {}", s.process),
-                                str::to_lowercase,
-                            );
-                        let length = fieldglass_grib2::time_range_unit_seconds(s.length_unit)
-                            .and_then(|unit| i64::from(s.length).checked_mul(unit))
-                            .map_or_else(
-                                || format!("{} (time unit {})", s.length, s.length_unit),
-                                duration_text,
-                            );
-                        format!("{process} over {length}")
+                    .zip(&lengths)
+                    .map(|(s, length)| {
+                        let process = words(
+                            fieldglass_grib2::lookup_statistical_process(s.process),
+                            "statistical process",
+                            s.process,
+                        );
+                        match length {
+                            Length::FromStart => format!("{process} since the start"),
+                            Length::Seconds(seconds) => {
+                                format!("{process} over {}", duration_text(*seconds))
+                            }
+                            Length::Written(unit, length) => {
+                                format!("{process} over {length} (time unit {unit})")
+                            }
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join(", "),
             );
         }
 
+        let ids = msg.ids();
+        let local_tables = local_centre.map(|_| ids.local_tables_version);
+        describe.fields = vec![
+            (
+                "center",
+                words(
+                    fieldglass_grib2::lookup_centre(ids.centre),
+                    "center",
+                    ids.centre,
+                ),
+            ),
+            ("sub-center", format!("sub-center {}", ids.sub_centre)),
+            (
+                "process type",
+                words(
+                    fieldglass_grib2::lookup_generating_process_type(
+                        common.generating_process_type,
+                    ),
+                    "process type",
+                    common.generating_process_type,
+                ),
+            ),
+            ("process", format!("process {}", common.forecast_process_id)),
+            (
+                "production status",
+                words(
+                    fieldglass_grib2::lookup_production_status(ids.production_status),
+                    "production status",
+                    ids.production_status,
+                ),
+            ),
+            (
+                "type of data",
+                words(
+                    fieldglass_grib2::lookup_data_type(ids.data_type),
+                    "type of data",
+                    ids.data_type,
+                ),
+            ),
+            (
+                "reference time",
+                words(
+                    fieldglass_grib2::lookup_reference_time_significance(
+                        ids.reference_time_significance,
+                    ),
+                    "reference time significance",
+                    ids.reference_time_significance,
+                ),
+            ),
+            (
+                "parameter",
+                format!(
+                    "parameter {}/{}/{}",
+                    msg.is().discipline,
+                    common.parameter_category,
+                    common.parameter_number
+                ),
+            ),
+            (
+                "local tables",
+                local_tables
+                    .map_or_else(|| "no local tables".into(), |v| format!("local tables {v}")),
+            ),
+            (
+                "template",
+                format!("template 4.{}", msg.pds().template_number),
+            ),
+            (
+                "surfaces",
+                format!("surfaces {}/{}", first.surface_type, second.surface_type),
+            ),
+            (
+                "product",
+                product_octets.as_deref().map_or_else(
+                    || "no product octets".into(),
+                    |o| {
+                        format!(
+                            "product {}",
+                            String::from(GridFingerprint::of(o.as_bytes()))
+                        )
+                    },
+                ),
+            ),
+        ];
+        if let Some(statistic) = &describe.statistic {
+            describe.fields.push(("statistic", statistic.clone()));
+        }
+
         let key = match unknown {
             Some(why) => Err(why),
             None => {
-                let ids = msg.ids();
-                Ok(Key::Grib2(Grib2Key {
-                    centre: ids.centre,
-                    sub_centre: ids.sub_centre,
-                    process_type: common.generating_process_type,
-                    process_id: common.forecast_process_id,
-                    production_status: ids.production_status,
-                    data_type: ids.data_type,
-                    reference_significance: ids.reference_time_significance,
-                    discipline: msg.is().discipline,
-                    category: common.parameter_category,
-                    number: common.parameter_number,
-                    local_tables: local_centre.map(|_| ids.local_tables_version),
-                    product_template: msg.pds().template_number,
-                    product_octets,
-                    surfaces: (first.surface_type, second.surface_type),
-                    ensemble_type,
-                    derived_forecast,
-                    time_unit: common.forecast_time_unit,
-                    statistics: statistics
-                        .iter()
-                        .map(|s| {
-                            (
-                                s.process,
-                                s.length_unit,
-                                s.length,
-                                s.increment_type,
-                                s.increment_unit,
-                                s.increment,
-                            )
-                        })
-                        .collect(),
-                    grid: msg.gds().fingerprint,
-                }))
+                let mut key = Key::new(2);
+                key.u16(ids.centre)
+                    .u16(ids.sub_centre)
+                    .u8(common.generating_process_type)
+                    .u8(common.forecast_process_id)
+                    .u8(ids.production_status)
+                    .u8(ids.data_type)
+                    .u8(ids.reference_time_significance)
+                    .u8(msg.is().discipline)
+                    .u8(common.parameter_category)
+                    .u8(common.parameter_number)
+                    .opt(local_tables.map(|v| [v]).as_ref().map(|v| &v[..]))
+                    .u16(msg.pds().template_number)
+                    .opt(product_octets.as_deref().map(str::as_bytes))
+                    .u8(first.surface_type)
+                    .u8(second.surface_type)
+                    .opt(
+                        screen_height_grib2(&first, &second)
+                            .map(|h| [h])
+                            .as_ref()
+                            .map(|v| &v[..]),
+                    )
+                    .opt(ensemble_type.map(|v| [v]).as_ref().map(|v| &v[..]))
+                    .opt(derived_forecast.map(|v| [v]).as_ref().map(|v| &v[..]));
+                key.u32(u32::try_from(statistics.len()).unwrap_or(u32::MAX));
+                for (s, length) in statistics.iter().zip(&lengths) {
+                    key.u8(s.process);
+                    length.write(&mut key);
+                    key.opt(s.increment_type.map(|v| [v]).as_ref().map(|v| &v[..]))
+                        .opt(s.increment_unit.map(|v| [v]).as_ref().map(|v| &v[..]))
+                        .opt(s.increment.map(u32::to_be_bytes).as_ref().map(|v| &v[..]));
+                }
+                key.field(&msg.gds().fingerprint.value().to_be_bytes());
+                Ok(key)
             }
         };
         (
@@ -1022,6 +1241,23 @@ mod rule {
             },
             describe,
         )
+    }
+
+    /// The height of a GRIB2 level 2 m or 10 m above ground (surface type
+    /// 103 alone, the screen and anemometer heights), which forms groups of
+    /// its own, as eccodes and cfgrib name `2t` and `10u` apart from other
+    /// heights (owner decision on #2292, 2026-12-17).
+    #[cfg(feature = "grib2")]
+    fn screen_height_grib2(
+        first: &crate::api::SurfaceCodes,
+        second: &crate::api::SurfaceCodes,
+    ) -> Option<u8> {
+        if first.surface_type != 103 || second.surface_type != 255 {
+            return None;
+        }
+        let metres = decimal(first.scaled_value?, i32::from(first.scale_factor?))?;
+        #[allow(clippy::float_cmp)]
+        [2u8, 10].into_iter().find(|&h| metres == f64::from(h))
     }
 
     /// A probability's type and limits (templates 4.5 and 4.9, §4 octets 37
@@ -1072,29 +1308,53 @@ mod rule {
     fn grib1_placed(
         reader: &fieldglass_grib1::Grib1Reader<super::super::Bytes>,
         index: usize,
-        grids: &mut Vec<fieldglass_grib1::GridDescription>,
     ) -> (Placed, Describe) {
         let msg = &reader.messages()[index];
         let pds = msg.pds();
+        let fp = super::super::grib1_fingerprint(reader, index);
         let member = reader.ensemble_member(index).ok().flatten();
         let has_level = fieldglass_grib1::level_value_str(pds).is_some();
-        let (forecast, held) = match pds.time_range {
-            // P1 and P2 as one number.
-            10 => (i64::from(u16::from_be_bytes([pds.p1, pds.p2])), None),
-            // A forecast or an analysis at P1; P2 is not used.
-            0 | 1 => (i64::from(pds.p1), None),
-            // A statistic over P1 to P2: its length is the product.
-            2..=5 => (
-                i64::from(pds.p1),
-                Some(i16::from(pds.p2) - i16::from(pds.p1)),
-            ),
-            // Any other code: P2 is held whole, whatever it means there.
-            _ => (i64::from(pds.p1), Some(i16::from(pds.p2))),
+        // Code 10 writes P1 and P2 as one number, a lead as code 0 does.
+        let time_range = if pds.time_range == 10 {
+            0
+        } else {
+            pds.time_range
+        };
+        let length = |p1: u8, p2: u8| {
+            let p = i64::from(p2) - i64::from(p1);
+            fieldglass_grib1::time_range_unit_seconds(pds.time_unit)
+                .and_then(|unit| p.checked_mul(unit))
+                .map_or(
+                    Length::Written(pds.time_unit, u32::try_from(p.max(0)).unwrap_or(0)),
+                    Length::Seconds,
+                )
+        };
+        // What of P1 and P2 the code makes part of the product rather than
+        // its place on the forecast axis.
+        let held = match pds.time_range {
+            // A forecast or an analysis: its lead is its coordinate.
+            0 | 1 | 10 => None,
+            // A statistic over P1 to P2: a running total from the reference
+            // time, or a window of its length.
+            2..=5 if pds.p1 == 0 => Some(Length::FromStart),
+            2..=5 => Some(length(pds.p1, pds.p2)),
+            // Any other code: P2 is held whole, with its unit.
+            _ => Some(Length::Written(pds.time_unit, u32::from(pds.p2))),
+        };
+        let written = if pds.time_range == 10 {
+            i64::from(u16::from_be_bytes([pds.p1, pds.p2]))
+        } else {
+            i64::from(pds.p1)
         };
         let coords = Coords {
             member,
             reference: fieldglass_grib1::reference_time(pds),
-            forecast,
+            forecast: forecast_id(
+                &fp,
+                lookup::grib1_lead_seconds(reader, index),
+                pds.time_unit,
+                written,
+            ),
             level: has_level.then_some(LevelId::Grib1([pds.level_value_1, pds.level_value_2])),
         };
         let mut describe = Describe {
@@ -1108,14 +1368,14 @@ mod rule {
                 4 => "accumulation",
                 _ => "difference",
             };
-            let length = i64::from(pds.p2) - i64::from(pds.p1);
-            let length = fieldglass_grib1::time_range_unit_seconds(pds.time_unit)
-                .and_then(|unit| length.checked_mul(unit))
-                .map_or_else(
-                    || format!("{length} (time unit {})", pds.time_unit),
-                    duration_text,
-                );
-            describe.statistic = Some(format!("{name} over {length}"));
+            describe.statistic = Some(match held {
+                Some(Length::FromStart) => format!("{name} since the start"),
+                Some(Length::Seconds(s)) => format!("{name} over {}", duration_text(s)),
+                _ => {
+                    let p = i64::from(pds.p2) - i64::from(pds.p1);
+                    format!("{name} over {p} (time unit {})", pds.time_unit)
+                }
+            });
         } else if !matches!(pds.time_range, 0 | 1 | 10) {
             describe.statistic = Some(format!("time range {}", pds.time_range));
         }
@@ -1124,19 +1384,14 @@ mod rule {
             Some(fieldglass_grib1::GridDescription::Unsupported { .. }) => {
                 Err("its grid is of a type this build does not read")
             }
-            Some(gds) => Ok(Grib1Grid::Described(
-                match grids.iter().position(|g| g == gds) {
-                    Some(at) => at,
-                    None => {
-                        grids.push(gds.clone());
-                        grids.len() - 1
-                    }
-                },
-            )),
+            Some(_) => match reader.gds_octets(index) {
+                Ok(Some(octets)) => Ok(GridFingerprint::of(&octets)),
+                _ => Err("its grid description could not be read"),
+            },
             None if pds.grid_number == 255 => Err("it names no grid"),
             // A predefined grid this build has no catalog entry for: its
             // number is the grid.
-            None => Ok(Grib1Grid::Predefined(pds.grid_number)),
+            None => Ok(GridFingerprint::of(&[0xFF, 0xFF, 0xFF, pds.grid_number])),
         };
         let extension = reader
             .pds_extension(index)
@@ -1144,13 +1399,46 @@ mod rule {
             .zip(reader.ensemble_member_octets(index).ok())
             .map(|(octets, member_octets)| {
                 let mut octets = octets.into_owned();
-                if let Some(range) = member_octets {
-                    octets[range].fill(0);
+                // PDS octet n is extension octet n - 29.
+                for range in member_octets {
+                    let (start, end) = (range.start() - 29, range.end() - 29);
+                    if let Some(span) = octets.get_mut(start..=end) {
+                        span.fill(0);
+                    }
                 }
                 octets
             });
 
-        describe.grid = grid.ok().map(GridId::Grib1);
+        describe.grid = grid.ok();
+        let n = reader.number_included(index).unwrap_or(0);
+        describe.fields = vec![
+            (
+                "center",
+                words(
+                    fieldglass_grib1::lookup_centre(pds.originating_centre),
+                    "center",
+                    pds.originating_centre,
+                ),
+            ),
+            ("sub-center", format!("sub-center {}", pds.sub_centre)),
+            ("process", format!("process {}", pds.generating_process)),
+            ("table", format!("table {}", pds.table_version)),
+            ("parameter", format!("parameter {}", pds.parameter_id)),
+            ("level type", format!("level type {}", pds.level_type)),
+            ("time range", format!("time range {time_range}")),
+            ("N", format!("N {n}")),
+            (
+                "extension",
+                extension.as_deref().map_or_else(
+                    || "no extension".into(),
+                    |e| format!("extension {}", String::from(GridFingerprint::of(e))),
+                ),
+            ),
+        ];
+        if let Some(statistic) = &describe.statistic {
+            describe.fields.push(("statistic", statistic.clone()));
+        }
+
         let key = if pds.parameter_id == 255 {
             Err("its parameter is coded missing")
         } else if pds.level_type == 255 {
@@ -1163,20 +1451,33 @@ mod rule {
             match (grid, extension) {
                 (Err(why), _) => Err(why),
                 (_, None) => Err("its PDS extension could not be read"),
-                (Ok(grid), Some(extension)) => Ok(Key::Grib1(Grib1Key {
-                    centre: pds.originating_centre,
-                    sub_centre: pds.sub_centre,
-                    process: pds.generating_process,
-                    table_version: pds.table_version,
-                    parameter: pds.parameter_id,
-                    level_type: pds.level_type,
-                    time_unit: pds.time_unit,
-                    time_range: pds.time_range,
-                    held,
-                    number_included: reader.number_included(index).unwrap_or(0),
-                    extension,
-                    grid,
-                })),
+                (Ok(grid), Some(extension)) => {
+                    // 2 m and 10 m above ground (level type 105) form groups
+                    // of their own, as in GRIB2.
+                    let level = u16::from_be_bytes([pds.level_value_1, pds.level_value_2]);
+                    let screen = (pds.level_type == 105 && matches!(level, 2 | 10))
+                        .then(|| u8::try_from(level).unwrap_or(0));
+                    let mut key = Key::new(1);
+                    key.u8(pds.originating_centre)
+                        .u8(pds.sub_centre)
+                        .u8(pds.generating_process)
+                        .u8(pds.table_version)
+                        .u8(pds.parameter_id)
+                        .u8(pds.level_type)
+                        .opt(screen.map(|h| [h]).as_ref().map(|v| &v[..]))
+                        .u8(time_range);
+                    match held {
+                        None => key.field(&[]),
+                        Some(length) => {
+                            length.write(&mut key);
+                            &mut key
+                        }
+                    };
+                    key.u16(n)
+                        .field(&extension)
+                        .field(&grid.value().to_be_bytes());
+                    Ok(key)
+                }
             }
         };
         (Placed { key, coords }, describe)
