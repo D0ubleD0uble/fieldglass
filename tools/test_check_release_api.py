@@ -773,6 +773,20 @@ class WhatAContributionMatches(unittest.TestCase):
         )
         self.assertEqual(problems, ["custom editor 'fieldglass.viewer': diffEditor priority 'option' is now 'explicit'"])
 
+    def test_explicit_raised_to_option_fails_on_the_oldest_vs_code(self):
+        # VS Code 1.85 reads `explicit` and the object form as `default`.
+        for old in ("explicit", {"textEditor": "option"}):
+            with self.subTest(old=old):
+                self.assertEqual(
+                    contributes_problems(
+                        lambda c: editor(c).update(priority=old), lambda c: editor(c).update(priority="option")
+                    ),
+                    [
+                        f"custom editor 'fieldglass.viewer': priority {old!r} is now 'option', "
+                        "which VS Code 1.85 reads as lowered from 'default'"
+                    ],
+                )
+
     def test_an_unknown_priority_is_an_error(self):
         for priority in ("Default", 3, {"textEditor": "default", "other": "option"}):
             with self.subTest(priority=priority), self.assertRaises(chk.CheckError):
@@ -829,6 +843,24 @@ class WhatAContributionMatches(unittest.TestCase):
             ["language id 'fieldglass-grib1' removed", "custom editor viewType 'fieldglass.viewer' removed"],
         )
 
+    def test_a_repeated_view_type_is_an_error(self):
+        with self.assertRaises(chk.CheckError):
+            package_problems(lambda c: c["customEditors"].append(copy.deepcopy(editor(c))))
+
+    def test_a_language_split_over_two_entries_is_merged(self):
+        def split(c):
+            c["languages"].append({"id": "fieldglass-grib1", "extensions": [".grib1"], "filenames": ["GRIB"]})
+            language(c)["extensions"].remove(".grib1")
+
+        self.assertEqual(contributes_problems(lambda c: None, split), [])
+        self.assertEqual(
+            contributes_problems(split, lambda c: c["languages"].pop()),
+            [
+                "language 'fieldglass-grib1': extension '.grib1' removed",
+                "language 'fieldglass-grib1': filename 'GRIB' removed",
+            ],
+        )
+
     def test_a_change_of_case_passes(self):
         # VS Code matches both case-insensitively (see `folded`).
         def edit(c):
@@ -851,7 +883,8 @@ class WhatAContributionMatches(unittest.TestCase):
     def test_an_object_without_text_editor_keeps_the_editor_on_default(self):
         self.assertEqual(package_problems(lambda c: editor(c).update(priority={"diffEditor": "default"})), [])
 
-    def test_explicit_raised_to_option_passes(self):
+    def test_explicit_raised_to_option_in_the_object_form_passes(self):
+        # Both read as `default` on VS Code 1.85, so neither reading lowers it.
         problems = contributes_problems(
             lambda c: editor(c).update(priority={"textEditor": "explicit", "diffEditor": "explicit"}),
             lambda c: editor(c).update(priority={"textEditor": "option", "diffEditor": "option"}),

@@ -70,11 +70,12 @@ value or type of a setting, a removed command id, custom editor `viewType` or
 language id. A custom editor kept by `viewType` fails when it drops a
 `selector` `filenamePattern` or its priority is lowered (`default`, or unset,
 to `option` or `explicit`; `option` to `explicit`; for the editor and for
-diffs, read as VS Code reads them), and a language kept by `id` when it drops
-an entry of `extensions`, `filenames` or `filenamePatterns` (#1916). VS Code
-matches all of these case-insensitively, and so does the comparison. A field
-of either that this script has no rule for fails, as a `contributes` key does.
-A command id this extension owns (`fieldglass.`) that a menu or
+diffs, read as current VS Code and as 1.85 read them). A language kept by
+`id` fails when it drops an entry of `extensions`, `filenames` or
+`filenamePatterns` (#1916). VS Code matches all of these case-insensitively,
+and so does the comparison. A field of either that this script has no rule
+for fails, as a `contributes` key does. A command id this extension owns
+(`fieldglass.`) that a menu or
 keybinding names counts as a public command id too. A `contributes` key this
 script has no rule for fails on either side, so a new kind of contribution
 gets a rule before it ships. Additions pass.
@@ -174,6 +175,8 @@ CONTRIBUTES_RULES = {"languages", "customEditors", "commands", "configuration", 
 # Each is compared below, or says nothing about which files match.
 EDITOR_FIELDS = {"viewType", "displayName", "selector", "priority"}
 LANGUAGE_FIELDS = {"id", "aliases", "extensions", "filenames", "filenamePatterns"}
+# The language fields that say which files it matches, and what one entry is called.
+MATCHED_LISTS = {"extensions": "extension", "filenames": "filename", "filenamePatterns": "filenamePattern"}
 # A custom editor's priority, ranked as VS Code's `priorityToRank` ranks it
 # (src/vs/workbench/services/editor/common/editorResolverService.ts). VS Code
 # reads `builtin` from an extension that is not built in as `default`
@@ -713,13 +716,19 @@ def patterns(entry: dict, where: str) -> dict[str, str]:
     return folded([item["filenamePattern"] for item in items], f"{where} selector")
 
 
-def priorities(entry: dict, where: str) -> tuple[str, str]:
-    """(editor, diff editor) priority, as VS Code reads them.
+def priorities(entry: dict, where: str) -> tuple[str, str, str]:
+    """(editor, diff editor, older editor) priority, as VS Code reads them.
 
     `getPriorityFromContribution` (contributedCustomEditors.ts): a string sets
     the editor's priority and leaves diffs on `explicit`; the object form sets
     each with `textEditor` and `diffEditor`; unset, the editor is `default`
     and diffs are `explicit`. A value VS Code has no meaning for is an error.
+
+    Older VS Code (1.120 and before, so this extension's 1.85 floor) knows
+    only `default`, `option` and `builtin`, and reads anything else as
+    `default`, `explicit` and the object form included. The third value is
+    that reading: `explicit` to `option` raises the priority on a current
+    VS Code and lowers it on 1.85.
     """
     value = entry.get("priority")
     if value is None or isinstance(value, str):
@@ -731,12 +740,35 @@ def priorities(entry: dict, where: str) -> tuple[str, str]:
     for one in (editor, diff):
         if one not in PRIORITY_RANK:
             raise CheckError(f"{where}: unknown priority {one!r}; VS Code's are {sorted(PRIORITY_RANK)}")
-    return editor, diff
+    return editor, diff, "option" if value == "option" else "default"
 
 
-def by_key(entries: Iterable[object], key: str) -> dict[str, dict]:
-    """The entries with a string `key`, by it (`ids` has already refused the rest)."""
-    return {e[key]: e for e in entries if isinstance(e, dict) and isinstance(e.get(key), str)}
+def by_key(entries: Iterable[object], key: str, where: str) -> dict[str, dict]:
+    """The entries by their string `key` (`ids` has already refused the rest).
+
+    VS Code keeps the first custom editor with a `viewType` and ignores the
+    rest (`add`, contributedCustomEditors.ts), so a second one is an error.
+    It merges the entries of a language `id` (`_registerLanguage`,
+    languagesRegistry.ts), so their `extensions`, `filenames` and
+    `filenamePatterns` are joined here.
+    """
+    out: dict[str, dict] = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get(key), str):
+            continue
+        name = entry[key]
+        if name not in out:
+            out[name] = dict(entry)
+        elif key == "viewType":
+            raise CheckError(f"{where}: viewType {name!r} appears twice; VS Code ignores the second")
+        else:
+            merged = out[name]
+            for field, value in entry.items():
+                if field in MATCHED_LISTS:
+                    merged[field] = as_list(merged.get(field), where) + as_list(value, where)
+                else:
+                    merged.setdefault(field, value)
+    return out
 
 
 def unruled(side: str, label: str, entries: dict[str, dict], fields: set[str]) -> list[str]:
@@ -753,15 +785,16 @@ def check_matching(old: dict, new: dict) -> list[str]:
 
     A custom editor, by `viewType`: a `filenamePattern` removed, or its editor
     or diff-editor priority lowered (`default` to `option` or `explicit`,
-    `option` to `explicit`). A language, by `id`: an entry of `extensions`,
+    `option` to `explicit`, and anything to `option` that older VS Code
+    read as `default`). A language, by `id`: an entry of `extensions`,
     `filenames` or `filenamePatterns` removed. One removed whole is reported
     once, as its id. A field neither rule covers fails on either side.
     """
     problems = []
-    old_editors = by_key(as_list(old.get("customEditors"), "customEditors"), "viewType")
-    new_editors = by_key(as_list(new.get("customEditors"), "customEditors"), "viewType")
-    old_languages = by_key(as_list(old.get("languages"), "languages"), "id")
-    new_languages = by_key(as_list(new.get("languages"), "languages"), "id")
+    old_editors = by_key(as_list(old.get("customEditors"), "customEditors"), "viewType", "baseline customEditors")
+    new_editors = by_key(as_list(new.get("customEditors"), "customEditors"), "viewType", "customEditors")
+    old_languages = by_key(as_list(old.get("languages"), "languages"), "id", "baseline languages")
+    new_languages = by_key(as_list(new.get("languages"), "languages"), "id", "languages")
     for side, editors, languages in (
         ("baseline", old_editors, old_languages),
         ("working tree", new_editors, new_languages),
@@ -772,7 +805,7 @@ def check_matching(old: dict, new: dict) -> list[str]:
         after = new_languages.get(name)
         if after is None:
             continue
-        for field, label in (("extensions", "extension"), ("filenames", "filename"), ("filenamePatterns", "filenamePattern")):
+        for field, label in MATCHED_LISTS.items():
             where = f"language {name!r} {field}"
             was, now = folded(before.get(field), f"baseline {where}"), folded(after.get(field), where)
             problems += [f"language {name!r}: {label} {was[e]!r} removed" for e in sorted(was.keys() - now.keys())]
@@ -783,10 +816,15 @@ def check_matching(old: dict, new: dict) -> list[str]:
         where = f"custom editor {name!r}"
         was, now = patterns(before, f"baseline {where}"), patterns(after, where)
         problems += [f"{where}: filenamePattern {was[p]!r} removed" for p in sorted(was.keys() - now.keys())]
-        ranks = zip(("priority", "diffEditor priority"), priorities(before, f"baseline {where}"), priorities(after, where))
-        for label, a, b in ranks:
+        was, now = priorities(before, f"baseline {where}"), priorities(after, where)
+        for label, a, b in zip(("priority", "diffEditor priority"), was, now):
             if PRIORITY_RANK[b] < PRIORITY_RANK[a]:
                 problems.append(f"{where}: {label} {a!r} is now {b!r}")
+        if PRIORITY_RANK[now[2]] < PRIORITY_RANK[was[2]] and PRIORITY_RANK[now[0]] >= PRIORITY_RANK[was[0]]:
+            problems.append(
+                f"{where}: priority {before.get('priority')!r} is now 'option', "
+                "which VS Code 1.85 reads as lowered from 'default'"
+            )
     return problems
 
 
