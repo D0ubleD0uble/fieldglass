@@ -50,6 +50,18 @@ fn slice(session: &Session, name: &str) -> GridField {
     ))
 }
 
+/// Variable `name` of `uv_lambert.nc` at time step `step` of its leading
+/// axis, which `ut` and `vt` have.
+fn slice_at(session: &Session, name: &str, step: u32) -> GridField {
+    let var = session
+        .variables()
+        .into_iter()
+        .find(|v| v.name == name)
+        .unwrap_or_else(|| panic!("{name} is listed"));
+    assert_eq!(var.dims.len(), 3, "{name} has a time axis");
+    GridField::slice(SliceRequest::new(var.index, 1, 2, vec![step, 0, 0]))
+}
+
 fn refused(result: Result<impl std::fmt::Debug, Error>) -> Error {
     result.expect_err("refused")
 }
@@ -320,4 +332,53 @@ fn the_answer_is_three_keys_on_the_wire() {
     assert_eq!(wire["pairing"], "recognized");
     // A spacing of 3 on 4 x 3 cells samples columns 0 and 3 of row 0.
     assert_eq!(wire["arrows"].as_array().expect("an array").len(), 2);
+}
+
+/// Each field is read at its own slice, not at the first: `ut` and `vt` are
+/// 10 and 0 at step 0, 20 and 5 at step 1, and a pair of two steps is read as
+/// it is asked.
+#[test]
+fn each_slice_is_read_at_its_own_step() {
+    let nc = lambert();
+    let first = |pair: VectorPair| {
+        let arrows = nc.vectors_lonlat(&pair.with_spacing(1)).expect("arrows");
+        assert_eq!(arrows.arrows().len(), 12, "one arrow a cell");
+        assert_eq!(arrows.component_frame(), ComponentFrame::EarthRelative);
+        let [_, _, east, north] = arrows.arrows()[0];
+        for [_, _, e, n] in arrows.arrows() {
+            assert_eq!((*e, *n), (east, north), "the same everywhere");
+        }
+        (east, north)
+    };
+    let at = |u, v| VectorPair::new(slice_at(&nc, "ut", u), slice_at(&nc, "vt", v));
+    assert_eq!(first(at(0, 0)), (10.0, 0.0));
+    assert_eq!(first(at(1, 1)), (20.0, 5.0));
+    assert_eq!(first(at(1, 0)), (20.0, 0.0));
+    assert_eq!(first(at(0, 1)), (10.0, 5.0));
+    // The steps are the same grid, so the checks pass across them.
+    let resolved = nc.resolve_vector_pair(&at(0, 1)).expect("resolves");
+    assert_eq!(resolved.component_frame(), ComponentFrame::EarthRelative);
+
+    // A field reads back as it was built.
+    let u = slice_at(&nc, "ut", 1);
+    assert_eq!(u.as_message(), None);
+    assert_eq!(
+        u.as_slice().map(|s| s.slice_indices.clone()),
+        Some(vec![1, 0, 0])
+    );
+    assert_eq!(message(3).as_message(), Some(3));
+    assert!(message(3).as_slice().is_none());
+}
+
+/// No arrow starts on a pole row, where east and north have no direction,
+/// though the pole cells hold a flow: `up` and `vp` are 1 everywhere on rows
+/// at 90, 0 and -90, so only the equator's four cells are drawn.
+#[test]
+fn no_arrow_starts_at_a_pole() {
+    let nc = lambert();
+    let arrows = nc
+        .vectors_lonlat(&VectorPair::new(slice(&nc, "up"), slice(&nc, "vp")).with_spacing(1))
+        .expect("arrows");
+    let lats: Vec<f64> = arrows.arrows().iter().map(|a| a[1]).collect();
+    assert_eq!(lats, [0.0; 4], "{:?}", arrows.arrows());
 }

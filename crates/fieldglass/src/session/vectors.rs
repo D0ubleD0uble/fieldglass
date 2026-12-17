@@ -25,14 +25,21 @@ use crate::render::Source;
 /// form matched.
 // `rename_all` has no variant names to case under `untagged`; it is stated
 // so the casing is a decision, as on every wire type.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+//
+// `PartialEq` and not `Eq`, as `SliceRequest` will be once it carries a typed
+// selection (#1075). The variants are `#[non_exhaustive]` so a caller builds
+// one through `message` or `slice` and reads it through `as_message` or
+// `as_slice`, and a payload can change without a break.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged, rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum GridField {
     /// A message, by its index.
+    #[non_exhaustive]
     Message(u32),
     /// A slice of a variable.
+    #[non_exhaustive]
     Slice(SliceRequest),
 }
 
@@ -48,6 +55,24 @@ impl GridField {
     pub fn slice(slice: SliceRequest) -> Self {
         Self::Slice(slice)
     }
+
+    /// The message index, when this is a message; `None` for a slice.
+    #[must_use]
+    pub fn as_message(&self) -> Option<u32> {
+        match self {
+            Self::Message(index) => Some(*index),
+            Self::Slice(_) => None,
+        }
+    }
+
+    /// The slice, when this is one; `None` for a message.
+    #[must_use]
+    pub fn as_slice(&self) -> Option<&SliceRequest> {
+        match self {
+            Self::Slice(slice) => Some(slice),
+            Self::Message(_) => None,
+        }
+    }
 }
 
 /// Two fields drawn as arrows, and how (#2201): `u` and `v`, the two
@@ -59,7 +84,8 @@ impl GridField {
 /// pair, `{ u, v, over?, spacing?, componentFrame? }`, and an unknown one is
 /// refused. Build one in Rust with [`VectorPair::new`] and the `with_*`
 /// setters.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+// `PartialEq` and not `Eq`, for the reason `GridField` gives.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]

@@ -475,12 +475,17 @@ three and `regular_ll` 16 × 31 for the last. 31,224 bytes, SHA-256
 `uv_lambert.nc` is a NetCDF classic (CDF-1) file the script writes from
 nothing: a CF `lambert_conformal_conic` grid mapping (standard parallels 33
 and 45, central meridian -97, origin latitude 40, sphere of radius 6,371,229 m)
-over projected `x` (4 points) and `y` (3 points) 1,000 km apart, and five
+over projected `x` (4 points) and `y` (3 points) 1,000 km apart, and nine
 variables. `gx` (`x_wind`) and `ue` (`eastward_wind`) are 10 everywhere, `gy`
 (`y_wind`) and `vn` (`northward_wind`) 0, all on (`y`, `x`); `far` has no
-`standard_name` and is 2 × 2 on axes of its own. netCDF4-python reads it as
-`NETCDF3_CLASSIC` with these dimensions, attributes and values. 1,740 bytes,
-SHA-256 `cb74816935e13d754c63cf775fb65a8d52c5b16b11352638ab6e49c4041b541e`.
+`standard_name` and is 2 × 2 on axes of its own. `ut` (`eastward_wind`) and
+`vt` (`northward_wind`) are on (`t`, `y`, `x`) with two time steps: 10 and 0
+at the first, 20 and 5 at the second. `up` (`eastward_wind`) and `vp`
+(`northward_wind`) are 1 everywhere on `lat` (90, 0, -90) and `lon` (0, 90,
+180, 270), a latitude and longitude grid two of whose rows are poles.
+netCDF4-python reads it as `NETCDF3_CLASSIC` with these dimensions,
+attributes and values. 3,136 bytes, SHA-256
+`babb45c7235bbaa540140f3bc86d75ec26c23efc1f4b3747555a0b3d51e559da`.
 
 ## Built filter fixtures
 

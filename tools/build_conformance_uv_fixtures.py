@@ -96,6 +96,11 @@ Lambert conformal grid, 3 x 4 cells of 1000 km, with one wind given twice,
 as `x_wind` / `y_wind` (`gx`, `gy`) along the grid's axes and as
 `eastward_wind` / `northward_wind` (`ue`, `vn`), and `far`, a 2 x 2 variable
 on axes of its own. `gx` and `ue` are 10 everywhere, `gy` and `vn` 0.
+`ut` and `vt` are `eastward_wind` / `northward_wind` at two time steps on
+the same grid: 10 and 0 at the first, 20 and 5 at the second, so a slice
+that reads the wrong step is seen. `up` and `vp` are `eastward_wind` /
+`northward_wind` of 1 on a latitude and longitude grid whose rows are 90, 0
+and -90, so two of its three rows are poles.
 
 Usage:  python3 tools/build_conformance_uv_fixtures.py
 Needs:  nothing beyond the standard library.
@@ -312,7 +317,7 @@ def uv_lambert() -> bytes:
 
     along_x, zero = [10.0] * 12, [0.0] * 12
     return netcdf_classic(
-        [("y", 3), ("x", 4), ("y2", 2), ("x2", 2)],
+        [("y", 3), ("x", 4), ("y2", 2), ("x2", 2), ("t", 2), ("lat", 3), ("lon", 4)],
         [
             ("x", [1], [("standard_name", "projection_x_coordinate"), ("units", "m")], [0.0, 1.0e6, 2.0e6, 3.0e6]),
             ("y", [0], [("standard_name", "projection_y_coordinate"), ("units", "m")], [0.0, 1.0e6, 2.0e6]),
@@ -335,6 +340,12 @@ def uv_lambert() -> bytes:
             ("ue", [0, 1], wind("eastward_wind"), along_x),
             ("vn", [0, 1], wind("northward_wind"), zero),
             ("far", [2, 3], [("units", "m s-1")], [0.0, 1.0, 2.0, 3.0]),
+            ("ut", [4, 0, 1], wind("eastward_wind"), along_x + [20.0] * 12),
+            ("vt", [4, 0, 1], wind("northward_wind"), zero + [5.0] * 12),
+            ("lat", [5], [("standard_name", "latitude"), ("units", "degrees_north")], [90.0, 0.0, -90.0]),
+            ("lon", [6], [("standard_name", "longitude"), ("units", "degrees_east")], [0.0, 90.0, 180.0, 270.0]),
+            ("up", [5, 6], [("standard_name", "eastward_wind"), ("units", "m s-1")], [1.0] * 12),
+            ("vp", [5, 6], [("standard_name", "northward_wind"), ("units", "m s-1")], [1.0] * 12),
         ],
     )
 
@@ -419,8 +430,6 @@ def main() -> None:
         + grib1_at(ecmwf, 166, (1, 5), 0)
         + grib1_at(ecmwf, 166, (255, 0), 0)
     )
-
-
     # The Lambert source states grid-relative components; the latitude and
     # longitude one is on another grid.
     eta = ETA.read_bytes()
