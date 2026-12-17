@@ -45,16 +45,16 @@ export interface CombinedLines {
  *  reads its arguments when it is called: a change to an options or request
  *  object afterwards is not seen. A refusal of an argument rejects rather
  *  than throws. An exception your own getter or proxy throws while the
- *  arguments are read is thrown, not turned into a rejection. The contract
- *  covers a method's arguments, not the object it is called on: a method
- *  called on something that is not a handle throws. `signal` follows the
- *  WHATWG rules for a promise-returning API. A signal already aborted rejects
- *  at once with `signal.reason`, before any other argument is refused, and
- *  nothing runs. An abort after the call returns, and before it settles,
- *  rejects it with `signal.reason`: work that has not started never runs, and
- *  work that has started may stop early. When the promise settles is up to
- *  the host. An abort after it settles changes nothing. Any other key, or a
- *  `signal` that is not an `AbortSignal`, rejects with
+ *  arguments are read may be thrown rather than turned into a rejection. The
+ *  contract covers a method's arguments, not the object it is called on: a
+ *  method called on something that is not a handle throws. `signal` follows
+ *  the WHATWG rules for a promise-returning API. A signal already aborted
+ *  rejects at once with `signal.reason`, before any other argument is
+ *  refused, and nothing runs. An abort after the call returns, and before it
+ *  settles, rejects it with `signal.reason`: work that has not started never
+ *  runs, and work that has started may stop early. When the promise settles
+ *  is up to the host. An abort after it settles changes nothing. Any other
+ *  key, or a `signal` that is not an `AbortSignal`, rejects with
  *  `code: "invalid_option"`.
  *
  *  In the Node addon the work runs on a libuv pool thread. An abort while it

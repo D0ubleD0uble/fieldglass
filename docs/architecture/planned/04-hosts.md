@@ -77,17 +77,18 @@ Both hosts' twins keep one contract, stated on each host's `AsyncOptions`
 (#2261), and it promises nothing a browser host that moved the work into a
 Worker could not keep. A twin reads its arguments when it is called, and a
 refusal rejects rather than throws; an exception from the caller's own getter
-or proxy is thrown. The contract covers arguments, not the object a method is
-called on. `{ signal }` follows the WHATWG standard:
-an already-aborted signal rejects at once with `signal.reason` before any
-other argument is refused, and an abort after the call returns, before it settles,
-rejects with `signal.reason`; work not yet started never runs, and work
-already started may stop early. When the promise settles is up to the host.
-The browser module's one exception: a value wasm-bindgen converts itself (a
-handle or field handle freed or not one, a number argument that can't be
-converted to a number, a `levels` that is not an array of numbers) may throw rather than reject. `tools/check_js_api.py` holds each twin's arguments to its
-synchronous call's, with `asyncOptions` last, and still fails `load` and any
-`*Async` name without a synchronous twin.
+or proxy may be thrown rather than turned into a rejection. The contract
+covers arguments, not the object a method is called on. `{ signal }` follows
+the WHATWG standard: an already-aborted signal rejects at once with
+`signal.reason` before any other argument is refused, and an abort after the
+call returns, before it settles, rejects with `signal.reason`; work not yet
+started never runs, and work already started may stop early. When the promise
+settles is up to the host. The browser module's one exception: a value
+wasm-bindgen converts itself (a handle or field handle freed or not one, a
+number argument that can't be converted to a number, a `levels` that is not an
+array of numbers) may throw rather than reject. `tools/check_js_api.py` holds
+each twin's arguments to its synchronous call's, with `asyncOptions` last, and
+still fails `load` and any `*Async` name without a synchronous twin.
 
 The two hosts differ in what an abort can reach. In the addon a twin runs as
 a napi `AsyncTask` on a libuv pool thread, on the handle the host opened, so

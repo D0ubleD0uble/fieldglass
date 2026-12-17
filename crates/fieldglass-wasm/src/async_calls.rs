@@ -27,8 +27,8 @@
 //! and a `signal` already aborted rejects with `signal.reason` before anything
 //! else is read. Then the option and request objects, as the synchronous method
 //! reads them; a refusal rejects, and an exception from the caller's own getter
-//! or proxy is thrown. A change to one of those objects after the call is not
-//! seen. The synchronous bytes-in path stays the main one (ADR-0005).
+//! or proxy may be thrown. A change to one of those objects after the call is
+//! not seen. The synchronous bytes-in path stays the main one (ADR-0005).
 //!
 //! The call keeps its own reference to the handle, and to each field it is
 //! handed, until it settles. `close()` meanwhile empties them for every
@@ -57,9 +57,9 @@ const ASYNC_OPTIONS: &str = r#"
  * The last argument of every `*Async` method (#1085). A call resolves to what
  * the synchronous method returns, and rejects with what it throws. It reads
  * its arguments when it is called: a change to an options or request object
- * afterwards is not seen. A refusal of an argument rejects rather than
- * throws, with one exception in this package, below. An exception your own
- * getter or proxy throws while the arguments are read is thrown, not turned
+ * afterwards is not seen. A refusal of an argument rejects rather than throws,
+ * with one exception in this package, below. An exception your own getter or
+ * proxy throws while the arguments are read may be thrown rather than turned
  * into a rejection. The contract covers a method's arguments, not the object
  * it is called on: a method called on something that is not a handle throws.
  * `signal` follows the WHATWG rules for a promise-returning API. A signal
