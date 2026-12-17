@@ -127,10 +127,14 @@ pub const HDF5_SIGNATURE: [u8; 8] = [0x89, b'H', b'D', b'F', b'\r', b'\n', 0x1a,
 /// than 16 KiB is rare enough that such a file reads as not HDF5.
 pub const HDF5_SIGNATURE_OFFSETS: [u64; 7] = [0, 512, 1024, 2048, 4096, 8192, 16384];
 
-/// How many leading bytes [`detect_from_bytes`] can look at: through the HDF5
-/// signature at the last offset [`HDF5_SIGNATURE_OFFSETS`] names. A host that
-/// detects from a prefix of the file passes at least this much, or a NetCDF-4
-/// file with a userblock reads as unknown.
+/// How many leading bytes [`detect_from_bytes`] looks at for signatures,
+/// framing and a message's start: through the HDF5 signature at the last
+/// offset [`HDF5_SIGNATURE_OFFSETS`] names. Past it, only the four bytes
+/// where a GRIB or BUFR message found in the window after bytes that are not
+/// bulletin framing says it ends may be read, to check they are `7777`
+/// (#2245). A host that detects from a prefix of the file passes at least
+/// this much, or a NetCDF-4 file with a userblock reads as unknown; so does
+/// such a message that ends past the prefix.
 pub const DETECT_WINDOW: usize = 16384 + HDF5_SIGNATURE.len();
 
 /// The offset of the HDF5 signature in `source`, if it is at one of
@@ -251,7 +255,9 @@ impl Detection {
 
     /// What detection read past to reach [`format`](Self::format), in the
     /// order it was met. Empty when the format's signature is at byte 0, or
-    /// the message sits behind bulletin framing that was read. In this
+    /// the message sits behind bulletin framing that was read. A message
+    /// with no heading of its own right after framing, such as a bare
+    /// message after `NIL` bulletins, is listed, as read as written. In this
     /// release the framing's own repairs, NOAAPORT's space and the `NIL`
     /// bulletins stepped over, add nothing here.
     #[must_use]
@@ -375,7 +381,9 @@ fn detection_with<E>(
     ends_on_7777: impl FnMut(u64) -> Result<bool, E>,
 ) -> Result<Detection, E> {
     let format = signature(bytes);
-    if format != Format::Unknown {
+    // A marker at byte 0 with an edition no reader has is the answer, as
+    // it is right behind framing: not a reason to look further.
+    if format != Format::Unknown || wmo_message(bytes) == Some(Format::Unknown) {
         return Ok(Detection::plain(format));
     }
     // Last, so that it only ever turns an unknown file into a known one.
@@ -529,6 +537,10 @@ fn message_after<E>(
     mut ends_on_7777: impl FnMut(u64) -> Result<bool, E>,
 ) -> Result<Option<(usize, Format)>, E> {
     for at in from..window.len() {
+        // A cheap test first: most of a window starts neither marker.
+        if !matches!(window[at], b'G' | b'B') {
+            continue;
+        }
         let Some((format, length)) = plausible_section_0(&window[at..]) else {
             continue;
         };
@@ -877,6 +889,11 @@ pub fn detect_format(file_path: &str) -> Format {
             let detected = detection_with(&buf, |end| {
                 if end <= buf.len() as u64 {
                     return Ok(ends_on_7777(&buf, end));
+                }
+                // A decoy can state a length no file has, and seeking that
+                // far fails: answer no rather than end the search.
+                if end > f.metadata()?.len() {
+                    return Ok(false);
                 }
                 let mut tail = [0u8; 4];
                 f.seek(SeekFrom::Start(end - 4))?;
@@ -1981,6 +1998,54 @@ mod tests {
             Format::Unknown
         ));
     }
+
+    /// A marker at byte 0 with an edition no reader has, before a whole GRIB2
+    /// message: GRIB edition 3 and BUFR edition 5.
+    pub(super) fn unknown_edition_then_grib2() -> [Vec<u8>; 2] {
+        let grib2 = whole(b"GRIB", 2, 64);
+        [
+            [b"GRIB\0\0\0\x03".as_slice(), &grib2].concat(),
+            [b"BUFR\0\0\x10\x05".as_slice(), &grib2].concat(),
+        ]
+    }
+
+    /// Junk, a GRIB2 section 0 stating a length no file has, then a whole
+    /// GRIB2 message at byte 21.
+    pub(super) fn huge_decoy_then_grib2() -> Vec<u8> {
+        let mut decoy = [0u8; 16];
+        decoy[..4].copy_from_slice(b"GRIB");
+        decoy[7] = 2;
+        decoy[8..].copy_from_slice(&0x7FFF_FFFF_FFFF_FFF0_u64.to_be_bytes());
+        [b"\0junk".as_slice(), &decoy, &whole(b"GRIB", 2, 64)].concat()
+    }
+
+    /// A GRIB or BUFR marker at byte 0 with an edition no reader has is
+    /// final, as the module docs say: no message after it is looked for.
+    #[test]
+    fn an_unknown_edition_at_byte_zero_is_final() {
+        for bytes in unknown_edition_then_grib2() {
+            let detection = detection_from_bytes(&bytes);
+            assert_eq!(detection, Detection::plain(Format::Unknown));
+            let source = Counting::new(bytes.clone());
+            assert_eq!(detection_from_source(&source).expect("reads"), detection);
+        }
+    }
+
+    /// A decoy that states a length past the end of the file is passed over,
+    /// and the message after it is found, from bytes and from a source.
+    #[test]
+    fn a_decoy_stating_a_huge_length_is_passed_over() {
+        let bytes = huge_decoy_then_grib2();
+        let detection = detection_from_bytes(&bytes);
+        assert_eq!(detection.format(), Format::Grib2);
+        let (offset, length, action, _) = the_finding(&detection);
+        assert_eq!(
+            (offset, length, action),
+            (Some(0), Some(21), ReaderAction::Ignored)
+        );
+        let source = Counting::new(bytes.clone());
+        assert_eq!(detection_from_source(&source).expect("reads"), detection);
+    }
 }
 
 #[cfg(all(test, feature = "fs"))]
@@ -2078,6 +2143,19 @@ mod fs_tests {
         assert_eq!(detect_format(path_of(&file)), Format::Unknown);
         let file = temp_file(".bufr", &cut);
         assert_eq!(detect_format(path_of(&file)), Format::Bufr);
+    }
+
+    /// The fs path agrees with the other two on a marker at byte 0 with an
+    /// unknown edition, and on a decoy that states a length past the file's
+    /// end, which must not end the search with a failed seek.
+    #[test]
+    fn a_file_answers_as_bytes_do_on_unknown_editions_and_huge_decoys() {
+        for bytes in super::tests::unknown_edition_then_grib2() {
+            let file = temp_file(".bin", &bytes);
+            assert_eq!(detect_format(path_of(&file)), Format::Unknown);
+        }
+        let file = temp_file(".bin", &super::tests::huge_decoy_then_grib2());
+        assert_eq!(detect_format(path_of(&file)), Format::Grib2);
     }
 
     #[test]
