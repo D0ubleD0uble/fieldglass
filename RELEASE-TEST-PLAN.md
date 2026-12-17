@@ -2680,6 +2680,14 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **#2246, a BUFR element a file's tables make more than 64 bits wide.**
+  Only a hand-built DX tables message has one, and no fixture of a manual
+  pass does. `crates/fieldglass-bufr/tests/local.rs` builds a code table, a
+  flag table, 0 31 031 and the replication factor 0 31 001 at 100 bits, each
+  refused as unsupported naming the element in the listing and the subset
+  read, and reads each at 64 bits. The fuzz seed `wide_element.bufr` keeps
+  the inputs.
+
 - **A chunk B-tree read once per node** (#2126). Only a damaged or
   hand-built index has a node named twice or at the wrong level, and no
   fixture of a manual pass has one; a valid file reads as before.

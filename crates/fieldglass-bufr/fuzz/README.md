@@ -41,3 +41,8 @@ message, the hand-built operator, replication and divergence messages, and
 the compressed ones: the ensemble track, the SYNOP of 13 stations and the
 compressed cases; and the local-table ones: the DWD SYNOP, the ECMWF local
 messages and the NCEP DX file.
+
+Both corpora also hold `wide_element.bufr` (#2246), built by
+`wide_element_seed` in `../tests/local.rs`: a DX tables message defining a
+code table element, 0 31 001 and 0 31 031, each 100 bits wide, then messages
+that read each.
