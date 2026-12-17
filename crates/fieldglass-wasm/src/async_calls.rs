@@ -46,8 +46,8 @@ use fieldglass::{
 };
 
 use crate::{
-    Handle, WasmDisplayField, WasmField, full_stats_from_js, read_orientation, request,
-    strict_options, throw,
+    Handle, WasmDisplayField, WasmField, full_stats_from_js, read_orientation, read_vector_pair,
+    request, strict_options, throw,
 };
 
 /// The interface `asyncOptions` is declared as.
@@ -441,8 +441,28 @@ impl Handle {
         })
     }
 
-    /// `contoursLonLat` as a promise; see `AsyncOptions`. `levels` is copied when it is
-    /// called.
+    /// `vectorsLonLat` as a promise; see `AsyncOptions`. `pair` is read when
+    /// it is called.
+    #[wasm_bindgen(js_name = vectorsLonLatAsync, unchecked_return_type = "Promise<LonLatVectors>")]
+    pub fn vectors_lon_lat_async(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "VectorPair")] pair: JsValue,
+        #[wasm_bindgen(
+            js_name = "asyncOptions",
+            unchecked_optional_param_type = "AsyncOptions | null"
+        )]
+        async_options: JsValue,
+    ) -> Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            let pair = read_vector_pair(pair)?;
+            Ok((signal, move || handle.vectors_lon_lat_with(&pair)))
+        })
+    }
+
+    /// `contoursLonLat` as a promise; see `AsyncOptions`. `levels` is copied
+    /// when it is called.
     #[wasm_bindgen(js_name = contoursLonLatAsync, unchecked_return_type = "Promise<LonLatIsoline[]>")]
     pub fn contours_lon_lat_async(
         &self,

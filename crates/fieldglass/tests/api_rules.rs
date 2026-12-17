@@ -48,7 +48,9 @@ use fieldglass::{
     SurfaceCodes, TargetKind, Unreadable, UnstructuredGridInfo, ValueOrigin, Values, VariableInfo,
     VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
+// Arrows from two fields (#2201).
 use fieldglass::{Finding, Reference, Rule};
+use fieldglass::{GridField, LonLatVectors, ResolvedVectorPair, VectorPair};
 // A view as a document (#1528), behind `view`, a default feature.
 use fieldglass::{
     MessageIdentity, ViewAnimation, ViewArrows, ViewCamera, ViewColormap, ViewCompare,
@@ -179,6 +181,18 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // Whether those two fields are at one level and time, from one run and
     // one ensemble member (#1140).
     ("VectorMismatch", Class::Wire, ""),
+    // Arrows from two fields over an optional third, checked, framed and
+    // paired in one order for every host (#2201).
+    ("GridField", Class::Wire, ""),
+    ("VectorPair", Class::Wire, ""),
+    ("LonLatVectors", Class::Wire, ""),
+    (
+        "ResolvedVectorPair",
+        Class::Engine,
+        "the checks' frame and pairing for a host that draws arrows from values \
+         it holds (the Node addon); on the wire they are `LonLatVectors`' \
+         `componentFrame` and `pairing` (#2201)",
+    ),
     // The arrays a container holds and would not read, one shape for every
     // container (#709).
     ("LeftOutArray", Class::Wire, ""),
@@ -755,6 +769,9 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<DisplayField>();
     is_wire_shaped::<MessageInfo>();
     is_wire_shaped::<VectorMismatch>();
+    is_wire_shaped::<GridField>();
+    is_wire_shaped::<VectorPair>();
+    is_wire_shaped::<LonLatVectors>();
     is_wire_shaped::<MessageListing>();
     is_wire_shaped::<ListedGrid>();
     is_wire_shaped::<CombineOpInfo>();
@@ -840,6 +857,7 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_engine_shaped::<TargetKind>();
     is_engine_shaped::<WarpTarget>();
     is_engine_shaped::<Projected>();
+    is_engine_shaped::<ResolvedVectorPair>();
     is_engine_shaped::<PixelProbe>();
 }
 
@@ -878,6 +896,18 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
         VectorOptions::new().component_frame,
         ComponentFrame::EarthRelative
     );
+
+    // The pair arrows are drawn from (#2201), built and read from outside.
+    let slice = SliceRequest::new(2, 1, 2, Selection::new().with_index("time", 1));
+    let pair = VectorPair::new(GridField::message(0), GridField::slice(slice.clone()))
+        .with_over(GridField::message(3))
+        .with_spacing(4)
+        .with_component_frame(ComponentFrame::GridRelative);
+    assert_eq!(pair.u(), &GridField::message(0));
+    assert_eq!(pair.v(), &GridField::slice(slice));
+    assert_eq!(pair.over(), Some(&GridField::message(3)));
+    assert_eq!(pair.spacing(), Some(4));
+    assert_eq!(pair.component_frame(), Some(ComponentFrame::GridRelative));
 
     // Create, set, call (#1075): every choice is typed, and every field has a
     // chainable setter, so no option is built from a bool or a string.
@@ -1278,6 +1308,20 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<Vertical>("Vertical", r#"{"positive":"down","logPressure":true}"#);
     round_trip::<Positive>("Positive", r#""up""#);
     round_trip::<VectorPairing>("VectorPairing", r#""not_a_pair""#);
+    // A field is a message index or a slice (#2201), each in its own form.
+    round_trip::<GridField>("GridField", "7");
+    round_trip::<GridField>(
+        "GridField",
+        r#"{"variable":1,"yDim":1,"xDim":2,"selection":{"time":{"index":3}}}"#,
+    );
+    round_trip::<VectorPair>(
+        "VectorPair",
+        r#"{"u":0,"v":{"variable":1,"yDim":0,"xDim":1,"selection":{}},"over":2,"spacing":4,"componentFrame":"grid_relative"}"#,
+    );
+    round_trip::<LonLatVectors>(
+        "LonLatVectors",
+        r#"{"arrows":[[-97.0,40.0,3.0,-4.0]],"componentFrame":"grid_relative","pairing":"recognized"}"#,
+    );
     round_trip::<VectorMismatch>(
         "VectorMismatch",
         r#"{"level":["10 m above ground","850 hPa"],"time":null,"run":["2012-03-02T06:00:00Z","2012-03-02T12:00:00Z"],"ensemble":["1","7"],"derivedForecast":["the unweighted mean of all members","member 7"]}"#,
@@ -1594,6 +1638,9 @@ const ROUND_TRIPPED: &[&str] = &[
     "Positive",
     "VectorPairing",
     "VectorMismatch",
+    "GridField",
+    "VectorPair",
+    "LonLatVectors",
     "VectorOptions",
     "LeftOutArray",
     "LeftOutCause",
@@ -1764,6 +1811,11 @@ const MODULES: &[(&str, &str)] = &[
     (
         "session/lookup.rs",
         include_str!("../src/session/lookup.rs"),
+    ),
+    // Arrows from two fields (#2201).
+    (
+        "session/vectors.rs",
+        include_str!("../src/session/vectors.rs"),
     ),
     // The held axes of a slice or a line, by name (#1075).
     (
@@ -2896,6 +2948,9 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<Positive>("Positive");
     check_schema::<VectorPairing>("VectorPairing");
     check_schema::<VectorMismatch>("VectorMismatch");
+    check_schema::<GridField>("GridField");
+    check_schema::<VectorPair>("VectorPair");
+    check_schema::<LonLatVectors>("LonLatVectors");
     check_schema::<VectorOptions>("VectorOptions");
     check_schema::<LeftOutArray>("LeftOutArray");
     check_schema::<LeftOutCause>("LeftOutCause");
@@ -3027,6 +3082,9 @@ const SCHEMA_CHECKED: &[&str] = &[
     "Positive",
     "VectorPairing",
     "VectorMismatch",
+    "GridField",
+    "VectorPair",
+    "LonLatVectors",
     "VectorOptions",
     "LeftOutArray",
     "LeftOutCause",
@@ -3151,6 +3209,9 @@ const SENT: &[&str] = &[
     "ContourOptions",
     "RenderOptions",
     "VectorOptions",
+    // The pair arrows are drawn from, and the field each side names (#2201).
+    "VectorPair",
+    "GridField",
     "CandidateOptions",
     "Query",
     "SourceSpec",
@@ -3385,6 +3446,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     register!(returned ["always"]:
         SourceFormat, Dtype, AxisUnits, Affine, Placement, GridSupport, Georef, Values, Stats, Field, DisplayField, Line,
         MessageInfo, MessageListing, ListedGrid, UnstructuredGridInfo, Identification, MessageFingerprint, SurfaceCodes, StatisticalStep, Addressing, DimensionInfo, VariableInfo, AxisValues, Vertical, Positive, VectorPairing, VectorMismatch, LeftOutArray, LeftOutCause, Unreadable,
+        LonLatVectors,
         CombineOpInfo, Warped, Probe, MessageProbe, FullDetail, SpectralTruncation, Isoline, LonLatIsoline,
         ValueOrigin, ProbeMethod, ProbeSource, ProbeProvenance,
         Error, ErrorLocation, Finding, Rule, Reference, Raster, ColorRange, RangeSource, OutOfRange, RangeRefusal, RangeRefusalReason, RangeEnd,
@@ -3401,7 +3463,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
     register!(sent ["always"]:
         DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, Selection, Pick, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
         ViewSpec, ViewSource, ViewSelection, MessageIdentity, ViewColormap, ViewMode, ViewRange, ViewProjection, ViewCamera, ViewOverlays, ViewLayer, ViewContours, ViewArrows, ViewCompare, ViewAnimation, ViewPlots,
-        PaletteSubject,
+        PaletteSubject, VectorPair, GridField,
     );
     register!(sent ["fetchplan"]: CandidateOptions, Query, SourceSpec);
     register!(sent ["zarr"]: WindowRequest);
