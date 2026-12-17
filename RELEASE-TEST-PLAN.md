@@ -2268,6 +2268,20 @@ sounding (it starts with a bulletin heading, so copy it from its first
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
 
+- **#2197 and #2200, grid-relative arrows on a CF projected or WRF grid, and
+  the frame of a pair that draws nothing.** No sample in this plan has an
+  `x_wind`/`y_wind` pair on a projected grid, and the panel cannot ask for a
+  grid-relative frame on a pair that does not state one (#2199). By eye a
+  reversed arrow is all a reader could catch, and the tests check the angle.
+  `crates/fieldglass/tests/grid_relative_arrows.rs` draws every placed
+  mapping of `cf_projected_mappings.nc` (both `y` orders), `wrf_lambert.nc`,
+  `wrf_polar.nc`, and GRIB Lambert and polar stereographic fixtures in both
+  scan orders, and holds each arrow within 1° of the same wind turned to
+  east and north by the test itself. The same file checks that each of the
+  four ways nothing is drawn keeps the grid-relative frame, and the napi test
+  `x_and_y_winds_are_drawn_along_a_lambert_grid` checks a calm pair's
+  `componentFrame` through the addon.
+
 - **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
   the extension does not call `findings()` or `validate_grib2` yet, and a
   refused file shows the same error as before, now with a `rule` key the

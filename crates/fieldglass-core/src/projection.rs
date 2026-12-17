@@ -2421,6 +2421,40 @@ impl GridGeometry {
         }
     }
 
+    /// Whether the grid's `+y` runs from row `j` towards row `j + 1`.
+    ///
+    /// This is the direction a grid-relative `y` component is measured along:
+    /// CF's `y_wind` is "positive with increasing y", and GRIB's resolution
+    /// flag puts u and v "in the direction of increasing x and y" (WMO Code
+    /// table 3.3, bit 5). So a consumer that turns grid-relative components to
+    /// true north has to know which neighboring row lies the `+y` way.
+    ///
+    /// The geometry states it wherever it has a plane: `+y` runs with the rows
+    /// when [`plane_affine`](Self::plane_affine)'s `dy` is positive. A GRIB
+    /// reader signs `dy` from the scanning mode ([`signed_grid_increments`]),
+    /// and a CF projected, WRF or GeoTIFF placement from its own coordinates,
+    /// with no scanning mode to state it. A Gaussian grid's rows are not
+    /// evenly spaced, so it has no `dy`, and answers from its first and last
+    /// latitudes instead. Only a grid with neither, such as a lookup grid,
+    /// falls back to `scan`'s [`j_positive`](Scan::j_positive); a host reads a
+    /// lookup grid's row order from its cell centers.
+    ///
+    /// Reading `scan` alone turned grid-relative arrows 180° on every CF
+    /// projected and WRF grid whose `y` ascends (#2197). Those carry no
+    /// scanning mode, so their scan reads as north-down while their rows run
+    /// up the plane.
+    #[must_use]
+    pub fn y_ascends_with_row(&self, scan: Scan) -> bool {
+        let step = match self {
+            Self::Gaussian(p) => Some(p.lat_last - p.lat_first),
+            _ => self.plane_affine().and_then(|affine| affine.dy),
+        };
+        match step {
+            Some(dy) if dy.is_finite() && dy != 0.0 => dy > 0.0,
+            _ => scan.j_positive,
+        }
+    }
+
     /// A PROJ definition string for the grid's coordinate reference system, or
     /// `None` for a family this type cannot place.
     ///
@@ -4289,6 +4323,58 @@ mod grid_questions_tests {
             Scan::new(true, false, true).flips_source_rows(false),
             Scan::north_down().flips_source_rows(false)
         );
+    }
+
+    /// `+y` is read from the geometry wherever it states one, whatever the scan
+    /// says, and from the scan only where it does not (#2197).
+    #[test]
+    fn the_plus_y_row_is_the_geometrys_where_it_states_one() {
+        let up = Scan::new(false, true, false);
+        let down = Scan::north_down();
+        for scan in [up, down] {
+            // A planar grid: the sign of `dy`, which a CF projected or WRF
+            // placement states with a north-down scan beside it.
+            let ascending = GridGeometry::Lambert(lambert(DEFAULT_EARTH_RADIUS_M, 3000.0, 3000.0));
+            let descending =
+                GridGeometry::Lambert(lambert(DEFAULT_EARTH_RADIUS_M, 3000.0, -3000.0));
+            assert!(ascending.y_ascends_with_row(scan), "{scan:?}");
+            assert!(!descending.y_ascends_with_row(scan), "{scan:?}");
+            // Lat/lon: the corners, through the same `dy`.
+            assert!(!latlon(8, 0.0, 315.0).y_ascends_with_row(scan), "{scan:?}");
+            // Gaussian: no `dy`, so the first and last latitudes.
+            let gaussian = |lat_first: f64, lat_last: f64| {
+                GridGeometry::Gaussian(GaussianParams {
+                    ni: 8,
+                    nj: 4,
+                    lat_first,
+                    lon_first: 0.0,
+                    lat_last,
+                    lon_last: 315.0,
+                    n_parallels: 2,
+                })
+            };
+            assert!(gaussian(-80.0, 80.0).y_ascends_with_row(scan), "{scan:?}");
+            assert!(!gaussian(80.0, -80.0).y_ascends_with_row(scan), "{scan:?}");
+            // No plane and no corners: the scan.
+            let unplaced = GridGeometry::Unsupported {
+                label: "source".to_string(),
+                declared: None,
+            };
+            assert_eq!(unplaced.y_ascends_with_row(scan), scan.j_positive);
+            // Nor does a plane that places nothing (a zero radius) state one.
+            let unresolved = GridGeometry::Lambert(lambert(0.0, 3000.0, 3000.0));
+            assert_eq!(unresolved.y_ascends_with_row(scan), scan.j_positive);
+            // A single-row Gaussian grid has no order to state either, nor
+            // does one whose corner is not a number.
+            assert_eq!(
+                gaussian(10.0, 10.0).y_ascends_with_row(scan),
+                scan.j_positive
+            );
+            assert_eq!(
+                gaussian(f64::NAN, 10.0).y_ascends_with_row(scan),
+                scan.j_positive
+            );
+        }
     }
 
     /// The corner-pinned families reproject west-to-east and stay in their

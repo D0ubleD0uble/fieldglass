@@ -4080,7 +4080,8 @@ pub struct VectorArrows {
     pub reference_length: Option<f64>,
     /// The frame the components were read in,
     /// [`VectorOptions::component_frame`]: what a host says beside arrows it
-    /// rotated to true north (#1048).
+    /// rotated to true north (#1048). Set whether or not an arrow is drawn, so
+    /// a calm or all-missing step of a grid-relative pair still says so (#2200).
     pub component_frame: crate::ComponentFrame,
 }
 
@@ -4186,8 +4187,14 @@ fn vectors_through(
             v.len()
         )));
     }
+    // Nothing drawn, in the frame the components were read in: a host says
+    // that frame beside the row whether or not an arrow lands (#2200).
+    let nothing = || VectorArrows {
+        component_frame: vectors.component_frame,
+        ..VectorArrows::default()
+    };
     if ni < 2 || nj < 2 {
-        return Ok(VectorArrows::default());
+        return Ok(nothing());
     }
 
     // One arrow every `step` cells. The automatic choice keeps the count the
@@ -4245,7 +4252,7 @@ fn vectors_through(
     let Some(fastest) = fastest else {
         // Every sampled cell is missing or still: nothing to draw, which is not
         // an error — an all-calm field is a legitimate answer.
-        return Ok(VectorArrows::default());
+        return Ok(nothing());
     };
 
     // How far apart the sampled cells are on the Earth, on average along a row
@@ -4273,8 +4280,15 @@ fn vectors_through(
         .map(|(total, n)| total / f64::from(n))
         .unwrap_or(0.0);
     if spacing_m <= 0.0 {
-        return Ok(VectorArrows::default());
+        return Ok(nothing());
     }
+
+    // The grid's `+y`, which grid-relative components are measured from,
+    // points the way the *plane's* y increases, not the way the rows are
+    // stored: the geometry states it, and the scan only where it cannot (#2197).
+    let y_with_rows = source.placed().map_or(source.scan.j_positive, |geometry| {
+        geometry.y_ascends_with_row(source.scan)
+    });
 
     // Each arrow to draw: where it starts, which way the flow points there,
     // and its share of a full-length arrow.
@@ -4300,25 +4314,10 @@ fn vectors_through(
         };
         // Which way the flow points, as a bearing. Earth-relative components
         // give it outright; grid-relative ones are measured from the grid's own
-        // north, which is the bearing to the next row.
+        // north, the way its `+y` runs at the cell.
         let from_north = u.atan2(v);
         let bearing = if vectors.component_frame.is_grid_relative() {
-            // The grid's `+y`, which its components are measured from, points
-            // the way the *projection's* y increases — not the way the rows are
-            // stored. A north-down grid (the common one) walks its rows
-            // southward, so `+y` is the step to the previous row.
-            let towards = if source.scan.j_positive { 1i64 } else { -1 };
-            let neighbor = j as i64 + towards;
-            let (from, to) = if (0..nj as i64).contains(&neighbor) {
-                (j, neighbor as usize)
-            } else {
-                // The edge row steps the other way and the bearing is reversed.
-                ((j as i64 - towards) as usize, j)
-            };
-            let (Some(a), Some(b)) = (at(i, from), at(i, to)) else {
-                continue;
-            };
-            let Some(grid_north) = bearing_between(a, b) else {
+            let Some(grid_north) = grid_north_at(&at, (i, j), nj as usize, y_with_rows) else {
                 continue;
             };
             grid_north + from_north
@@ -4417,10 +4416,7 @@ fn vectors_through(
         Some((runs, full))
     })?;
     let Some((runs, full)) = built else {
-        return Ok(VectorArrows {
-            component_frame: vectors.component_frame,
-            ..VectorArrows::default()
-        });
+        return Ok(nothing());
     };
     // Every arrow can clip off the raster, as when the view is a window the
     // field does not reach. Then nothing was drawn to a scale.
@@ -4649,6 +4645,47 @@ fn grid_frame(
     )?;
     let det = along.0 * down.1 - down.0 * along.1;
     (det.is_finite() && det != 0.0).then_some([along, down])
+}
+
+/// The grid's own north at cell `(i, j)`: the bearing its `+y` runs along
+/// there, in radians clockwise from true north. `y_with_rows` says whether
+/// `+y` is the step to row `j + 1` ([`GridGeometry::y_ascends_with_row`]).
+///
+/// Measured at the cell itself, both ways where it can be: the bearing to the
+/// `+y` neighbor and the reversed bearing to the `-y` one, averaged as unit
+/// vectors. A grid's column is a curve on the sphere, and a chord to one side
+/// leans off its tangent by about half the turn over one cell; the chords to
+/// the two sides lean opposite ways and cancel. On the last row the chord
+/// back to the row before is used, reversed, and still measured here: it used
+/// to be measured at the neighboring cell, which near a pole put the edge
+/// row's arrows 6° off on the CMC 60 km polar stereographic grid and 20° off
+/// on 1,000 km polar stereographic cells. A cell whose neighbor has no
+/// position has one side only. `None` when neither side gives a bearing.
+#[cfg(feature = "render")]
+fn grid_north_at(
+    at: &impl Fn(usize, usize) -> Option<(f64, f64)>,
+    (i, j): (usize, usize),
+    nj: usize,
+    y_with_rows: bool,
+) -> Option<f64> {
+    let here = at(i, j)?;
+    let (next, previous) = ((j + 1 < nj).then_some(j + 1), j.checked_sub(1));
+    let (ahead, behind) = if y_with_rows {
+        (next, previous)
+    } else {
+        (previous, next)
+    };
+    let towards = |row: Option<usize>| bearing_between(here, at(i, row?)?);
+    let (east, north) = [
+        towards(ahead),
+        towards(behind).map(|b| b + std::f64::consts::PI),
+    ]
+    .into_iter()
+    .flatten()
+    .fold((0.0, 0.0), |(east, north), b| {
+        (east + b.sin(), north + b.cos())
+    });
+    (east != 0.0 || north != 0.0).then(|| east.atan2(north))
 }
 
 /// Which way `bearing` (radians, clockwise from north) points in grid space,
