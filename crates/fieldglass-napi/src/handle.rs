@@ -1263,13 +1263,19 @@ impl Handle {
     /// holds no coordinates for this file is refused from its headers.
     ///
     /// `readLimit`, when given, is the most bytes of the file read in all:
-    /// past it the file is refused as unreadable. The extension's look
-    /// through the files beside a field sets one, so a file that is mostly
-    /// something else costs a bounded read; a file the user chose has none.
+    /// past it the file is refused as unreadable. It is also the most bytes
+    /// the grid's coordinates may be read into, at 16 a point for the point
+    /// count the matching field declares: past that the file is refused from
+    /// its headers, before any coordinate is read (#2206), since a file can
+    /// store its coordinates in far fewer bytes than reading them builds. The
+    /// extension's looks for files nobody chose this time, beside a field or
+    /// remembered for its grid, set one, so such a file costs a bounded read
+    /// and a bounded decode; a file the user chooses has none.
     ///
     /// Throws as `attachGrid` does, and with `code: "decode"` when the file
     /// can't be opened or read (missing, a folder, no permission, past
-    /// `readLimit`), or when reading it panicked: this reads files the user
+    /// `readLimit`), when its coordinates would be read into more than
+    /// `readLimit` bytes, or when reading it panicked: this reads files the user
     /// never opened, so a panic is the file's refusal, not the host's crash.
     /// The file is read during the call and not kept open.
     #[napi(js_name = "attachGridFile")]
@@ -1838,7 +1844,7 @@ impl Handle {
 
     /// See `attach_grid_for_js`.
     pub(crate) fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), RenderError> {
-        self.attach_grid_from(|| Ok(bytes))
+        self.attach_grid_from(|| Ok(bytes), None)
     }
 
     /// See `attach_grid_file_for_js`.
@@ -1848,14 +1854,17 @@ impl Handle {
         read_limit: Option<u64>,
     ) -> Result<(), RenderError> {
         let attach = std::panic::AssertUnwindSafe(|| {
-            self.attach_grid_from(|| {
-                let source = crate::file_source::FileSource::open(path)
-                    .map_err(|e| RenderError::from(fieldglass::Error::from(e)))?;
-                Ok(match read_limit {
-                    Some(limit) => source.with_read_limit(limit),
-                    None => source,
-                })
-            })
+            self.attach_grid_from(
+                || {
+                    let source = crate::file_source::FileSource::open(path)
+                        .map_err(|e| RenderError::from(fieldglass::Error::from(e)))?;
+                    Ok(match read_limit {
+                        Some(limit) => source.with_read_limit(limit),
+                        None => source,
+                    })
+                },
+                read_limit,
+            )
         });
         // As `off_thread.rs` catches a panic in a long call: one here is this
         // file's refusal, not the extension host's crash.
@@ -1874,10 +1883,13 @@ impl Handle {
 
     /// Attach the coordinates in the source `open` gives, once this handle is
     /// known to be a message stream: a container of variables is refused
-    /// before anything is opened.
+    /// before anything is opened. Under `decoded_limit`, a grid whose
+    /// coordinates would be read into more bytes is refused before they are
+    /// read (`Session::attach_grid_source_within`).
     fn attach_grid_from<S: fieldglass::ByteSource + Send + Sync + 'static>(
         &mut self,
         open: impl FnOnce() -> Result<S, RenderError>,
+        decoded_limit: Option<u64>,
     ) -> Result<(), RenderError> {
         let shared = self.inner()?;
         // The one writer, and a rare one. From JS it cannot overlap a
@@ -1895,7 +1907,11 @@ impl Handle {
                 ));
             }
         };
-        stream.session.attach_grid_source(open()?)?;
+        let source = open()?;
+        match decoded_limit {
+            Some(limit) => stream.session.attach_grid_source_within(source, limit)?,
+            None => stream.session.attach_grid_source(source)?,
+        }
         Ok(())
     }
 

@@ -1,12 +1,12 @@
 //! What attaching ICON coordinates costs (#2206, #2207).
 //!
 //! A grid NetCDF file names its cell count in a header, as a CLAT or CLON
-//! message does in §3, so a small crafted file could ask for a great deal.
-//! ADR-0019 D5 holds what a grid costs to the points that have a position,
-//! not to the count a header declares: a grid file whose `clat` or `clon`
-//! stores less than one bit a cell is refused from its metadata, before
-//! either is read, as a CLAT or CLON message that stores less is refused
-//! before it is decoded.
+//! message does in §3, so a small file can ask for a great deal: what it
+//! stores does not bound what reading it builds, since a regular grid's
+//! centers deflate to under a bit a cell. A host attaching a file nobody
+//! chose gives a limit on what the coordinates are read into, and a grid
+//! past it is refused from its headers, before any center is read. An
+//! attach the user asked for has no limit, and reads what it is given.
 //!
 //! Once an attach completes a grid it has built the grid's index to check
 //! it, and that index is the grid's placement: the first listing after it
@@ -143,34 +143,90 @@ fn t_2m_of(points: u32) -> Vec<u8> {
 
 /// The issue's file, in small: a NetCDF-4 grid file on ICON-D2's grid key
 /// that declares 64 Mi cells and writes one deflated chunk of each center,
-/// 29 kB in all (`tools/build_icon_grid_netcdf_fixtures.py`). Its chunk
-/// index says each center stores under 8 kB, far less than one bit a cell,
-/// so neither is read. A whole read of one built a 64 Mi-value buffer, 1 GiB,
-/// before anything was asked of what it stores; the issue's 1 MB file, with
-/// every chunk written, took 2,127 MB and 7.8 s to be refused.
+/// 29 kB in all (`tools/build_icon_grid_netcdf_fixtures.py`). Under the
+/// extension's 64 MiB, which its 64 Mi cells would be read into 16 times
+/// over, it is refused from its header. Read, it built a 64 Mi-value buffer
+/// for each center: the issue's 1 MB file took 2,127 MB and 7.8 s to be
+/// refused, and a 40 MB one whose centers it could place, as much again.
 #[test]
-fn a_grid_file_storing_less_than_a_bit_a_cell_is_refused_before_its_centers_are_read() {
+fn a_grid_file_past_the_decoded_limit_is_refused_before_its_centers_are_read() {
     let crafted = read(format!("{F}icon_grid_declares_64mi_cells.nc"));
     let mut session = Session::open(t_2m_of(CRAFTED_CELLS)).expect("the field opens");
-    let (peak, refused) = peak_while(|| session.attach_grid(crafted));
+    let (peak, refused) = peak_while(|| session.attach_grid_source_within(crafted, 64 << 20));
     match refused {
         Err(Error::Decode { detail, .. }) => assert!(
-            detail.contains("the grid file's `clat` stores")
-                && detail.contains(&format!(
-                    "bits for {CRAFTED_CELLS} points, less than one a point"
-                )),
+            detail.contains(&format!(
+                "would be read into {} bytes, 8 for each value of its {CRAFTED_CELLS} points in \
+                 each half, more than the {} bytes allowed here",
+                u64::from(CRAFTED_CELLS) * 16,
+                64 << 20
+            )),
             "{detail}"
         ),
         other => panic!("expected a Decode refusal, got {other:?}"),
     }
-    // The header and the chunk index, and the file the session was handed:
-    // well under one coordinate of ICON-D2's real grid (4.3 MB).
+    // The header, and the file the session was handed: well under one
+    // coordinate of ICON-D2's real grid (4.3 MB).
     assert!(peak < 1 << 20, "attaching peaked at {peak} bytes");
     // Refused, it keeps nothing: the field still waits for its grid.
     assert_eq!(
         session.message_listing(0).expect("lists").placement,
         Placement::GridUnresolved
     );
+}
+
+/// A regular 512 by 512 grid as an ICON grid file: each center repeats, so
+/// shuffled and deflated it stores under half a bit a cell, yet every cell
+/// has a place of its own. Asked or within a limit it fits exactly, it
+/// places its field; under one byte less it is refused, unread.
+#[test]
+fn a_regular_grid_whose_centers_deflate_below_a_bit_a_cell_places() {
+    const CELLS: u32 = 512 * 512;
+    let grid = read(format!("{F}icon_grid_regular_512_by_512.nc"));
+    let placed = |attach: &dyn Fn(&mut Session) -> Result<(), Error>| {
+        let mut session = Session::open(t_2m_of(CELLS)).expect("the field opens");
+        attach(&mut session)?;
+        Ok::<_, Error>(session.message_listing(0).expect("lists").placement)
+    };
+    assert_eq!(
+        placed(&|s| s.attach_grid(grid.clone())).expect("asked for, it attaches"),
+        Placement::Placed
+    );
+    let exact = u64::from(CELLS) * 16;
+    assert_eq!(
+        placed(&|s| s.attach_grid_source_within(grid.clone(), exact)).expect("it fits"),
+        Placement::Placed
+    );
+    let (peak, refused) =
+        peak_while(|| placed(&|s| s.attach_grid_source_within(grid.clone(), exact - 1)));
+    assert!(
+        matches!(refused, Err(Error::Decode { .. })),
+        "one byte short: {refused:?}"
+    );
+    // The field, the file's copy and its header: not the 4 MiB the centers
+    // read into.
+    assert!(peak < 1 << 20, "refusing peaked at {peak} bytes");
+}
+
+/// A CLAT message is held to the same limit, from its §3, before it is
+/// decoded: ICON-D2's 542,040 points are read into 8.7 MB with the CLON's.
+#[test]
+fn a_clat_past_the_decoded_limit_is_refused_before_it_is_decoded() {
+    let clat = read(format!("{G2}icon_d2_clat.grib2"));
+    let mut session =
+        Session::open(read(format!("{G2}icon_d2_t_2m.grib2"))).expect("the field opens");
+    let (peak, refused) = peak_while(|| session.attach_grid_source_within(clat.clone(), 8 << 20));
+    match refused {
+        Err(Error::Decode { detail, .. }) => assert!(
+            detail.contains("would be read into 8672640 bytes"),
+            "{detail}"
+        ),
+        other => panic!("expected a Decode refusal, got {other:?}"),
+    }
+    assert!(peak < 1 << 20, "refusing peaked at {peak} bytes");
+    session
+        .attach_grid_source_within(clat, 8672640)
+        .expect("within a limit it fits");
 }
 
 /// The attach that completes a grid builds its index to check that the pair
@@ -243,11 +299,10 @@ fn attaching_both_halves_at_once_builds_the_index_once() {
     );
 }
 
-/// A grid file whose centers store between one and eight bits a cell is
-/// read: 4096 cells, each center about 1.5 kB deflated. Its 4 latitudes and
-/// 4 longitudes give the cells 16 places, and the refusal for that names
-/// the grid file's own `clat` and `clon`, not CLAT and CLON messages the
-/// host never gave.
+/// A grid file whose centers give 4096 cells 4 latitudes and 4 longitudes,
+/// 16 places, is refused once they are read, and the refusal names the grid
+/// file's own `clat` and `clon`, not CLAT and CLON messages the host never
+/// gave.
 #[test]
 fn a_grid_file_storing_a_few_bits_a_cell_is_read_and_refused_in_its_own_names() {
     let crafted = read(format!("{F}icon_grid_4_by_4_places.nc"));
@@ -265,8 +320,7 @@ fn a_grid_file_storing_a_few_bits_a_cell_is_read_and_refused_in_its_own_names() 
     }
 }
 
-/// A grid file whose centers store at least a bit a cell is still read:
-/// the committed synthetic grid places its field.
+/// The committed synthetic grid file places its field.
 #[test]
 fn a_grid_file_that_stores_its_centers_is_read() {
     let mut session =

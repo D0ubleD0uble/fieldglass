@@ -2634,9 +2634,11 @@ sounding (it starts with a bulletin heading, so copy it from its first
 - **#2206, a crafted grid file that claims millions of cells.** No real
   file is like it, and section 34's checks attach real grid files.
   `crates/fieldglass/tests/unstructured_attach_cost.rs` attaches a 29 kB
-  NetCDF-4 grid file that declares 64 Mi cells and holds the peak under
-  1 MiB, and a grid file storing a few bits a cell is read and refused in
-  its own names.
+  NetCDF-4 grid file that declares 64 Mi cells under the extension's 64 MiB
+  limit and holds the peak under 1 MiB, and places a regular grid whose
+  centers deflate to under a bit a cell. The Electron test
+  `icon-grid-files.test.ts` checks that a grid file over the limit is passed
+  over beside a field and when remembered, and placed when chosen.
 
 - **#2207, an ICON field's grid files read once on open.** Speed, which a
   manual pass can't judge. Section 34's checks cover what is drawn. The

@@ -43,6 +43,46 @@ function otherClat(): Buffer {
   return lat;
 }
 
+/** The grid NetCDF files `tools/build_icon_grid_netcdf_fixtures.py` builds. */
+const GRID_FILES = path.join(extensionPath(), "..", "crates", "fieldglass", "tests", "fixtures");
+
+/** A regular 2049 by 2048 grid as a grid file on D2's grid key, 318 kB:
+ *  4,196,352 cells, whose centers read into 2048 cells' worth more than the
+ *  64 MiB the looks allow. */
+const OVER_LIMIT = { file: "icon_grid_regular_2049_by_2048.nc", points: 2049 * 2048 };
+
+/** D2's T_2M with §3's point count set to `points` and its values one
+ *  constant packed in zero bits (template 5.0): a field a few hundred bytes
+ *  long on D2's grid key with any number of cells. */
+function t2mOf(points: number): Buffer {
+  const bytes = fixture("icon_d2_t_2m.grib2");
+  const piece = (n: number): Buffer => {
+    let at = 16;
+    while (bytes[at + 4] !== n) at += bytes.readUInt32BE(at);
+    return Buffer.from(bytes.subarray(at, at + bytes.readUInt32BE(at)));
+  };
+  const s3 = piece(3);
+  s3.writeUInt32BE(points, 6);
+  const s5 = Buffer.alloc(21);
+  s5.writeUInt32BE(21, 0);
+  s5[4] = 5;
+  s5.writeUInt32BE(points, 5);
+  s5.writeFloatBE(280, 11);
+  const body = Buffer.concat([
+    piece(1),
+    piece(2),
+    s3,
+    piece(4),
+    s5,
+    Buffer.from([0, 0, 0, 6, 6, 255]),
+    Buffer.from([0, 0, 0, 5, 7]),
+    Buffer.from("7777"),
+  ]);
+  const head = Buffer.from("GRIB\0\0\0\x02\0\0\0\0\0\0\0\0", "latin1");
+  head.writeBigUInt64BE(BigInt(16 + body.length), 8);
+  return Buffer.concat([head, body]);
+}
+
 /** A folder holding `files`, by name. */
 function folder(files: Record<string, Buffer>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fieldglass-1987-"));
@@ -619,6 +659,45 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
       dialogs.restore();
       editor.close();
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a grid file whose centers read into more than the looks allow is passed over beside, and taken when chosen", async function () {
+    this.timeout(60_000);
+    const p = await provider();
+    const grid = Buffer.from(fs.readFileSync(path.join(GRID_FILES, OVER_LIMIT.file)));
+    const dir = folder({ "t_2m.grib2": t2mOf(OVER_LIMIT.points), "grid.nc": grid });
+    const file = path.join(dir, "t_2m.grib2");
+    const dialogs = stubDialogs({ open: () => [path.join(dir, "grid.nc")] });
+    const editor = await openEditor(p, file);
+    try {
+      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved", "not read beside it");
+      editor.send({ type: "chooseGridFile" });
+      await until(() => handleOf(p, file).messageListing(0).placement === "placed", "the chosen grid file to place it");
+      assert.deepStrictEqual(dialogs.warnings, []);
+    } finally {
+      dialogs.restore();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a remembered grid file whose centers read into more than the looks allow is not read on open", async function () {
+    this.timeout(60_000);
+    const p = await provider();
+    const fields = folder({ "t_2m.grib2": t2mOf(OVER_LIMIT.points) });
+    const grids = folder({ "grid.nc": Buffer.from(fs.readFileSync(path.join(GRID_FILES, OVER_LIMIT.file))) });
+    const file = path.join(fields, "t_2m.grib2");
+    const key = gridKey({ ...D2, points: OVER_LIMIT.points });
+    store(p).remember(key, [path.join(grids, "grid.nc")]);
+    const editor = await openEditor(p, file);
+    try {
+      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved");
+      assert.strictEqual(store(p).get(key), undefined, "passed over as a file that doesn't fit is");
+    } finally {
+      editor.close();
+      fs.rmSync(fields, { recursive: true, force: true });
+      fs.rmSync(grids, { recursive: true, force: true });
     }
   });
 

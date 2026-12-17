@@ -209,12 +209,12 @@ fn coordinate_values(
     }
     // The bytes after §7's own five-byte header.
     let stored_bits = msg.ds_range().len.saturating_sub(5).saturating_mul(8);
-    if let Some(refusal) = fewer_bits_than_points(
-        &format!("the {} message", axis_name(axis)),
-        stored_bits,
-        present,
-    ) {
-        return Err(refusal);
+    if stored_bits < present {
+        return Err(Error::decode(format!(
+            "the {} message stores {stored_bits} bits for {present} points, less than one a \
+             point, so it does not list a position for each cell",
+            axis_name(axis)
+        )));
     }
     let raw = reader.decode_message_values(j)?;
     if raw.len() != grid.points() as usize {
@@ -231,24 +231,6 @@ fn coordinate_values(
         axis,
         &format!("the {} message", axis_name(axis)),
     )
-}
-
-/// The refusal for a coordinate, named `what`, that stores `stored_bits` bits
-/// for `points` points: `None` when that is at least one bit a point.
-///
-/// The cells of a grid are in different places, so a coordinate that stores
-/// less is no list of positions, and only the point count its header
-/// declares would size what reading it builds (ADR-0019 D5). Asked of a
-/// CLAT or CLON message's §7 before it is decoded, and of a grid file's
-/// `clat` and `clon`, from the storage its metadata states, before either is
-/// read.
-fn fewer_bits_than_points(what: &str, stored_bits: u64, points: u64) -> Option<Error> {
-    (stored_bits < points).then(|| {
-        Error::decode(format!(
-            "{what} stores {stored_bits} bits for {points} points, less than one a point, so it \
-             does not list a position for each cell"
-        ))
-    })
 }
 
 /// `coordinate`, the `axis` half of a grid, when each of its values is a
@@ -621,6 +603,26 @@ fn axis_name(axis: UnstructuredAxis) -> &'static str {
     }
 }
 
+/// What reading both halves of a grid's coordinates builds for each point:
+/// one `f64` a half, whatever width the file stores them in.
+const DECODED_BYTES_A_POINT: u64 = 2 * 8;
+
+/// The refusal for `grid` when reading its coordinates would build more than
+/// `limit` bytes, asked from the point count its key declares before any of
+/// them is read (#2206): `None` without a limit, or within it.
+fn past_decoded_limit(grid: &UnstructuredGrid, limit: Option<u64>) -> Option<Error> {
+    let limit = limit?;
+    let decoded = u64::from(grid.points()).saturating_mul(DECODED_BYTES_A_POINT);
+    (decoded > limit).then(|| {
+        Error::decode(format!(
+            "the coordinates of {} would be read into {decoded} bytes, 8 for each value of its \
+             {} points in each half, more than the {limit} bytes allowed here",
+            describe(grid),
+            grid.points()
+        ))
+    })
+}
+
 /// The refusal for coordinates of `grid` that no field in a session on
 /// `fields` matches: the field nearest it, and what differs.
 fn no_field_matches(grid: &UnstructuredGrid, fields: &[(usize, UnstructuredGrid)]) -> Error {
@@ -708,8 +710,7 @@ impl Session {
     /// point or one constant for many; when a grid file's `uuidOfHGrid` is no
     /// UUID, its `number_of_grid_used` no grid number, its `clat` and `clon`
     /// not one value for each cell of one dimension, their units missing or
-    /// neither radians nor degrees, or either stored in less than one bit a
-    /// cell, as its storage is stated before it is read; when a coordinate
+    /// neither radians nor degrees; when a coordinate
     /// does not give one finite position a point, or gives a latitude past a
     /// pole or a longitude more than a full turn from the prime meridian;
     /// and when the grid's two halves, once these bytes complete it, place
@@ -755,6 +756,43 @@ impl Session {
         &mut self,
         source: S,
     ) -> Result<(), Error> {
+        self.attach_grid_source_limited(source, None)
+    }
+
+    /// [`Session::attach_grid_source`] for a source nobody chose, such as a
+    /// file a host finds beside the one open: a grid whose coordinates would
+    /// be read into more than `decoded_limit` bytes is refused before any of
+    /// them is read (#2206).
+    ///
+    /// What a read builds is 16 bytes a point, an `f64` for each half, for
+    /// the point count the grid's key declares, which is the count of the
+    /// field it matches. That is asked once the source's headers match a
+    /// field here, before its CLAT, CLON, `clat` or `clon` values are read,
+    /// so a file that declares millions of cells costs its headers. A grid
+    /// file can store its centers in far fewer bytes than that, as a
+    /// regular grid's deflate to under a bit a cell, so what it stores does
+    /// not bound what reading it builds; this does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::attach_grid_source`], and [`Error::Decode`] when the
+    /// grid's coordinates would be read into more than `decoded_limit`
+    /// bytes.
+    pub fn attach_grid_source_within<S: ByteSource + Send + Sync + 'static>(
+        &mut self,
+        source: S,
+        decoded_limit: u64,
+    ) -> Result<(), Error> {
+        self.attach_grid_source_limited(source, Some(decoded_limit))
+    }
+
+    /// [`Session::attach_grid_source`], under `decoded_limit` when there is
+    /// one (see [`Session::attach_grid_source_within`]).
+    fn attach_grid_source_limited<S: ByteSource + Send + Sync + 'static>(
+        &mut self,
+        source: S,
+        decoded_limit: Option<u64>,
+    ) -> Result<(), Error> {
         // Asked first, as `message` asks it: a container of variables has no
         // message for coordinates to place, whatever the bytes hold.
         #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
@@ -776,13 +814,13 @@ impl Session {
         let staged = match detect_source(&source)? {
             CoreFormat::Grib2 => {
                 let theirs = fieldglass_grib2::Grib2Reader::from_source(source)?;
-                self.stage_messages(&theirs)?
+                self.stage_messages(&theirs, decoded_limit)?
             }
             #[cfg(feature = "netcdf")]
             CoreFormat::NetCdf => {
                 let reader = fieldglass_netcdf::NetcdfReader::from_source(source)?;
                 let arrays = fieldglass_netcdf::NetcdfArrays::open(reader)?;
-                self.stage_grid_file(&arrays)?
+                self.stage_grid_file(&arrays, decoded_limit)?
             }
             other => return Err(no_coordinate_format(other)),
         };
@@ -794,6 +832,7 @@ impl Session {
     fn stage_messages(
         &self,
         theirs: &fieldglass_grib2::Grib2Reader<Bytes>,
+        decoded_limit: Option<u64>,
     ) -> Result<Staged, Error> {
         let mut found = Vec::new();
         let mut foreign = false;
@@ -825,6 +864,9 @@ impl Session {
             }
             if found[..k].iter().any(|(_, a, g)| g == grid && a == axis) {
                 return Err(twice("these bytes hold", *axis, grid));
+            }
+            if let Some(refusal) = past_decoded_limit(grid, decoded_limit) {
+                return Err(refusal);
             }
         }
         let mine = self.own_messages();
@@ -860,19 +902,22 @@ impl Session {
     }
 
     /// The cell centers of the ICON grid NetCDF file `file`, read and
-    /// checked, or why they are refused. Its header, and the storage its
-    /// metadata states for `clat` and `clon`, are asked everything that can
-    /// refuse it before either is read.
+    /// checked, or why they are refused. Its header is asked everything that
+    /// can refuse it before `clat` or `clon` is read.
     #[cfg(feature = "netcdf")]
-    fn stage_grid_file(&self, file: &GridFile) -> Result<Staged, Error> {
+    fn stage_grid_file(
+        &self,
+        file: &GridFile,
+        decoded_limit: Option<u64>,
+    ) -> Result<Staged, Error> {
         use fieldglass_core::array::ArraySource as _;
         let grid = grid_file_key(file.group())?;
         let fields = self.unstructured_fields();
         if !fields.iter().any(|(_, f)| *f == grid) {
             return Err(no_field_matches(&grid, &fields));
         }
-        for name in ["clat", "clon"] {
-            grid_file_stores_a_bit_a_cell(file, name, &grid)?;
+        if let Some(refusal) = past_decoded_limit(&grid, decoded_limit) {
+            return Err(refusal);
         }
         let mut staged = Staged::new();
         for (name, axis) in [
@@ -1352,49 +1397,6 @@ type GridFile = fieldglass_netcdf::NetcdfArrays<
     Bytes,
 >;
 
-/// Why the grid file's `name` variable is no list of positions for `grid`'s
-/// cells, from the storage its metadata states, before any of its values
-/// are read (#2206): it stores less than one bit a cell.
-///
-/// The bytes are those a read of the whole variable fetches, as the
-/// reader's own plan for that read gives them: a contiguous run, or each
-/// distinct chunk stored. A chunked variable can compress far below its
-/// declared size, or leave chunks unwritten, so a file of a few kB could
-/// otherwise have a whole read build a buffer for 64 Mi cells. A compact
-/// variable holds its values in its header, which the reader checks against
-/// its shape before reading, and at most 64 KiB of them, so it is not asked.
-/// A variable the file does not hold is left for the read to refuse.
-#[cfg(feature = "netcdf")]
-fn grid_file_stores_a_bit_a_cell(
-    file: &GridFile,
-    name: &str,
-    grid: &UnstructuredGrid,
-) -> Result<(), Error> {
-    let reader = file.reader();
-    let Some(var) = file
-        .view()
-        .vars
-        .iter()
-        .find(|v| fieldglass_netcdf::presented_name(v.name()) == name)
-    else {
-        return Ok(());
-    };
-    if reader.variable_storage(var.decode_index)?.layout()
-        == fieldglass_netcdf::StorageLayout::Compact
-    {
-        return Ok(());
-    }
-    let stored = reader.fetch_plan(var.decode_index)?.total_bytes();
-    match fewer_bits_than_points(
-        &format!("the grid file's `{name}`"),
-        stored.saturating_mul(8),
-        u64::from(grid.points()),
-    ) {
-        Some(refusal) => Err(refusal),
-        None => Ok(()),
-    }
-}
-
 /// The grid file's `name` variable as the `axis` half of `grid`, in
 /// degrees, read whole and by itself, or why it is no list of positions.
 #[cfg(feature = "netcdf")]
@@ -1521,18 +1523,25 @@ mod same_coordinate {
 
 #[cfg(test)]
 mod refusal_words {
-    use super::{Coordinate, fewer_bits_than_points, pair_name};
+    use fieldglass_core::UnstructuredGrid;
 
-    /// One bit a point is enough; one fewer is not.
+    use super::{Coordinate, pair_name, past_decoded_limit};
+
+    /// The limit is on 16 bytes a point, and a grid that fits it exactly is
+    /// read.
     #[test]
-    fn a_coordinate_must_store_one_bit_a_point() {
-        assert!(fewer_bits_than_points("x", 8, 8).is_none());
-        assert!(fewer_bits_than_points("x", 9, 8).is_none());
-        let refused = fewer_bits_than_points("the CLAT message", 7, 8).expect("refused");
-        assert_eq!(
-            refused.message(),
-            "the CLAT message stores 7 bits for 8 points, less than one a point, so it does not \
-             list a position for each cell"
+    fn the_decoded_limit_is_sixteen_bytes_a_point() {
+        let grid = UnstructuredGrid::new([7; 16], 47, 1, 1000);
+        assert!(past_decoded_limit(&grid, None).is_none());
+        assert!(past_decoded_limit(&grid, Some(16_000)).is_none());
+        let refused = past_decoded_limit(&grid, Some(15_999)).expect("refused");
+        assert!(
+            refused.message().ends_with(
+                "would be read into 16000 bytes, 8 for each value of its 1000 points in each \
+                 half, more than the 15999 bytes allowed here"
+            ),
+            "{}",
+            refused.message()
         );
     }
 

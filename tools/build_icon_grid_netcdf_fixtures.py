@@ -19,6 +19,8 @@ the same grid:
 | `icon_synthetic_grid_ecmwf.nc` | No vertices, `centre` 98 (ECMWF) |
 | `icon_grid_declares_64mi_cells.nc` | Crafted: NetCDF-4, ICON-D2's grid key with 64 Mi cells, one chunk of each center written (#2206) |
 | `icon_grid_4_by_4_places.nc` | Crafted: NetCDF-4, ICON-D2's grid key with 4096 cells in 16 places (#2206) |
+| `icon_grid_regular_512_by_512.nc` | NetCDF-4, ICON-D2's grid key with a regular 512 by 512 grid's 262,144 cells, each center deflated to under one bit a cell (#2206) |
+| `icon_grid_regular_2049_by_2048.nc` | The same for a 2049 by 2048 grid, 4,196,352 cells, just over what the extension's looks read into (#2206) |
 
 The GRIB2 messages keep §0, §1, §2 and §4 of DWD's ICON-D2 T_2M, CLAT and CLON
 (#1985; CC BY 4.0, "Source: Deutscher Wetterdienst"). §3 is template 3.101
@@ -248,6 +250,21 @@ def crafted_grid_netcdfs() -> None:
         rng.choice(levels, 4096),
         rng.choice(levels, 4096),
     )
+    regular_grid_netcdf("icon_grid_regular_512_by_512.nc", 512, 512, 512 * 512)
+    regular_grid_netcdf("icon_grid_regular_2049_by_2048.nc", 2049, 2048, 1024 * 1024)
+
+
+def regular_grid_netcdf(name: str, rows: int, columns: int, chunk: int) -> None:
+    """A regular latitude-longitude grid as an ICON grid file (#2206).
+
+    Cell centers row by row, from south to north, each row from the prime
+    meridian east, none on a pole: every cell has a place of its own. Each
+    center repeats, a latitude along its row and a row of longitudes down
+    the grid, so shuffled and deflated each stores well under one bit a cell.
+    """
+    lat = np.deg2rad(-90.0 + (np.arange(rows) + 0.5) * 180.0 / rows)
+    lon = np.deg2rad((np.arange(columns) + 0.5) * 360.0 / columns - 180.0)
+    crafted_grid_netcdf(name, rows * columns, chunk, np.repeat(lat, columns), np.tile(lon, rows))
 
 
 def write(name: str, body: bytes) -> None:
