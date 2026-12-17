@@ -296,6 +296,16 @@ suite("Saved view record (#1065)", () => {
     assert.deepStrictEqual(sliceFromSelection(reordered, sel), { yDim: 3, xDim: 2, sliceIndices: [1, 3, 0, 0] });
   });
 
+  test("a generated name skips one a dimension already has, as Rust's Selection does (#1075)", () => {
+    const named = (...names: string[]): RecordVariable => ({ index: 0, name: "v", dims: names.map((name) => ({ name })) });
+    assert.deepStrictEqual(dimensionKeys(named("d", "d", "d#2", "y", "x")), ["d", "d#3", "d#2", "y", "x"]);
+    assert.deepStrictEqual(dimensionKeys(named("d#2", "d", "d", "d#3", "d")), ["d#2", "d", "d#4", "d#3", "d#5"]);
+    // So each position keeps its own index through a saved view.
+    const v = named("d", "d", "d#2", "y", "x");
+    const spec = { yDim: 3, xDim: 4, sliceIndices: [1, 2, 3, 0, 0] };
+    assert.deepStrictEqual(sliceFromSelection(v, sliceSelection(v, spec)!), spec);
+  });
+
   test("a dimension used twice is named by its use, so a (x, x) map keeps both axes", () => {
     const cov: RecordVariable = { index: 0, name: "cov", dims: [{ name: "t" }, { name: "x" }, { name: "x" }] };
     assert.deepStrictEqual(dimensionKeys(cov), ["t", "x", "x#2"]);

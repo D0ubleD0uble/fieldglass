@@ -41,10 +41,10 @@ use fieldglass::{
     Identification, Isoline, KeyCondition, LeftOutArray, LeftOutCause, Line, LineRequest,
     ListedGrid, LonLatIsoline, MessageFilter, MessageFingerprint, MessageInfo, MessageListing,
     MessageProbe, Orientation, OutOfRange, PaletteDefault, PaletteOptions, PaletteReason,
-    PaletteSubject, PixelProbe, Placement, Positive, Probe, ProbeMethod, ProbeProvenance,
+    PaletteSubject, Pick, PixelProbe, Placement, Positive, Probe, ProbeMethod, ProbeProvenance,
     ProbeSource, Projected, Projection, ProjectionPreset, RangeEnd, RangeRefusal,
     RangeRefusalReason, RangeSource, Raster, ReadB, RenderOptions, Resampling, ResolvedOptions,
-    ScaleMode, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
+    ScaleMode, Selection, SliceRequest, SourceFormat, SpectralTruncation, StatisticalStep, Stats,
     SurfaceCodes, TargetKind, Unreadable, UnstructuredGridInfo, ValueOrigin, Values, VariableInfo,
     VectorMismatch, VectorOptions, VectorPairing, Vertical, WarpOptions, WarpTarget, Warped,
 };
@@ -253,6 +253,9 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // What a JS host's `decodeSlice` and `decodeLine` take (#1073).
     ("SliceRequest", Class::Wire, ""),
     ("LineRequest", Class::Wire, ""),
+    // --- session/selection.rs: the held axes of a slice, by name (#1075) ---
+    ("Selection", Class::Wire, ""),
+    ("Pick", Class::Wire, ""),
     (
         "ReadB",
         Class::Engine,
@@ -460,6 +463,25 @@ const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
         Class::Wire,
         "how a warp samples the source, sent by name in `RenderOptions` and \
          `WarpOptions` (#1075)",
+    ),
+    (
+        "RowOrder",
+        Class::Engine,
+        "the row order `paint` and `project_polylines` draw in, the raw order a \
+         host composes from `Orientation` and the source scan; read in Rust, \
+         never sent (#1075)",
+    ),
+    (
+        "Hemisphere",
+        Class::Engine,
+        "which pole a polar stereographic `WarpTarget` is centered on; a host \
+         names it by preset string and never sends it (#1075)",
+    ),
+    (
+        "RampOrder",
+        Class::Engine,
+        "which end of a ramp the low values take, for the `Palette` and \
+         `colormap` builders; the wire option stays a `bool` (#1075)",
     ),
     (
         "UnknownName",
@@ -781,6 +803,8 @@ fn every_wire_type_is_owned_and_round_trips() {
     is_wire_shaped::<DisplayDecodeOptions>();
     is_wire_shaped::<SliceRequest>();
     is_wire_shaped::<LineRequest>();
+    is_wire_shaped::<Selection>();
+    is_wire_shaped::<Pick>();
     is_wire_shaped::<MessageFilter>();
     is_wire_shaped::<KeyCondition>();
     is_wire_shaped::<WarpOptions>();
@@ -874,7 +898,7 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     );
 
     // The pair arrows are drawn from (#2201), built and read from outside.
-    let slice = SliceRequest::new(2, 0, 1, vec![0, 0]);
+    let slice = SliceRequest::new(2, 1, 2, Selection::new().with_index("time", 1));
     let pair = VectorPair::new(GridField::message(0), GridField::slice(slice.clone()))
         .with_over(GridField::message(3))
         .with_spacing(4)
@@ -934,9 +958,26 @@ fn every_option_type_is_constructible_from_outside_the_crate() {
     assert_eq!(at.now_unix_secs, 1_788_500_000);
     assert_eq!(at.step_hours, 6);
 
-    let mut window = WindowRequest::new(0, 1, 2, [0.0, 10.0, 350.0, 370.0], vec![0, 0, 0]);
-    window.slice_indices[0] = 4;
+    let mut window = WindowRequest::new(0, 1, 2, [0.0, 10.0, 350.0, 370.0], Selection::new());
+    window.selection = window.selection.with_index("time", 4);
     assert_eq!(window.bounds[3], 370.0);
+
+    // A selection (#1075): built by name, or from one index per axis.
+    let at = Selection::new()
+        .with_index("time", 4)
+        .with(String::from("level"), Pick::Value(500.0));
+    assert_eq!(at.get("level"), Some(Pick::Value(500.0)));
+    let dims: Vec<DimensionInfo> = serde_json::from_str(
+        r#"[{"name":"time","length":5},{"name":"y","length":2},{"name":"x","length":2}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        Selection::from_indices(&dims, &[1, 2], &[4, 0, 0]).unwrap(),
+        Selection::new().with_index("time", 4)
+    );
+    let slice = SliceRequest::new(0, 1, 2, at.clone());
+    let line = LineRequest::new(0, 0, at);
+    assert_eq!(slice.selection.len(), line.selection.len());
 
     let mut query = Query::abbreviation("TMP").at_level_text("2 m above ground");
     query.unqualified = true;
@@ -1183,12 +1224,17 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<DisplayDecodeOptions>("DisplayDecodeOptions", r#"{"reduction":1,"dtype":"auto"}"#);
     round_trip::<SliceRequest>(
         "SliceRequest",
-        r#"{"variable":1,"yDim":2,"xDim":3,"sliceIndices":[4,0,0,0]}"#,
+        r#"{"variable":1,"yDim":2,"xDim":3,"selection":{"time":{"index":4}}}"#,
     );
     round_trip::<LineRequest>(
         "LineRequest",
-        r#"{"variable":1,"alongDim":2,"sliceIndices":[4,0,0,0]}"#,
+        r#"{"variable":1,"alongDim":2,"selection":{"level":{"value":500.0},"time":{"index":4}}}"#,
     );
+    round_trip::<Selection>(
+        "Selection",
+        r#"{"level":{"value":500.0},"time":{"index":4}}"#,
+    );
+    round_trip::<Pick>("Pick", r#"{"index":4}"#);
     round_trip::<MessageFilter>(
         "MessageFilter",
         r#"{"abbreviation":{"oneOf":["2t","10u"]},"typeOfLevel":null,"level":{"noneOf":["850"]},"step":{"oneOf":["6"]}}"#,
@@ -1266,11 +1312,11 @@ fn every_wire_type_round_trips_through_json() {
     round_trip::<GridField>("GridField", "7");
     round_trip::<GridField>(
         "GridField",
-        r#"{"variable":1,"yDim":0,"xDim":1,"sliceIndices":[0,0]}"#,
+        r#"{"variable":1,"yDim":1,"xDim":2,"selection":{"time":{"index":3}}}"#,
     );
     round_trip::<VectorPair>(
         "VectorPair",
-        r#"{"u":0,"v":{"variable":1,"yDim":0,"xDim":1,"sliceIndices":[0,0]},"over":2,"spacing":4,"componentFrame":"grid_relative"}"#,
+        r#"{"u":0,"v":{"variable":1,"yDim":0,"xDim":1,"selection":{}},"over":2,"spacing":4,"componentFrame":"grid_relative"}"#,
     );
     round_trip::<LonLatVectors>(
         "LonLatVectors",
@@ -1319,7 +1365,7 @@ fn every_wire_type_round_trips_through_json() {
     // read by range, whose `chunks` is null.
     round_trip::<WindowRequest>(
         "WindowRequest",
-        r#"{"variable":0,"yDim":1,"xDim":2,"bounds":[55.0,75.0,-75.0,75.0],"sliceIndices":[2,0,0]}"#,
+        r#"{"variable":0,"yDim":1,"xDim":2,"bounds":[55.0,75.0,-75.0,75.0],"selection":{"time":{"index":2}}}"#,
     );
     round_trip::<ChunkRef>(
         "ChunkRef",
@@ -1560,6 +1606,8 @@ const ROUND_TRIPPED: &[&str] = &[
     "DisplayDecodeOptions",
     "SliceRequest",
     "LineRequest",
+    "Selection",
+    "Pick",
     "MessageFilter",
     "KeyCondition",
     "WarpOptions",
@@ -1768,6 +1816,11 @@ const MODULES: &[(&str, &str)] = &[
     (
         "session/vectors.rs",
         include_str!("../src/session/vectors.rs"),
+    ),
+    // The held axes of a slice or a line, by name (#1075).
+    (
+        "session/selection.rs",
+        include_str!("../src/session/selection.rs"),
     ),
     ("render.rs", include_str!("../src/render.rs")),
     // Whether two fields line up, and the component frame a u/v pair is
@@ -2862,6 +2915,8 @@ fn no_wire_schema_hides_an_optional_element_array() {
     check_schema::<DisplayDecodeOptions>("DisplayDecodeOptions");
     check_schema::<SliceRequest>("SliceRequest");
     check_schema::<LineRequest>("LineRequest");
+    check_schema::<Selection>("Selection");
+    check_schema::<Pick>("Pick");
     check_schema::<MessageFilter>("MessageFilter");
     check_schema::<KeyCondition>("KeyCondition");
     check_schema::<WarpOptions>("WarpOptions");
@@ -2994,6 +3049,8 @@ const SCHEMA_CHECKED: &[&str] = &[
     "DisplayDecodeOptions",
     "SliceRequest",
     "LineRequest",
+    "Selection",
+    "Pick",
     "MessageFilter",
     "KeyCondition",
     "WarpOptions",
@@ -3142,6 +3199,8 @@ const SENT: &[&str] = &[
     "DisplayDecodeOptions",
     "SliceRequest",
     "LineRequest",
+    "Selection",
+    "Pick",
     "MessageFilter",
     "KeyCondition",
     "WarpOptions",
@@ -3402,7 +3461,7 @@ fn api_schema() -> (serde_json::Value, Vec<&'static str>, BTreeSet<String>) {
         ElementKind, ReportElement, ReportElements, SkippedReports, FeatureType, PointFeatures,
     );
     register!(sent ["always"]:
-        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
+        DecodeOptions, DisplayDecodeOptions, SliceRequest, LineRequest, Selection, Pick, MessageFilter, KeyCondition, WarpOptions, PaletteOptions, ContourOptions, RenderOptions, VectorOptions, Projection, ProjectionPreset, Orientation, ComponentFrame,
         ViewSpec, ViewSource, ViewSelection, MessageIdentity, ViewColormap, ViewMode, ViewRange, ViewProjection, ViewCamera, ViewOverlays, ViewLayer, ViewContours, ViewArrows, ViewCompare, ViewAnimation, ViewPlots,
         PaletteSubject, VectorPair, GridField,
     );

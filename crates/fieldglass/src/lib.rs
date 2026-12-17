@@ -380,7 +380,8 @@ pub use session::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
 };
 pub use session::{
-    DecodeOptions, DisplayDecodeOptions, LineRequest, Session, SliceRequest, pack_values,
+    DecodeOptions, DisplayDecodeOptions, LineRequest, Pick, Selection, Session, SliceRequest,
+    pack_values,
 };
 /// A BUFR file's reports, and the point feature they describe (#1997,
 /// ADR-0020).
@@ -451,6 +452,9 @@ pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, Prefet
 // chunk once the flag is set. Ungated: every format's decode checks it.
 pub use fieldglass_core::cancel;
 
+/// Which pole a polar stereographic [`WarpTarget`] is centered on (#1075).
+#[cfg(feature = "render")]
+pub use fieldglass_core::Hemisphere;
 /// `core`'s color palette table reader (#236). A host parses an imported
 /// `.cpt` once, keeps the lookup table [`ColorTable::lut`] compiles, and sends
 /// it as a [`ColormapChoice::Table`].
@@ -464,6 +468,10 @@ pub use fieldglass_core::colormap::{Colormap, PALETTE_LUT_LEN, Palette, colormap
 /// [`WarpOptions`] take (#1075).
 #[cfg(feature = "render")]
 pub use fieldglass_core::warp::Resampling;
+/// The orders a [`Palette`] paints in: which way its ramp runs, and which row
+/// of the values goes on top (#1075).
+#[cfg(feature = "render")]
+pub use fieldglass_core::{RowOrder, colormap::RampOrder};
 // Not advertised API: it exists so the napi and wasm hosts, which depend only
 // on this crate, quote a name the way the engine does (#1659). Its output is
 // wording for a message, not a format.

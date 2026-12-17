@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use fieldglass::Selection;
 use fieldglass::{
     Addressing, ElementKey, Error, FeatureType, PointsRequest, ReportEntry, ReportValue, Session,
     SourceFormat, Values,
@@ -757,7 +758,7 @@ fn a_call_of_another_addressing_is_refused_by_name() {
                 0,
                 0,
                 1,
-                &[0, 0],
+                &Selection::new(),
                 &fieldglass::DecodeOptions::new(fieldglass::Dtype::Auto),
             )
             .unwrap_err(),

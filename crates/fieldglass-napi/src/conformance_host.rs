@@ -23,8 +23,8 @@
 //! | `dimensions` | `metadata().dimensions` | every dimension's name and length |
 //! | `left_out` | `leftOut()` | every array left out, with its reason and `cause` (#1073) |
 //! | `undrawable` | `undrawable()` | every array no map is drawn from, with its reason and `cause` (#1073) |
-//! | `decode_slice` | `decodeSlice({ variable, yDim, xDim, sliceIndices }, { dtype })` | as `decode` |
-//! | `decode_line` | `decodeLine({ variable, alongDim, sliceIndices }, { dtype })` | the line's values, mask, labels, coordinates, their calendar, dates and vertical orientation, and stats; every key but `dtype` |
+//! | `decode_slice` | `decodeSlice({ variable, yDim, xDim, selection }, { dtype })` | as `decode` |
+//! | `decode_line` | `decodeLine({ variable, alongDim, selection }, { dtype })` | the line's values, mask, labels, coordinates, their calendar, dates and vertical orientation, and stats; every key but `dtype` |
 //! | `axis_values` | `axisValues(variable, dim)` | the whole `AxisValues`, key for key: coordinates, `units`, `calendar`, `dates` and `vertical` (#1575, #1033) |
 //! | `message_listing` | `messageListing(i)` | the whole `MessageListing`, key for key, with no projection (#811) |
 //! | `vector_mismatch` | `vectorMismatch(u, v)` | the whole `VectorMismatch`, key for key, with no projection (#1140) |
@@ -95,6 +95,7 @@
 //! without a code is a disagreement, not a bare failure.
 
 use super::*;
+use fieldglass::Selection;
 use fieldglass::conformance::{self, Args, Case, Op, RecordedCase, Tolerance, sample_indices};
 use serde_json::{Value, json};
 
@@ -444,7 +445,7 @@ fn observe(case: &Case) -> Option<Value> {
                         "variable": variable,
                         "yDim": args.y_dim,
                         "xDim": args.x_dim,
-                        "sliceIndices": args.slice_indices,
+                        "selection": args.selection,
                     }),
                     decode_options(args),
                 )
@@ -457,7 +458,7 @@ fn observe(case: &Case) -> Option<Value> {
                     json!({
                         "variable": variable,
                         "alongDim": args.along_dim,
-                        "sliceIndices": args.slice_indices,
+                        "selection": args.selection,
                     }),
                     decode_options(args),
                 )
@@ -760,25 +761,27 @@ fn a_wrong_addressing_refusal_reads_the_same_as_the_sessions() {
     let handle = crate::Handle::from_vec(bytes.clone()).expect("opens");
     let session = fieldglass::Session::open(bytes).expect("opens");
     let options = fieldglass::DecodeOptions::default();
-    let line = fieldglass::LineRequest::new(0, 0, vec![0, 0]);
+    let line = fieldglass::LineRequest::new(0, 0, fieldglass::Selection::new());
     let pairs: Vec<(&str, RenderError, fieldglass::Error)> = vec![
         (
             "decodeLine",
             handle
                 .decode_line(
-                    json!({ "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] }),
+                    json!({ "variable": 0, "alongDim": 0, "selection": {} }),
                     None,
                 )
                 .unwrap_err(),
-            session.decode_line(0, 0, &[0, 0], &options).unwrap_err(),
+            session
+                .decode_line(0, 0, &fieldglass::Selection::new(), &options)
+                .unwrap_err(),
         ),
         (
             "decodeLineCombined",
             handle
                 .decode_line_combined(
                     json!({
-                        "a": { "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] },
-                        "b": { "variable": 0, "alongDim": 0, "sliceIndices": [0, 0] },
+                        "a": { "variable": 0, "alongDim": 0, "selection": {} },
+                        "b": { "variable": 0, "alongDim": 0, "selection": {} },
                         "op": "a_minus_b",
                         "readB": "along",
                     }),
@@ -799,12 +802,12 @@ fn a_wrong_addressing_refusal_reads_the_same_as_the_sessions() {
             "decodeSlice",
             handle
                 .decode_slice(
-                    json!({ "variable": 0, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                    json!({ "variable": 0, "yDim": 0, "xDim": 1, "selection": {} }),
                     None,
                 )
                 .unwrap_err(),
             session
-                .decode_slice(0, 0, 1, &[0, 0], &options)
+                .decode_slice(0, 0, 1, &fieldglass::Selection::new(), &options)
                 .unwrap_err(),
         ),
     ];
@@ -829,8 +832,8 @@ fn every_refusal_this_handle_raises_names_its_methods() {
     let grib = fixture("fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2");
     let mut netcdf = fixture("fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc");
     let zarr = fixture("fieldglass-zarr/tests/fixtures/zips/v3_nested.zarr.zip");
-    let slice = json!({ "variable": 0, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0, 0, 0] });
-    let line = json!({ "variable": 0, "alongDim": 0, "sliceIndices": [0, 0, 0, 0] });
+    let slice = json!({ "variable": 0, "yDim": 2, "xDim": 3, "selection": {} });
+    let line = json!({ "variable": 0, "alongDim": 0, "selection": {} });
     let axes = SliceAxes {
         variable: 0,
         y_dim: 0,
@@ -934,7 +937,7 @@ fn every_refusal_this_handle_raises_names_its_methods() {
         assert_eq!(fields["instead"], json!(instead), "{what}: {message}");
         // The hint a refusal carries beside its calls, kept through `throw`.
         let hint = match what {
-            w if w.starts_with("renderGrid") => Some("{ variable, yDim, xDim, sliceIndices }"),
+            w if w.starts_with("renderGrid") => Some("{ variable, yDim, xDim, selection }"),
             "sliceGrid" => Some("read its grid"),
             "decodeLine" | "axisValues" => Some("a message has no axes to read along"),
             "attachGrid" => Some("this session holds none"),
@@ -1232,7 +1235,7 @@ fn a_dropped_key_is_a_failure_where_the_host_answers_whole() {
 /// reword is not a disagreement there. This compares the message too, for the
 /// suite's own slice refusals and for requests wrong in two ways at once,
 /// which only the message tells apart: each is refused for the first check it
-/// fails, the length, then the axis pair, then the held indices.
+/// fails, the axis pair, then the selection's names, then the held indices.
 #[test]
 fn a_refused_slice_reads_the_same_as_the_sessions() {
     let suite = conformance::suite().expect("the shipped suite parses");
@@ -1250,25 +1253,25 @@ fn a_refused_slice_reads_the_same_as_the_sessions() {
         .map(|r| r.case.fixture.clone())
         .expect("the same-axis case");
     // `Args` is `#[non_exhaustive]`, so it is built from its default.
-    let slice = |y_dim: u32, x_dim: u32, indices: Vec<u32>| {
+    let slice = |y_dim: u32, x_dim: u32, selection: Selection| {
         let mut args = Args::default();
         args.variable = Some(0);
         args.y_dim = Some(y_dim);
         args.x_dim = Some(x_dim);
-        args.slice_indices = Some(indices);
+        args.selection = Some(selection);
         args
     };
+    let typo = || Selection::new().with_index("tme", 0);
+    let past = || Selection::new().with_index("lev", 1);
     // `sst(time, lev, lat, lon)`, and `lev` has one level.
     for (id, args) in [
-        ("short and one axis twice", slice(3, 3, vec![0, 0])),
-        ("short and past the rank", slice(9, 3, vec![0])),
+        ("a name it lacks and one axis twice", slice(3, 3, typo())),
+        ("a name it lacks and past the rank", slice(9, 3, typo())),
+        ("one axis twice and an index past", slice(3, 3, past())),
+        ("past the rank and an index past", slice(2, 9, past())),
         (
-            "one axis twice and an index past",
-            slice(3, 3, vec![0, 1, 0, 0]),
-        ),
-        (
-            "past the rank and an index past",
-            slice(2, 9, vec![0, 1, 0, 0]),
+            "a name it lacks and an index past",
+            slice(2, 3, typo().with_index("lev", 1)),
         ),
     ] {
         requests.push((id.to_string(), ersst.clone(), args));
@@ -1277,11 +1280,11 @@ fn a_refused_slice_reads_the_same_as_the_sessions() {
     let mut refusals = Vec::new();
     let mut failures = Vec::new();
     for (id, fixture, args) in &requests {
-        let (Some(variable), Some(y_dim), Some(x_dim), Some(indices)) = (
+        let (Some(variable), Some(y_dim), Some(x_dim), Some(selection)) = (
             args.variable,
             args.y_dim,
             args.x_dim,
-            args.slice_indices.as_ref(),
+            args.selection.as_ref(),
         ) else {
             continue;
         };
@@ -1290,7 +1293,7 @@ fn a_refused_slice_reads_the_same_as_the_sessions() {
             continue;
         };
         let options = fieldglass::DecodeOptions::default();
-        let Err(theirs) = session.decode_slice(variable, y_dim, x_dim, indices, &options) else {
+        let Err(theirs) = session.decode_slice(variable, y_dim, x_dim, selection, &options) else {
             continue;
         };
         // The slice request's own refusals. A message stream's addressing
@@ -1303,7 +1306,7 @@ fn a_refused_slice_reads_the_same_as_the_sessions() {
             "variable": variable,
             "yDim": y_dim,
             "xDim": x_dim,
-            "sliceIndices": indices,
+            "selection": selection,
         });
         let ours = match handle.decode_slice(request, None) {
             Ok(_) => {
@@ -1342,25 +1345,33 @@ fn a_refused_slice_reads_the_same_as_the_sessions() {
             .unwrap_or_else(|| panic!("{id} was not compared: {refusals:?}"))
     };
     for id in [
-        "ersst/decode_slice/short_slice_indices",
+        "ersst/decode_slice/no_such_dimension",
+        "ersst/decode_slice/drawn_dimension",
         "ersst/decode_slice/same_axis",
         "ersst/decode_slice/axis_out_of_range",
         "ersst/decode_slice/index_past_axis",
+        "geotiff_scaled/decode_slice/band_left_out",
+        "geotiff_scaled/decode_slice/band_by_value",
         "empty_record_axis/decode_slice",
     ] {
         said(id);
     }
     // The order: a request wrong two ways is refused for the first check.
     assert_eq!(
-        said("short and one axis twice"),
-        said("ersst/decode_slice/short_slice_indices"),
-        "the length is checked before the axis pair"
+        said("a name it lacks and one axis twice"),
+        said("ersst/decode_slice/same_axis"),
+        "the axis pair is checked before the names"
     );
-    assert!(said("short and past the rank").starts_with("1 index given for "));
+    assert!(said("a name it lacks and past the rank").starts_with("dimension 9 is out of bounds"));
     assert_eq!(
         said("one axis twice and an index past"),
         said("ersst/decode_slice/same_axis"),
         "the axis pair is checked before the held indices"
     );
     assert!(said("past the rank and an index past").starts_with("dimension 9 is out of bounds"));
+    assert_eq!(
+        said("a name it lacks and an index past"),
+        said("ersst/decode_slice/no_such_dimension"),
+        "the names are checked before the held indices"
+    );
 }

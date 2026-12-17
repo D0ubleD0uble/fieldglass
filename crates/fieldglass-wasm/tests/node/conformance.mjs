@@ -560,7 +560,7 @@ function withHandle(caseSpec, handle) {
         variable: args.variable,
         yDim: args.yDim,
         xDim: args.xDim,
-        sliceIndices: args.sliceIndices ?? [],
+        selection: args.selection ?? {},
       },
       decodeOptions(args),
     );
@@ -573,7 +573,7 @@ function withHandle(caseSpec, handle) {
   if (op === 'decodeLine') {
     return lineObservation(
       handle.decodeLine(
-        { variable: args.variable, alongDim: args.alongDim, sliceIndices: args.sliceIndices ?? [] },
+        { variable: args.variable, alongDim: args.alongDim, selection: args.selection ?? {} },
         decodeOptions(args),
       ),
     );
@@ -1198,8 +1198,10 @@ let combinedCount = 0;
     f && typeof f.ni === 'function' ? { seen: fieldObservation(f), values: f.values(), mask: f.mask() } : f;
   try {
     const sst = netcdf.variables()[0];
-    const slice = { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: [0, 0, 0, 0] };
-    const line = { variable: sst.index, alongDim: 3, sliceIndices: [0, 0, 0, 0] };
+    const held = (skip) =>
+      Object.fromEntries(sst.dims.filter((_, i) => !skip.includes(i)).map((d) => [d.name, { index: 0 }]));
+    const slice = { variable: sst.index, yDim: 2, xDim: 3, selection: held([2, 3]) };
+    const line = { variable: sst.index, alongDim: 3, selection: held([3]) };
     const field = grib.decode(0);
     const display = grib.decodeDisplay(0);
     const levels = Float64Array.of(270, 280, 290);
@@ -1295,7 +1297,7 @@ let combinedCount = 0;
       [{ u: 0.5, v: 1 }, 'invalid_option'],
       [{ ...pair, spacing: 2.5 }, 'invalid_option'],
       [{ ...pair, componentFrame: 'grid' }, 'invalid_option'],
-      [{ ...pair, over: { variable: 0, yDim: 0, xDim: 1, sliceIndices: [0, 0] } }, 'wrong_addressing'],
+      [{ ...pair, over: { variable: 0, yDim: 0, xDim: 1, selection: {} } }, 'wrong_addressing'],
     ]) {
       const e = thrownBy(() => winds.vectorsLonLat(bad));
       if (e?.code !== code) lines.push(`vectorsLonLat(${JSON.stringify(bad)}) threw ${e?.code}, not ${code}`);

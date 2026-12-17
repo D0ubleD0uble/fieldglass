@@ -13,7 +13,7 @@
 //! so the two are held to [`TOLERANCE_DEG`].
 
 use fieldglass::{
-    ComponentFrame, Error, GridField, LonLatVectors, Session, SliceRequest, VectorPair,
+    ComponentFrame, Error, GridField, LonLatVectors, Selection, Session, SliceRequest, VectorPair,
     VectorPairing,
 };
 
@@ -46,7 +46,7 @@ fn slice(session: &Session, name: &str) -> GridField {
         var.index,
         u32::try_from(rank - 2).expect("small"),
         u32::try_from(rank - 1).expect("small"),
-        vec![0; rank],
+        Selection::new(),
     ))
 }
 
@@ -59,7 +59,12 @@ fn slice_at(session: &Session, name: &str, step: u32) -> GridField {
         .find(|v| v.name == name)
         .unwrap_or_else(|| panic!("{name} is listed"));
     assert_eq!(var.dims.len(), 3, "{name} has a time axis");
-    GridField::slice(SliceRequest::new(var.index, 1, 2, vec![step, 0, 0]))
+    GridField::slice(SliceRequest::new(
+        var.index,
+        1,
+        2,
+        Selection::new().with_index("t", step),
+    ))
 }
 
 fn refused(result: Result<impl std::fmt::Debug, Error>) -> Error {
@@ -363,8 +368,8 @@ fn each_slice_is_read_at_its_own_step() {
     let u = slice_at(&nc, "ut", 1);
     assert_eq!(u.as_message(), None);
     assert_eq!(
-        u.as_slice().map(|s| s.slice_indices.clone()),
-        Some(vec![1, 0, 0])
+        u.as_slice().map(|s| s.selection.clone()),
+        Some(Selection::new().with_index("t", 1))
     );
     assert_eq!(message(3).as_message(), Some(3));
     assert!(message(3).as_slice().is_none());

@@ -183,16 +183,14 @@ export interface WindowPlan {
 
 /**
  * A window to plan or decode: a lat/lon box over two axes of a variable, and a
- * position on every other one.
+ * step on every other one.
  *
  * The arguments `Session::decode_slice` takes, with the box added. The two
- * axes are positions in the variable's own axes, and the slice indices hold
- * one entry per axis in the same order, the two horizontal ones ignored
- * rather than absent, so a host passes the vector it already holds for the
- * slice on screen.
+ * axes are positions in the variable's own axes, and the selection holds
+ * every other axis at a step, by name, as `Selection` says (#1075).
  *
  * **On the wire** a host sends one as a camelCase object. Every key is
- * required and an unknown one is refused: a misspelt `sliceIndex` dropped
+ * required and an unknown one is refused: a misspelt `selecton` dropped
  * silently would plan the first time step and label it the one asked for.
  */
 export interface WindowRequest {
@@ -217,8 +215,8 @@ export interface WindowRequest {
    */
   bounds: [number, number, number, number];
   /**
-   * A position on every axis of the variable, the two horizontal ones
-   * ignored: the time step, the level, the member.
+   * The step on every other axis, by the axis's name: the time, the
+   * level, the member (#1075).
    */
-  sliceIndices: number[];
+  selection: Selection;
 }

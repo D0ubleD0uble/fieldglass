@@ -92,7 +92,7 @@ use crate::api::{AxisValues, DisplayField, Dtype, Field, Line, Stats};
 use crate::error::Error;
 use crate::session::{
     ContourOptions, DecodeOptions, DisplayDecodeOptions, KeyCondition, MessageFilter,
-    PaletteOptions, Session, WarpOptions,
+    PaletteOptions, Selection, Session, WarpOptions,
 };
 
 /// The recorded suite, as it ships in the crate.
@@ -205,10 +205,10 @@ pub enum Op {
     /// drawn from (#1129), bound as `undrawable()` on both hosts (#1073).
     Undrawable,
     /// [`Session::decode_slice`], with [`Args::variable`], [`Args::y_dim`],
-    /// [`Args::x_dim`] and [`Args::slice_indices`].
+    /// [`Args::x_dim`] and [`Args::selection`].
     DecodeSlice,
     /// [`Session::decode_line`], with [`Args::variable`], [`Args::along_dim`]
-    /// and [`Args::slice_indices`] (#172).
+    /// and [`Args::selection`] (#172).
     DecodeLine,
     /// [`Session::decode_display`] at [`Args::reduction`] (#1082): the field to
     /// draw, on the derived grid.
@@ -393,13 +393,10 @@ pub struct Args {
     pub y_dim: Option<u32>,
     /// The variable's own dimension that runs across the columns.
     pub x_dim: Option<u32>,
-    /// One position per dimension of the variable, in its declared order, the
-    /// two horizontal entries ignored. Never shortened to the held axes alone:
-    /// a short list is a case of its own, because it is refused.
-    ///
-    /// [`Op::DecodeLine`] reads the same list, ignoring the one entry for the
-    /// axis it reads along.
-    pub slice_indices: Option<Vec<u32>>,
+    /// The step on each held axis of the variable, by name (#1075): every
+    /// axis but the two a slice draws, or the one a line reads along. A held
+    /// axis left out is a case of its own, because it is refused.
+    pub selection: Option<Selection>,
     /// The axis [`Op::DecodeLine`] reads along, as a position in the variable's
     /// own dimensions (#172), and the axis [`Op::AxisValues`] reads the
     /// coordinates of (#1575). One field for both rather than a second one
@@ -639,15 +636,15 @@ const NC: &str = "fieldglass-netcdf/tests/fixtures/";
 /// graph walked to find one. Both are `time × level × lat × lon`, so a slice
 /// holds two axes fixed rather than none, and both offer two variables, so a
 /// host that ignored `variable` would answer the wrong field for one of them.
-const SUBJECTS_NC: &[(&str, &str, u32, [u32; 2])] = &[
+const SUBJECTS_NC: &[(&str, &str, u32, [u32; 2], &str)] = &[
     // Classic CDF-1: `float`, land masked by `_FillValue`, and latitude stored
     // south to north, which is a row order a host has to read off the georef
     // rather than assume.
-    ("ersst", "ersst_v5_187001_cdf1.nc", 2, [44, 90]),
+    ("ersst", "ersst_v5_187001_cdf1.nc", 2, [44, 90], "lev"),
     // NetCDF-4 / HDF5, chunked and deflated, and packed: `int16` with
     // `scale_factor` and `add_offset`, so the slice crosses in physical units
     // only if the CF rule ran. Its two variables mask different cells.
-    ("oisst", "oisst_avhrr_v2.nc", 2, [21, 5]),
+    ("oisst", "oisst_avhrr_v2.nc", 2, [21, 5], "zlev"),
 ];
 
 /// GeoTIFF fixtures, relative to `crates/`.
@@ -667,30 +664,30 @@ const SUBJECTS_TIF: &[(&str, &str, u32)] = &[
 ];
 
 /// The arguments of one slice: `variable` on its `lat × lon` plane, which is
-/// positions 2 and 3 of both NetCDF subjects' axes, standing at `indices`.
+/// positions 2 and 3 of both NetCDF subjects' axes, held at `selection`.
 ///
 /// The axes are stated rather than read from the file, because `cases` does no
 /// I/O. The `variables` case of each subject records the detected axes, so a
 /// detection that moved disagrees there first.
-fn slice(variable: u32, indices: Vec<u32>) -> Args {
+fn slice(variable: u32, selection: Selection) -> Args {
     Args {
         dtype: Some(Dtype::Auto),
         variable: Some(variable),
         y_dim: Some(2),
         x_dim: Some(3),
-        slice_indices: Some(indices),
+        selection: Some(selection),
         ..Args::default()
     }
 }
 
 /// The arguments of one line: `variable` read along its dimension `along`,
-/// standing at `indices` everywhere else (#172).
-fn line(variable: u32, along: u32, indices: Vec<u32>) -> Args {
+/// held at `selection` everywhere else (#172).
+fn line(variable: u32, along: u32, selection: Selection) -> Args {
     Args {
         dtype: Some(Dtype::Auto),
         variable: Some(variable),
         along_dim: Some(along),
-        slice_indices: Some(indices),
+        selection: Some(selection),
         ..Args::default()
     }
 }
@@ -918,7 +915,7 @@ pub fn cases() -> Vec<Case> {
     // `open` records `addressing`, `variables` and `dimensions` are the listing
     // a host builds its picker from, and one slice per variable is the field it
     // then decodes: first time step, first level, the whole `lat × lon` plane.
-    for (tag, file, variables, [y, x]) in SUBJECTS_NC {
+    for (tag, file, variables, [y, x], level) in SUBJECTS_NC {
         let fixture = format!("{NC}{file}");
         let mut push = |suffix: &str, op: Op, args: Args| {
             out.push(Case {
@@ -941,7 +938,10 @@ pub fn cases() -> Vec<Case> {
             push(
                 &format!("decode_slice/{variable}"),
                 Op::DecodeSlice,
-                slice(variable, vec![0, 0, 0, 0]),
+                slice(
+                    variable,
+                    Selection::new().with_index("time", 0).with_index(*level, 0),
+                ),
             );
             // Along latitude, position 2 of both subjects' axes: the one axis
             // long enough in both files to make a line worth the name, where
@@ -949,7 +949,14 @@ pub fn cases() -> Vec<Case> {
             push(
                 &format!("decode_line/{variable}"),
                 Op::DecodeLine,
-                line(variable, 2, vec![0, 0, 0, 0]),
+                line(
+                    variable,
+                    2,
+                    Selection::new()
+                        .with_index("time", 0)
+                        .with_index(*level, 0)
+                        .with_index("lon", 0),
+                ),
             );
         }
         // Along time and along the level, one step each, at a cell holding
@@ -958,15 +965,16 @@ pub fn cases() -> Vec<Case> {
         // OISST's states none, and both levels are depths, `positive = "down"`.
         // A host that always answered `null` for either key would pass the
         // latitude lines above, where both are `null`.
+        let cell = Selection::new().with_index("lat", *y).with_index("lon", *x);
         push(
             "decode_line/time",
             Op::DecodeLine,
-            line(0, 0, vec![0, 0, *y, *x]),
+            line(0, 0, cell.clone().with_index(*level, 0)),
         );
         push(
             "decode_line/level",
             Op::DecodeLine,
-            line(0, 1, vec![0, 0, *y, *x]),
+            line(0, 1, cell.with_index("time", 0)),
         );
     }
 
@@ -1002,7 +1010,7 @@ pub fn cases() -> Vec<Case> {
                     variable: Some(0),
                     y_dim: Some(1),
                     x_dim: Some(2),
-                    slice_indices: Some(vec![band, 0, 0]),
+                    selection: Some(Selection::new().with_index("band", band)),
                     ..Args::default()
                 },
             );
@@ -1011,7 +1019,13 @@ pub fn cases() -> Vec<Case> {
         push(
             "decode_line/x",
             Op::DecodeLine,
-            line(0, 2, vec![bands - 1, 9, 0]),
+            line(
+                0,
+                2,
+                Selection::new()
+                    .with_index("band", bands - 1)
+                    .with_index("y", 9),
+            ),
         );
         for dim in 0..3 {
             push(
@@ -1036,7 +1050,7 @@ pub fn cases() -> Vec<Case> {
         along_dim: Some(dim),
         ..Args::default()
     };
-    for (tag, file, _, _) in SUBJECTS_NC {
+    for (tag, file, _, _, _) in SUBJECTS_NC {
         for dim in 0..4 {
             out.push(Case {
                 id: format!("{tag}/axis_values/{dim}"),
@@ -1913,7 +1927,7 @@ pub fn cases() -> Vec<Case> {
         id: "latlon/decode_slice".to_string(),
         fixture: latlon,
         op: Op::DecodeSlice,
-        args: slice(0, vec![0, 0]),
+        args: slice(0, Selection::new()),
     });
 
     // A NetCDF-4 file with a compound and a variable-length variable this build
@@ -2021,7 +2035,7 @@ pub fn cases() -> Vec<Case> {
         let frames = "fieldglass/tests/fixtures/uv_frames.grib2".to_string();
         let lambert = "fieldglass/tests/fixtures/uv_lambert.nc".to_string();
         let m = GridField::message;
-        let var = |i: u32| GridField::slice(SliceRequest::new(i, 0, 1, vec![0, 0]));
+        let var = |i: u32| GridField::slice(SliceRequest::new(i, 0, 1, crate::Selection::new()));
         let grid = VectorPair::new(m(0), m(1)).with_spacing(16);
         let x_wind = VectorPair::new(var(0), var(1)).with_spacing(1);
         let pairs = [
@@ -2145,7 +2159,7 @@ pub fn cases() -> Vec<Case> {
             variable: Some(0),
             y_dim: Some(0),
             x_dim: Some(1),
-            slice_indices: Some(vec![0, 0]),
+            selection: Some(Selection::new()),
             ..Args::default()
         },
     });
@@ -2180,7 +2194,7 @@ pub fn cases() -> Vec<Case> {
                 variable: Some(variable),
                 y_dim: Some(0),
                 x_dim: Some(1),
-                slice_indices: Some(vec![0, 0]),
+                selection: Some(Selection::new()),
                 ..Args::default()
             },
         });
@@ -2204,7 +2218,11 @@ pub fn cases() -> Vec<Case> {
             id: format!("unread_axes/decode_line/{id}"),
             fixture: unread_axes.clone(),
             op: Op::DecodeLine,
-            args: line(variable, 0, vec![0, 1, 1]),
+            args: line(
+                variable,
+                0,
+                Selection::new().with_index("y", 1).with_index("x", 1),
+            ),
         });
     }
 
@@ -2225,7 +2243,11 @@ pub fn cases() -> Vec<Case> {
             id: format!("numeric_calendar/decode_line/{id}"),
             fixture: numeric_calendar.clone(),
             op: Op::DecodeLine,
-            args: line(variable, 0, vec![0, 0, 0]),
+            args: line(
+                variable,
+                0,
+                Selection::new().with_index("lat", 0).with_index("lon", 0),
+            ),
         });
     }
 
@@ -2262,7 +2284,7 @@ pub fn cases() -> Vec<Case> {
             variable: Some(0),
             y_dim: Some(0),
             x_dim: Some(1),
-            slice_indices: Some(vec![0, 0]),
+            selection: Some(Selection::new()),
             ..Args::default()
         },
     });
@@ -2282,7 +2304,7 @@ pub fn cases() -> Vec<Case> {
             variable: Some(2),
             y_dim: Some(0),
             x_dim: Some(1),
-            slice_indices: Some(vec![0, 0]),
+            selection: Some(Selection::new()),
             ..Args::default()
         },
     });
@@ -2301,27 +2323,33 @@ pub fn cases() -> Vec<Case> {
             variable: Some(0),
             y_dim: Some(1),
             x_dim: Some(2),
-            slice_indices: Some(vec![0, 0, 0]),
+            selection: Some(Selection::new()),
             ..Args::default()
         },
     });
 
-    // The two ways a slice request is refused on a file that has the variable
-    // mode. One position per dimension, always: a short list is refused rather
-    // than padded with zeros, which is how a viewer shows the first time step
-    // and labels it the last. And a variable index past the list is the same
-    // `no_such_message` a message index past the stream is.
-    out.push(Case {
-        id: "ersst/decode_slice/short_slice_indices".to_string(),
-        fixture: ersst.clone(),
-        op: Op::DecodeSlice,
-        args: slice(0, vec![0, 0]),
-    });
+    // The ways a slice request is refused on a file that has the variable
+    // mode. A variable index past the list is the same `no_such_message` a
+    // message index past the stream is. A selection that names a dimension
+    // the variable does not have, or one the slice draws, is refused rather
+    // than ignored (#1075).
     out.push(Case {
         id: "ersst/decode_slice/no_such_variable".to_string(),
         fixture: ersst.clone(),
         op: Op::DecodeSlice,
-        args: slice(99, vec![0, 0, 0, 0]),
+        args: slice(99, Selection::new()),
+    });
+    out.push(Case {
+        id: "ersst/decode_slice/no_such_dimension".to_string(),
+        fixture: ersst.clone(),
+        op: Op::DecodeSlice,
+        args: slice(0, Selection::new().with_index("tme", 0)),
+    });
+    out.push(Case {
+        id: "ersst/decode_slice/drawn_dimension".to_string(),
+        fixture: ersst.clone(),
+        op: Op::DecodeSlice,
+        args: slice(0, Selection::new().with_index("lat", 0)),
     });
     // A held index at its axis's length (`lev` has one level), which is the
     // caller's mistake and not a file that did not parse (#1301).
@@ -2329,7 +2357,34 @@ pub fn cases() -> Vec<Case> {
         id: "ersst/decode_slice/index_past_axis".to_string(),
         fixture: ersst.clone(),
         op: Op::DecodeSlice,
-        args: slice(0, vec![0, 1, 0, 0]),
+        args: slice(0, Selection::new().with_index("lev", 1)),
+    });
+    // A held axis of more than one step left out of the selection is refused
+    // rather than read at its first step, which is how a viewer shows the
+    // first band and labels it the one asked for (#1075). One of a single
+    // step may be left out, as every ERSST slice above leaves `time` and
+    // `lev` out of nothing. A band picked by a value is refused too: a
+    // GeoTIFF's band axis has no coordinate array.
+    let scaled = format!("{TIF}scaled_i16_3band.tif");
+    out.push(Case {
+        id: "geotiff_scaled/decode_slice/band_left_out".to_string(),
+        fixture: scaled.clone(),
+        op: Op::DecodeSlice,
+        args: Args {
+            y_dim: Some(1),
+            x_dim: Some(2),
+            ..slice(0, Selection::new())
+        },
+    });
+    out.push(Case {
+        id: "geotiff_scaled/decode_slice/band_by_value".to_string(),
+        fixture: scaled.clone(),
+        op: Op::DecodeSlice,
+        args: Args {
+            y_dim: Some(1),
+            x_dim: Some(2),
+            ..slice(0, Selection::new().with_value("band", 1.0))
+        },
     });
     // A slice across an axis of length 0: `AGC_1202(time, z)` in a file whose
     // unlimited `time` has no records. No cells, so `unsupported` naming
@@ -2341,7 +2396,7 @@ pub fn cases() -> Vec<Case> {
         args: Args {
             y_dim: Some(0),
             x_dim: Some(1),
-            ..slice(0, vec![0, 0])
+            ..slice(0, Selection::new())
         },
     });
     // An axis pair the variable cannot give (#1203): one axis named twice, and
@@ -2357,7 +2412,7 @@ pub fn cases() -> Vec<Case> {
             args: Args {
                 y_dim: Some(y_dim),
                 x_dim: Some(x_dim),
-                ..slice(0, vec![0, 0, 0, 0])
+                ..slice(0, Selection::new())
             },
         });
     }
@@ -2369,25 +2424,62 @@ pub fn cases() -> Vec<Case> {
         id: "latlon/decode_line".to_string(),
         fixture: format!("{G2}regular_latlon_surface.grib2"),
         op: Op::DecodeLine,
-        args: line(0, 0, vec![0, 0]),
+        args: line(0, 0, Selection::new()),
     });
     out.push(Case {
-        id: "ersst/decode_line/short_slice_indices".to_string(),
-        fixture: ersst.clone(),
+        id: "geotiff_scaled/decode_line/band_left_out".to_string(),
+        fixture: scaled,
         op: Op::DecodeLine,
-        args: line(0, 2, vec![0, 0]),
+        args: line(0, 2, Selection::new().with_index("y", 9)),
     });
     out.push(Case {
         id: "ersst/decode_line/no_such_axis".to_string(),
         fixture: ersst.clone(),
         op: Op::DecodeLine,
-        args: line(0, 9, vec![0, 0, 0, 0]),
+        args: line(0, 9, Selection::new()),
     });
     out.push(Case {
         id: "ersst/decode_line/no_such_variable".to_string(),
+        fixture: ersst.clone(),
+        op: Op::DecodeLine,
+        args: line(99, 2, Selection::new()),
+    });
+    // A line along the axis it also names is refused: the axis is read
+    // whole, so a step on it would be ignored (#1075).
+    out.push(Case {
+        id: "ersst/decode_line/along_dimension_named".to_string(),
+        fixture: ersst.clone(),
+        op: Op::DecodeLine,
+        args: line(0, 2, Selection::new().with_index("lat", 3)),
+    });
+    // Steps picked by coordinate value (#1075): the cell
+    // `ersst/decode_line/time` picks by index, at latitude 0 and longitude
+    // 180, which reads the same line. A value between two coordinates is
+    // refused naming the nearest, not moved onto it.
+    out.push(Case {
+        id: "ersst/decode_line/time_by_value".to_string(),
+        fixture: ersst.clone(),
+        op: Op::DecodeLine,
+        args: line(
+            0,
+            0,
+            Selection::new()
+                .with_value("lev", 0.0)
+                .with_value("lat", 0.0)
+                .with_value("lon", 180.0),
+        ),
+    });
+    out.push(Case {
+        id: "ersst/decode_line/value_off_the_axis".to_string(),
         fixture: ersst,
         op: Op::DecodeLine,
-        args: line(99, 2, vec![0, 0, 0, 0]),
+        args: line(
+            0,
+            0,
+            Selection::new()
+                .with_value("lat", 0.9)
+                .with_value("lon", 180.0),
+        ),
     });
 
     // A call on a handle the caller closed (#1203): one code on every host that
@@ -3963,33 +4055,33 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
             // for a different question.
             let missing = || {
                 Error::invalid_option(
-                    "a decode_slice case states its variable, axes and slice indices".to_string(),
+                    "a decode_slice case states its variable, axes and selection".to_string(),
                 )
             };
             let args = &case.args;
             let variable = args.variable.ok_or_else(missing)?;
             let y_dim = args.y_dim.ok_or_else(missing)?;
             let x_dim = args.x_dim.ok_or_else(missing)?;
-            let indices = args.slice_indices.as_deref().ok_or_else(missing)?;
+            let selection = args.selection.as_ref().ok_or_else(missing)?;
             field_value(&session.decode_slice(
                 variable,
                 y_dim,
                 x_dim,
-                indices,
+                selection,
                 &decode_options(args)?,
             )?)
         }
         Op::DecodeLine => {
             let missing = || {
                 Error::invalid_option(
-                    "a decode_line case states its variable, axis and slice indices".to_string(),
+                    "a decode_line case states its variable, axis and selection".to_string(),
                 )
             };
             let args = &case.args;
             let variable = args.variable.ok_or_else(missing)?;
             let along = args.along_dim.ok_or_else(missing)?;
-            let indices = args.slice_indices.as_deref().ok_or_else(missing)?;
-            line_value(&session.decode_line(variable, along, indices, &decode_options(args)?)?)
+            let selection = args.selection.as_ref().ok_or_else(missing)?;
+            line_value(&session.decode_line(variable, along, selection, &decode_options(args)?)?)
         }
         Op::AxisValues => {
             let missing = || {

@@ -275,10 +275,10 @@ pub use unknown_name::UnknownName;
 pub use projection::{
     CornerPair, DEFAULT_EARTH_RADIUS_M, ForwardAt, GaussianParams, GaussianProjector,
     GeostationaryParams, GeostationaryProjector, GridFingerprint, GridGeometry, GridIndex,
-    GridResampling, LambertAzimuthalParams, LambertAzimuthalProjector, LambertParams,
+    GridResampling, Hemisphere, LambertAzimuthalParams, LambertAzimuthalProjector, LambertParams,
     LambertProjector, LatLonParams, LonLatBox, MercatorParams, PlanarGridProjector, PlaneAffine,
     PlaneUnits, PolarStereoParams, PolarStereoProjector, RotatedLatLonParams,
-    RotatedLatLonProjector, Scan, TransverseMercatorParams, TransverseMercatorProjector,
+    RotatedLatLonProjector, RowOrder, Scan, TransverseMercatorParams, TransverseMercatorProjector,
     UnstructuredGrid, eastward_lon_span, expand_reduced_to_regular, gaussian_latitudes,
     is_oblate_spheroid, is_octahedral_pl, latlon_inverse, latlon_point, lon_grid_is_global,
     mercator_inverse, mercator_point, normalize_lon, plane_spans_a_grid_cell,

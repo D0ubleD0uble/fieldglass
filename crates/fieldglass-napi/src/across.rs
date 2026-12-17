@@ -96,11 +96,12 @@ impl ZarrStore {
     /// Slice `s` as an operand; `kept` as [`MessageStream::operand`] takes
     /// it.
     pub(crate) fn operand(&self, s: &SliceRequest, kept: bool) -> Result<Operand, RenderError> {
+        let at = self.held(s)?;
         let slice = if kept {
-            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &s.slice_indices);
-            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &s.slice_indices)?
+            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &at);
+            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &at)?
         } else {
-            self.slice(s.variable, s.y_dim, s.x_dim, &s.slice_indices)?
+            self.slice(s.variable, s.y_dim, s.x_dim, &at)?
         };
         Ok(Operand {
             placed: slice.placed.clone(),
@@ -248,7 +249,7 @@ mod tests {
 
     /// A slice of ERSST's `lat × lon` plane.
     fn slice(variable: u32) -> serde_json::Value {
-        json!({ "variable": variable, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0, 0, 0] })
+        json!({ "variable": variable, "yDim": 2, "xDim": 3, "selection": {} })
     }
 
     /// ERSST with `ssta` read twice as large: its `scale_factor`, 1.0 in the

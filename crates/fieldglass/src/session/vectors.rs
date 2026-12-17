@@ -19,7 +19,7 @@ use crate::render::Source;
 /// GeoTIFF (#2201).
 ///
 /// On the wire it is what each holds: a message index, or a slice object
-/// `{ variable, yDim, xDim, sliceIndices }`. Anything else is refused. The
+/// `{ variable, yDim, xDim, selection }`. Anything else is refused. The
 /// two JavaScript hosts read it themselves, so their refusals name the
 /// field; serde's, for a Rust caller reading JSON, says only that neither
 /// form matched.
@@ -367,10 +367,10 @@ impl Session {
         }
         let hint = match mode {
             Addressing::Messages => {
-                "pass message indices, not slices { variable, yDim, xDim, sliceIndices }"
+                "pass message indices, not slices { variable, yDim, xDim, selection }"
             }
             Addressing::Variables => {
-                "pass slices { variable, yDim, xDim, sliceIndices }, not message indices"
+                "pass slices { variable, yDim, xDim, selection }, not message indices"
             }
             _ => "this container holds reports, which have no grid to draw arrows on",
         };
@@ -493,12 +493,9 @@ impl Session {
                 let field = self.decode(*index, &super::DecodeOptions::new(Dtype::Auto))?;
                 Ok(super::optional_values(&field))
             }
-            GridField::Slice(slice) => self.decode_slice_cells(
-                slice.variable,
-                slice.y_dim,
-                slice.x_dim,
-                &slice.slice_indices,
-            ),
+            GridField::Slice(slice) => {
+                self.decode_slice_cells(slice.variable, slice.y_dim, slice.x_dim, &slice.selection)
+            }
         }
     }
 }

@@ -241,8 +241,8 @@ extern "C" {
 /// serde refuses itself, but in its own words. A typed array, a `DataView`, an
 /// `ArrayBuffer` and a `SharedArrayBuffer` are refused too: serde reads each as
 /// an empty object, so `new Uint8Array(1)` would be the defaults. The Node
-/// addon refuses all four (#1239). Only the top level is checked;
-/// `sliceIndices` may be a typed array.
+/// addon refuses all four (#1239). Only the top level is checked: a value
+/// inside a request is the request type's to refuse.
 ///
 /// The two buffers are told by [`object_brand`], not by `instanceof`, which is
 /// false for a buffer made in another realm (a `vm` context, an iframe) and
@@ -282,12 +282,12 @@ fn strict<T: serde::de::DeserializeOwned>(value: JsValue, what: &str) -> Result<
 
 /// Read a slice or line request (#1073), refusing a key it does not take.
 ///
-/// The refusal [`strict`] makes, reached another way, for two reasons: the
-/// default entry links no `serde_json`, and a JSON value cannot hold the
-/// `Uint32Array` a page may pass as `sliceIndices`. So JavaScript lists the
-/// object's own keys, each is checked against the ones the request reads, and
-/// serde-wasm-bindgen then reads the object, typed arrays included, and refuses
-/// one missing a field.
+/// The refusal [`strict`] makes, reached another way, because the default
+/// entry links no `serde_json`. So JavaScript lists the object's own keys,
+/// each is checked against the ones the request reads, and
+/// serde-wasm-bindgen then reads the object and refuses one missing a field.
+/// The 0.6 `sliceIndices` is refused here, naming the `selection` that
+/// replaced it (#1075).
 fn request<T: serde::de::DeserializeOwned + Fields>(
     value: JsValue,
     what: &str,
@@ -301,39 +301,7 @@ fn request<T: serde::de::DeserializeOwned + Fields>(
             return Err(throw(fieldglass::Error::unknown_option(&key, T::FIELDS)));
         }
     }
-    let value = index_keyed_indices(object)?.unwrap_or(value);
     serde_wasm_bindgen::from_value(value).map_err(|e| unreadable(what, &e))
-}
-
-/// A copy of `request` whose `sliceIndices`, a plain object keyed `"0"`, `"1"`,
-/// …, is the array it spells; `None` when it is anything else, which
-/// serde-wasm-bindgen then reads or refuses as it stands.
-///
-/// The Node addon receives a `Uint32Array` as exactly such an object and reads
-/// it as the array, so a plain `{ 0: 1 }` is taken there too. This host takes it
-/// for the same reason, rather than the two refusing different inputs (#1210).
-fn index_keyed_indices(request: &js_sys::Object) -> Result<Option<JsValue>, JsValue> {
-    let indices = js_sys::Reflect::get(request, &JsValue::from_str("sliceIndices"))?;
-    if !indices.is_object()
-        || js_sys::Array::is_array(&indices)
-        || js_sys::ArrayBuffer::is_view(&indices)
-    {
-        return Ok(None);
-    }
-    let object: &js_sys::Object = indices.unchecked_ref();
-    let array = js_sys::Array::new();
-    for i in 0..js_sys::Object::keys(object).length() {
-        let key = JsValue::from_str(&i.to_string());
-        // Own keys only, as the Node binding's map holds: an inherited `1` is not
-        // an index the caller wrote.
-        if !js_sys::Object::has_own(object, &key) {
-            return Ok(None);
-        }
-        array.push(&js_sys::Reflect::get(object, &key)?);
-    }
-    let copy = js_sys::Object::assign(&js_sys::Object::new(), request);
-    js_sys::Reflect::set(&copy, &JsValue::from_str("sliceIndices"), &array)?;
-    Ok(Some(copy.into()))
 }
 
 /// The keys a request object may hold, for [`request`]. Spelt as the wire
@@ -345,11 +313,11 @@ trait Fields {
 }
 
 impl Fields for SliceRequest {
-    const FIELDS: &'static [&'static str] = &["variable", "yDim", "xDim", "sliceIndices"];
+    const FIELDS: &'static [&'static str] = &["variable", "yDim", "xDim", "selection"];
 }
 
 impl Fields for LineRequest {
-    const FIELDS: &'static [&'static str] = &["variable", "alongDim", "sliceIndices"];
+    const FIELDS: &'static [&'static str] = &["variable", "alongDim", "selection"];
 }
 
 /// Checked, not left to serde, because the key `resampling` replaced (#1075),
@@ -561,7 +529,7 @@ impl Handle {
                 slice.variable,
                 slice.y_dim,
                 slice.x_dim,
-                &slice.slice_indices,
+                &slice.selection,
                 options,
             )
             .map_err(throw)?;
@@ -575,7 +543,7 @@ impl Handle {
     ) -> Result<JsValue, JsValue> {
         let line = self
             .session()?
-            .decode_line(line.variable, line.along_dim, &line.slice_indices, options)
+            .decode_line(line.variable, line.along_dim, &line.selection, options)
             .map_err(throw)?;
         to_js(&line)
     }
@@ -707,7 +675,7 @@ pub(crate) fn read_vector_pair(value: JsValue) -> Result<fieldglass::VectorPair,
             WHAT,
             &format!(
                 "`{key}` is neither a message index nor a slice {{ variable, yDim, xDim, \
-                 sliceIndices }}"
+                 selection }}"
             ),
         ))
     };
@@ -907,15 +875,16 @@ impl Handle {
     /// Decode one 2-D slice of a variable into the same field
     /// `Handle.decode` returns.
     ///
-    /// `slice` is `{ variable, yDim, xDim, sliceIndices }`: the `index` a
+    /// `slice` is `{ variable, yDim, xDim, selection }`: the `index` a
     /// `variables()` entry carries, two positions in that variable's own
-    /// `dims` for the image axes, and **one entry per dimension** in
-    /// `sliceIndices`, in the same declared order — so `sliceIndices[d]` is
-    /// always the position on `dims[d]`, and the two image entries are ignored
-    /// rather than absent. A wrong length throws `invalid_option` rather than
-    /// being guessed: silently defaulting the unstated axes to zero is how a
-    /// viewer shows the first time step and labels it the last. So does a key
-    /// the object does not take, such as a misspelt `sliceIndex`.
+    /// `dims` for the image axes, and in `selection` the step on every other
+    /// axis, by its name: `{ time: { index: 3 }, level: { value: 500 } }`
+    /// (#1075). A held axis of more than one step left out throws
+    /// `invalid_option` rather than being guessed: silently defaulting the
+    /// unstated axes to zero is how a viewer shows the first time step and
+    /// labels it the last. So does a name the variable does not have, an
+    /// image axis named, a value no step has, and a key the object does not
+    /// take, such as the `sliceIndices` of 0.6.
     ///
     /// A coordinate that states it is a latitude (`degrees_north`, or
     /// `standard_name` `latitude`) and holds a value past the poles throws
@@ -934,15 +903,14 @@ impl Handle {
     }
 
     /// One line through a variable: its values along `line.alongDim`, every
-    /// other axis held at `line.sliceIndices` (#172). `options` is `{ dtype?:
-    /// "auto" | "f32" | "f64" }`.
+    /// other axis held where `line.selection` says (#172, #1075). `options` is
+    /// `{ dtype?: "auto" | "f32" | "f64" }`.
     ///
     /// The profile or time series a viewer plots beside a map when a user clicks
-    /// a cell. `line` is `{ variable, alongDim, sliceIndices }`, and
-    /// `sliceIndices` names a position on every axis, the one being read along
-    /// included and ignored — so a page passes the vector it already holds for
-    /// the slice on screen, with the clicked cell written into its two
-    /// horizontal positions.
+    /// a cell. `line` is `{ variable, alongDim, selection }`, and `selection`
+    /// names the step on every axis but the one read along, as `decodeSlice`'s
+    /// does: a page passes the selection of the slice on screen with the
+    /// clicked cell named on its two horizontal axes.
     ///
     /// Returned as a plain object rather than a class with typed-array accessors,
     /// as `decodeSlice`'s field is: a line is one axis long, so there is no large
@@ -951,8 +919,8 @@ impl Handle {
     ///
     /// Throws `wrong_addressing` for a message stream, `no_such_message` for a
     /// variable past the list, and `invalid_option` for an axis the variable does
-    /// not have, a `sliceIndices` of the wrong length, an index past its axis, or
-    /// a key the object does not take.
+    /// not have, a selection `decodeSlice` would refuse, an index past its
+    /// axis, or a key the object does not take.
     #[wasm_bindgen(js_name = decodeLine, unchecked_return_type = "Line")]
     pub fn decode_line(
         &self,
@@ -1456,7 +1424,7 @@ impl Handle {
     /// twin of the Node addon's `projectVectors`, which draws the same pair
     /// in its own pixels. `pair` is `{ u, v, over?, spacing?, componentFrame?
     /// }`, the addon's pair: `u` and `v` each a message index, or a slice `{
-    /// variable, yDim, xDim, sliceIndices }` as `decodeSlice` takes it, and
+    /// variable, yDim, xDim, selection }` as `decodeSlice` takes it, and
     /// `over` the field the map colors, addressed the same way.
     ///
     /// Returns `{ arrows, componentFrame, pairing }`. Each arrow is `[lon,

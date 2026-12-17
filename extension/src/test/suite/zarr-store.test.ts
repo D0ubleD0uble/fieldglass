@@ -20,7 +20,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative } from "../../native";
-import { FieldglassEditorProvider } from "../../provider";
+import { FieldglassEditorProvider, sliceOf } from "../../provider";
 import type { FieldglassApi } from "../../extension";
 
 const EXT_ID = "fieldglass.fieldglass";
@@ -101,7 +101,7 @@ suite("Zarr store", () => {
     assert.ok(t.detectedXDim != null, "a longitude axis was detected");
 
     const grid = handle.renderGrid(
-      { variable: t.index, yDim: t.detectedYDim, xDim: t.detectedXDim, sliceIndices: t.dims.map(() => 0) },
+      sliceOf({ variableIndex: t.index, yDim: t.detectedYDim, xDim: t.detectedXDim, sliceIndices: t.dims.map(() => 0) }, handle.variables()),
       {
         projection: "equirectangular",
         resampling: "nearest",

@@ -259,14 +259,46 @@ crate::vocabulary::option_vocabulary!(Orientation, "orientation", [
 
 #[cfg(feature = "render")]
 impl Orientation {
-    /// Whether the north-up raster is turned over, the request a painter's
-    /// `flip_y` argument and `Scan::flips_source_rows` take.
+    /// Whether the north-up raster is turned over.
     #[must_use]
     pub fn is_flipped(self) -> bool {
         match self {
             Orientation::NorthUp => false,
             Orientation::Flipped => true,
         }
+    }
+
+    /// The row order this asks of a north-up raster: the request
+    /// [`Scan::source_rows`](fieldglass_core::Scan::source_rows) composes with
+    /// a grid's own scan, and the order a target raster's rows are painted in
+    /// (#1075).
+    #[must_use]
+    pub fn rows(self) -> fieldglass_core::RowOrder {
+        match self {
+            Orientation::NorthUp => fieldglass_core::RowOrder::AsGiven,
+            Orientation::Flipped => fieldglass_core::RowOrder::Reversed,
+        }
+    }
+}
+
+/// The row order a painter takes, from the `flip` this module works out as a
+/// `bool` (#1075).
+#[cfg(feature = "render")]
+pub(crate) const fn row_order(flip: bool) -> fieldglass_core::RowOrder {
+    if flip {
+        fieldglass_core::RowOrder::Reversed
+    } else {
+        fieldglass_core::RowOrder::AsGiven
+    }
+}
+
+/// The ramp order a palette takes, from a `reversed` option (#1075).
+#[cfg(feature = "render")]
+pub(crate) const fn ramp_order(reversed: bool) -> fieldglass_core::colormap::RampOrder {
+    if reversed {
+        fieldglass_core::colormap::RampOrder::Reversed
+    } else {
+        fieldglass_core::colormap::RampOrder::Forward
     }
 }
 
@@ -571,7 +603,7 @@ pub struct Source<'a> {
     pub nj: u32,
     /// The order the values are in: the decoded raster's scan, as
     /// `Georef::scan` reports it, not the bits a message stored. The display
-    /// asks only [`Scan::flips_source_rows`] of it. `aligned` compares all
+    /// asks only [`Scan::source_rows`] of it. `aligned` compares all
     /// three flags, which is right only because they describe the values being
     /// paired (#792). (Named, not linked: `aligned` is compiled only with
     /// `render` or `analysis`, and this type always is.)
@@ -927,15 +959,15 @@ fn polar_stereographic_from_options(
     preset: Option<ProjectionPreset>,
 ) -> Result<WarpTarget, Error> {
     use ProjectionPreset as P;
-    let south_pole = match preset {
-        None | Some(P::North) => false,
-        Some(P::South) => true,
+    let hemisphere = match preset {
+        None | Some(P::North) => fieldglass_core::Hemisphere::North,
+        Some(P::South) => fieldglass_core::Hemisphere::South,
         Some(other) => {
             return Err(preset_not_for(other, Projection::PolarStereographic));
         }
     };
     Ok(WarpTarget::PolarStereographic {
-        south_pole,
+        hemisphere,
         lon0: o.center_lon.unwrap_or(0.0),
     })
 }
@@ -991,8 +1023,8 @@ pub enum WarpTarget {
     },
     /// Azimuthal target parameterized by a hemisphere and a central meridian.
     PolarStereographic {
-        /// South aspect when set, north otherwise.
-        south_pole: bool,
+        /// The pole the picture is centered on.
+        hemisphere: fieldglass_core::Hemisphere,
         /// The meridian oriented toward the bottom edge, degrees.
         lon0: f64,
     },
@@ -1301,12 +1333,12 @@ fn build_warp_target(
                 None,
             ))
         }
-        WarpTarget::PolarStereographic { south_pole, lon0 } => {
+        WarpTarget::PolarStereographic { hemisphere, lon0 } => {
             // Square so the globe stays circular, floored so its limb is a
             // curve rather than a staircase (#514).
             let (side, _) = derived((ni.max(nj), ni.max(nj)));
             Ok((
-                BuiltTarget::Polar(PolarStereographic::new(side, side, south_pole, lon0)),
+                BuiltTarget::Polar(PolarStereographic::new(side, side, hemisphere, lon0)),
                 None,
             ))
         }
@@ -2821,7 +2853,7 @@ fn overlay_through(
             map,
             raster.width,
             raster.height,
-            raster.flip_y,
+            row_order(raster.flip_y),
             latlon,
             ring_lengths,
         )
@@ -2872,7 +2904,8 @@ fn source_raster(source: &Source<'_>, resolved: &ResolvedOptions) -> OverlayRast
         height: source.nj,
         flip_y: source
             .scan
-            .flips_source_rows(resolved.orientation.is_flipped()),
+            .source_rows(resolved.orientation.rows())
+            .is_reversed(),
         offset: PIXEL_CENTER_OFFSET,
     }
 }
@@ -3776,7 +3809,7 @@ fn contours_through(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale.is_logarithmic(),
+        resolved.scale,
     )?;
     let Some((used_min, used_max)) = range.used() else {
         return Ok(ProjectedPolylines::default());
@@ -5028,7 +5061,8 @@ pub fn probe_pixel(
             // vertically to face north-up; undo that flip to recover the row.
             let flip = source
                 .scan
-                .flips_source_rows(resolved.orientation.is_flipped());
+                .source_rows(resolved.orientation.rows())
+                .is_reversed();
             let gj = if flip { nj - 1 - py } else { py };
             let (gi, gj) = (px, gj);
             let value = value_at(gi as i64, gj as i64);
@@ -5660,7 +5694,7 @@ mod resolved_options_tests {
         assert!(matches!(
             r.target,
             TargetKind::Warp(WarpTarget::PolarStereographic {
-                south_pole: false,
+                hemisphere: fieldglass_core::Hemisphere::North,
                 ..
             })
         ));
@@ -5706,7 +5740,7 @@ mod resolved_options_tests {
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::PolarStereographic {
-                south_pole: true,
+                hemisphere: fieldglass_core::Hemisphere::South,
                 ..
             })
         ));
@@ -5751,7 +5785,7 @@ mod resolved_options_tests {
         o.center_lon = Some(-45.0);
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
-            TargetKind::Warp(WarpTarget::PolarStereographic { south_pole: true, lon0 })
+            TargetKind::Warp(WarpTarget::PolarStereographic { hemisphere: fieldglass_core::Hemisphere::South, lon0 })
                 if lon0 == -45.0
         ));
 
@@ -5759,7 +5793,7 @@ mod resolved_options_tests {
         o.center_lon = None;
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
-            TargetKind::Warp(WarpTarget::PolarStereographic { south_pole: true, lon0 })
+            TargetKind::Warp(WarpTarget::PolarStereographic { hemisphere: fieldglass_core::Hemisphere::South, lon0 })
                 if lon0 == 0.0
         ));
     }
@@ -6235,9 +6269,14 @@ mod resolved_options_tests {
     fn a_colormap_table_resolves_to_the_colormap_it_describes() {
         for c in fieldglass_core::colormap::colormaps() {
             let mut o = opts("source", "nearest");
-            o.colormap_table = Some(c.lut(false).to_vec());
+            o.colormap_table = Some(c.lut(crate::RampOrder::Forward).to_vec());
             let r = ResolvedOptions::parse(&o).expect("a 768-byte table");
-            assert_eq!(r.colormap.lut(false), c.lut(false), "{}", c.name());
+            assert_eq!(
+                r.colormap.lut(crate::RampOrder::Forward),
+                c.lut(crate::RampOrder::Forward),
+                "{}",
+                c.name()
+            );
         }
 
         let mut both = opts("source", "nearest");
@@ -7073,7 +7112,7 @@ mod warp_target_tests {
             ),
             (
                 WarpTarget::PolarStereographic {
-                    south_pole: false,
+                    hemisphere: fieldglass_core::Hemisphere::North,
                     lon0: 0.0,
                 },
                 "polar stereographic",
@@ -7273,7 +7312,11 @@ mod warp_target_tests {
         assert_eq!(probe.value, None);
         // A north-down grid is painted as stored, so pixel (0, 0) is cell 0,
         // which the slice does hold.
-        assert!(!Scan::north_down().flips_source_rows(false));
+        assert!(
+            !Scan::north_down()
+                .source_rows(fieldglass_core::RowOrder::AsGiven)
+                .is_reversed()
+        );
         let first = probe_pixel(&src, &values, &options, 0, 0).unwrap().unwrap();
         assert_eq!(first.value, Some(1.0));
     }
@@ -8139,7 +8182,10 @@ mod planar_geolocation_tests {
         let (ni, nj) = (src.ni, src.nj);
         let values = vec![Some(1.0); (ni * nj) as usize];
         let options = RenderOptions::new(crate::Projection::Source, crate::Resampling::Nearest);
-        let flip = src.scan.flips_source_rows(options.orientation.is_flipped());
+        let flip = src
+            .scan
+            .source_rows(options.orientation.rows())
+            .is_reversed();
         (0..nj)
             .flat_map(|j| (0..ni).map(move |i| (i, j)))
             .map(|(i, j)| {

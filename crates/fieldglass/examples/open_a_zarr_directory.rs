@@ -20,6 +20,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, MemoryObjects, Session};
 
 // A small real store (a 4 by 6 array of 32-bit floats), committed in the
@@ -72,13 +73,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{}: over {}", variable.name, axes.join(", "));
     }
 
-    // Read the first variable's first plane, along its default two axes: one
-    // index per dimension, of which the two drawn are ignored.
+    // Read the first variable's first plane, along its default two axes, every
+    // other axis held at its first step. A selection names each held axis by
+    // its name, as `Selection::new().with_index("time", 0)` does; this one is
+    // built from a list of one index per axis, since the axes are not known
+    // here.
     let Some(first) = variables.first() else {
         println!("The store holds no readable variables.");
         return Ok(());
     };
-    let slice = vec![0; first.dims.len()];
+    let slice = Selection::from_indices(
+        &first.dims,
+        &[first.default_y_dim, first.default_x_dim],
+        &vec![0; first.dims.len()],
+    )?;
     let field = session.decode_slice(
         first.index,
         first.default_y_dim,

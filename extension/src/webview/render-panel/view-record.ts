@@ -439,14 +439,24 @@ export function readViewRecord(raw: unknown, variables?: readonly RecordVariable
 
 /** The names a selection keys `variable`'s dimensions by, in order: each
  *  dimension's own name, and for a dimension a variable uses more than once
- *  (a covariance matrix's `(x, x)`), `name#2`, `name#3` for its later uses,
- *  so each position has a name of its own. */
+ *  (a covariance matrix's `(x, x)`), the first of `name#2`, `name#3`, … for
+ *  each later use that is no dimension's own name and no earlier key, so each
+ *  position has a name of its own: `d, d, d#2` are keyed `d, d#3, d#2`. The
+ *  Rust `Selection` keys them by the same rule (#1075). */
 export function dimensionKeys(variable: RecordVariable): string[] {
-  const seen = new Map<string, number>();
+  const own = new Set(variable.dims.map((d) => d.name));
+  const taken = new Set<string>();
+  const uses = new Map<string, number>();
   return variable.dims.map((d) => {
-    const n = (seen.get(d.name) ?? 0) + 1;
-    seen.set(d.name, n);
-    return n === 1 ? d.name : `${d.name}#${n}`;
+    const n = (uses.get(d.name) ?? 0) + 1;
+    uses.set(d.name, n);
+    let key = d.name;
+    for (let k = n; n > 1; k++) {
+      key = `${d.name}#${k}`;
+      if (!own.has(key) && !taken.has(key)) break;
+    }
+    taken.add(key);
+    return key;
   });
 }
 
