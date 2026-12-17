@@ -42,12 +42,23 @@
 //! - then the message itself, which in a binary bulletin starts right there
 //!   (Part II, 2.3.3.3.1).
 //!
-//! A bulletin whose text is `NIL`, as DWD sends for a bulletin with no
-//! reports, is stepped over to the next one. Anything else ends the search
-//! with [`Format::Unknown`]: a text bulletin, a heading out of shape, or a
-//! message whose first eight bytes don't fit in [`DETECT_WINDOW`]. A host
-//! that reads a short prefix first asks [`may_start_gts_framing`] whether
-//! reading that far could find one.
+//! When a length field is there, it must hold the whole message as its
+//! section 0 states it: a GRIB1 or BUFR (edition 2 and later) length in three
+//! octets at offset 4, a GRIB2 length in eight at offset 8.
+//!
+//! A bulletin whose whole text is `NIL` is stepped over to the next one. That
+//! is a repair, not the Manual: `NIL` belongs after one station's index in an
+//! alphanumeric bulletin (Part II, 2.3.3.2.7), and a BUFR bulletin marks a
+//! station with no report by missing values in its subset (2.3.3.3.2). DWD's
+//! open data sends a whole `NIL` bulletin for a heading with nothing to
+//! report, so the bulletin is passed over rather than the file refused.
+//! Anything else ends the search with [`Format::Unknown`]: a text bulletin, a
+//! heading out of shape, a message longer than its length field, or a message
+//! whose first eight bytes don't fit in [`DETECT_WINDOW`].
+//!
+//! [`detect_from_source`] does the same over a [`ByteSource`] with a few small
+//! reads, and reads the whole window only when the first bytes may start that
+//! framing.
 //!
 //! [`detect_from_bytes`] looks at no more than the first [`DETECT_WINDOW`]
 //! bytes. A host that reads only the start of a file should pass at least
@@ -67,7 +78,7 @@ use std::fs::File;
 #[cfg(feature = "fs")]
 use std::io::Read;
 
-use crate::bytes::{ByteSource, read_at};
+use crate::bytes::{ByteSource, read_at, read_head};
 use crate::error::FieldglassError;
 
 /// The HDF5 signature, `\x89HDF\r\n\x1a\n`, which opens a NetCDF-4 file's
@@ -119,6 +130,43 @@ pub fn find_hdf5_signature<S: ByteSource + ?Sized>(
         }
     }
     Ok(None)
+}
+
+/// [`detect_from_bytes`] over a [`ByteSource`]: the format of `source`, read
+/// in as few bytes as the answer needs.
+///
+/// When it returns `Ok`, the answer is the one [`detect_from_bytes`] gives on
+/// the first [`DETECT_WINDOW`] bytes of `source`. It reads the first eight
+/// bytes, then the HDF5 signature's offsets, and the whole window only when
+/// those eight bytes may start WMO bulletin framing, so a file that is none of
+/// the formats costs a handful of small reads.
+///
+/// # Errors
+///
+/// A failure of the source, or a read that comes back shorter than the
+/// source's own size promised ([`FieldglassError::ShortRead`]), as for
+/// [`find_hdf5_signature`]. Neither is folded into [`Format::Unknown`].
+pub fn detect_from_source<S: ByteSource + ?Sized>(source: &S) -> Result<Format, FieldglassError> {
+    // Enough for every byte-0 signature: "GRIB" or "BUFR" and the edition
+    // octet, a TIFF or ZIP header, "CDF" and its version.
+    const PREFIX: usize = 8;
+    let head = read_head(source, 0, PREFIX)?;
+    let format = detect_from_bytes(&head);
+    let framed = may_start_gts_framing(&head);
+    drop(head);
+    if format != Format::Unknown {
+        return Ok(format);
+    }
+    if find_hdf5_signature(source)?.is_some() {
+        return Ok(Format::NetCdf);
+    }
+    // A `false` is final for every longer prefix, so the window would say
+    // Unknown too.
+    if !framed {
+        return Ok(Format::Unknown);
+    }
+    let window = read_head(source, 0, DETECT_WINDOW)?;
+    Ok(detect_from_bytes(&window))
 }
 
 /// What the leading bytes of a file turned out to be.
@@ -234,21 +282,11 @@ const CR_CR_LF: &[u8] = b"\r\r\n";
 ///
 /// `false` when the bytes already break the first bulletin's length field,
 /// starting line or abbreviated heading; `true` when that framing is whole
-/// in them, or when they end before it does. So a `false` is final, and a
-/// host that detects from a short prefix first, as `Session::open_source`
-/// does from eight bytes, needs to read [`DETECT_WINDOW`] bytes only on a
-/// `true`. What follows the first heading, and so whether a message is found,
-/// is [`detect_from_bytes`]'s question.
-///
-/// ```
-/// use fieldglass_core::may_start_gts_framing;
-///
-/// assert!(may_start_gts_framing(b"ISMD01 E"));
-/// assert!(may_start_gts_framing(b"00000421"));
-/// assert!(!may_start_gts_framing(b"BBBBBBBB"));
-/// assert!(!may_start_gts_framing(b"\0\0\0\0\0\0\0\0"));
-/// ```
-pub fn may_start_gts_framing(prefix: &[u8]) -> bool {
+/// in them, or when they end before it does. So a `false` is final, and
+/// [`detect_from_source`] reads [`DETECT_WINDOW`] bytes only on a `true`.
+/// What follows the first heading, and so whether a message is found, is
+/// [`detect_from_bytes`]'s question.
+fn may_start_gts_framing(prefix: &[u8]) -> bool {
     !matches!(Bulletin::read(prefix, 0), Err(Stop::Mismatch))
 }
 
@@ -265,8 +303,13 @@ fn behind_gts_framing(window: &[u8]) -> Format {
         let Ok(bulletin) = Bulletin::read(window, at) else {
             return Format::Unknown;
         };
-        if let Some(format) = wmo_message(&window[bulletin.text..]) {
-            return format;
+        let text = &window[bulletin.text..];
+        if let Some(format) = wmo_message(text) {
+            return if bulletin.holds(text, format) {
+                format
+            } else {
+                Format::Unknown
+            };
         }
         match bulletin.after_nil(window) {
             Ok(next) => at = next,
@@ -301,6 +344,37 @@ struct Bulletin {
 }
 
 impl Bulletin {
+    /// Whether this bulletin's length field, if it has one, holds the whole
+    /// message that starts at `text`, as its section 0 states its length. It
+    /// may hold more: the end-of-message signal follows the message. A
+    /// message whose section 0 states no length (BUFR editions 0 and 1), or
+    /// states it past the end of the bytes, is not checked.
+    ///
+    /// A GRIB1 message over 8 MiB uses a scaled length in the same three
+    /// octets (ECMWF's large-GRIB convention), which reads here as less
+    /// than the true length, so such a message is checked leniently, never
+    /// refused for it.
+    fn holds(&self, text: &[u8], format: Format) -> bool {
+        let Some(end) = self.end else {
+            return true;
+        };
+        let u24 = |b: &[u8]| u64::from(b[0]) << 16 | u64::from(b[1]) << 8 | u64::from(b[2]);
+        let stated = match format {
+            Format::Bufr if text[7] >= 2 => Some(u24(&text[4..7])),
+            Format::Grib1 => Some(u24(&text[4..7])),
+            Format::Grib2 => text
+                .get(8..16)
+                .map(|b| u64::from_be_bytes(b.try_into().expect("eight bytes"))),
+            _ => None,
+        };
+        let Some(stated) = stated else {
+            return true;
+        };
+        (self.text as u64)
+            .checked_add(stated)
+            .is_some_and(|message_end| message_end <= end as u64)
+    }
+
     /// The bulletin framed at `window[at..]`: a mismatch if the bytes there
     /// are not GTS framing, the end if they stop inside it.
     fn read(window: &[u8], at: usize) -> Result<Self, Stop> {
@@ -366,9 +440,15 @@ impl Bulletin {
         })
     }
 
-    /// Where the next bulletin starts, if this one's text is `NIL`: the
+    /// Where the next bulletin starts, if this one's whole text is `NIL`: the
     /// word, a line end, and the end-of-message signal's ETX when a starting
     /// line opened it (2.3.4). A length field must agree with that end.
+    ///
+    /// The Manual has no whole-`NIL` bulletin: `NIL` follows one station's
+    /// index in an alphanumeric bulletin (Part II, 2.3.3.2.7), and a BUFR
+    /// bulletin marks a missing station with missing values (2.3.3.3.2).
+    /// DWD sends one for a heading with nothing to report, so stepping over
+    /// it is a repair of that practice.
     fn after_nil(&self, window: &[u8]) -> Result<usize, Stop> {
         let mut cursor = Cursor {
             window,
@@ -803,10 +883,14 @@ mod tests {
     /// A `NIL` bulletin of a heading alone, with no envelope. 27 bytes.
     const NIL_HEADING_ONLY: &[u8] = b"ISGD81 AMDN 110000\r\r\nNIL\r\r\n";
 
-    /// `prefix` and then a BUFR edition 4 section 0.
+    /// A BUFR edition 4 section 0 that states an eight-byte message, so a
+    /// length field around it holds it.
+    const BUFR_STUB: [u8; 8] = *b"BUFR\0\0\x08\x04";
+
+    /// `prefix` and then [`BUFR_STUB`].
     fn then_bufr(prefix: &[u8]) -> Vec<u8> {
         let mut out = prefix.to_vec();
-        out.extend_from_slice(&bufr_section_0(4));
+        out.extend_from_slice(&BUFR_STUB);
         out
     }
 
@@ -853,26 +937,14 @@ mod tests {
                 then_bufr(b"\x01\r\r\nA/B\r\r\nISMD01 EDZW 110000\r\r\n"),
             ),
             // FTP, with and without the starting line; the socket envelope.
-            (
-                "ftp 00",
-                enveloped("00", &message(heading, &bufr_section_0(4))),
-            ),
+            ("ftp 00", enveloped("00", &message(heading, &BUFR_STUB))),
             (
                 "ftp 01",
                 enveloped("01", &then_bufr(b"\r\r\nISMD01 EDZW 110000\r\r\n")),
             ),
-            (
-                "socket BI",
-                enveloped("BI", &message(heading, &bufr_section_0(4))),
-            ),
-            (
-                "socket AN",
-                enveloped("AN", &message(heading, &bufr_section_0(4))),
-            ),
-            (
-                "socket FX",
-                enveloped("FX", &message(heading, &bufr_section_0(4))),
-            ),
+            ("socket BI", enveloped("BI", &message(heading, &BUFR_STUB))),
+            ("socket AN", enveloped("AN", &message(heading, &BUFR_STUB))),
+            ("socket FX", enveloped("FX", &message(heading, &BUFR_STUB))),
             // NIL bulletins of either FTP form, then the message.
             ("nil 01", {
                 let mut b = nil_bulletin_01();
@@ -884,7 +956,7 @@ mod tests {
             }),
             ("nil without envelope", {
                 let mut b = b"\x01\r\r\n035\r\r\nISGD81 AMDN 110000\r\r\nNIL\r\r\n\x03".to_vec();
-                b.extend(message(heading, &bufr_section_0(4)));
+                b.extend(message(heading, &BUFR_STUB));
                 b
             }),
         ];
@@ -903,16 +975,16 @@ mod tests {
             b
         };
         assert_eq!(
-            detect_from_bytes(&framed(b"GRIB\0\0\x20\x01")),
+            detect_from_bytes(&framed(b"GRIB\0\0\x08\x01")),
             Format::Grib1
         );
         assert_eq!(
-            detect_from_bytes(&framed(b"GRIB\0\0\x20\x02")),
+            detect_from_bytes(&framed(b"GRIB\0\0\x08\x02")),
             Format::Grib2
         );
         // A marker with an edition no reader has is the answer, as at byte 0.
         assert_eq!(
-            detect_from_bytes(&framed(b"GRIB\0\0\x20\x03")),
+            detect_from_bytes(&framed(b"GRIB\0\0\x08\x03")),
             Format::Unknown
         );
         assert_eq!(
@@ -1015,7 +1087,7 @@ mod tests {
     /// end of message, or one whose length field disagrees ends the search.
     #[test]
     fn only_a_nil_bulletin_is_stepped_over() {
-        let bufr = enveloped("00", &message("ISMD01 EDZW 110000", &bufr_section_0(4)));
+        let bufr = enveloped("00", &message("ISMD01 EDZW 110000", &BUFR_STUB));
         let after = |first: Vec<u8>| {
             let mut b = first;
             b.extend_from_slice(&bufr);
@@ -1053,7 +1125,7 @@ mod tests {
     fn the_message_must_fit_in_the_detection_window() {
         // NIL bulletins of 40 and 27 bytes, then a framed message: pick
         // counts that put the end of its section 0 at `end`.
-        let framed_bufr = enveloped("00", &message("ISMD01 EDZW 110000", &bufr_section_0(4)));
+        let framed_bufr = enveloped("00", &message("ISMD01 EDZW 110000", &BUFR_STUB));
         let section_0_end = framed_bufr.len() - 4; // before "\r\r\n\x03"
         let file_ending_section_0_at = |end: usize| {
             let target = end - section_0_end;
@@ -1089,7 +1161,7 @@ mod tests {
     #[test]
     fn a_marker_without_framing_is_not_a_message() {
         let mut text = b"a note about BUFR files: ".to_vec();
-        text.extend_from_slice(&bufr_section_0(4));
+        text.extend_from_slice(&BUFR_STUB);
         assert_eq!(detect_from_bytes(&text), Format::Unknown);
         // A heading inside a file rather than at its start.
         let mut later = b"x".to_vec();
@@ -1106,6 +1178,150 @@ mod tests {
             bytes.extend_from_slice(&framed);
             assert_eq!(detect_from_bytes(&bytes), format);
         }
+    }
+
+    /// A length field must hold the message its section 0 states, past the
+    /// framing in front of it; it may hold more, for the end of message.
+    #[test]
+    fn the_length_field_must_hold_the_message() {
+        // DWD's bulletin of the first SYNOP, as the head above: 31 bytes of
+        // starting line and heading, then a BUFR message of 386 (0x182).
+        let framed = |length: u64, section_0: &[u8]| {
+            let mut b = format!("{length:08}00").into_bytes();
+            b.extend_from_slice(b"\x01\r\r\n039\r\r\nISGD86 AMDN 110000\r\r\n");
+            b.extend_from_slice(section_0);
+            b
+        };
+        let bufr = b"BUFR\x00\x01\x82\x04";
+        assert_eq!(detect_from_bytes(&framed(31 + 386, bufr)), Format::Bufr);
+        assert_eq!(detect_from_bytes(&framed(421, bufr)), Format::Bufr);
+        assert_eq!(detect_from_bytes(&framed(31 + 385, bufr)), Format::Unknown);
+        assert_eq!(detect_from_bytes(&framed(38, bufr)), Format::Unknown);
+        // The largest field, 99999999: a GRIB2 message that ends at its end
+        // fits, one a byte longer does not, and a length that would overflow
+        // is too long rather than a panic.
+        let grib2 = |n: u64| {
+            let mut b = *b"GRIB\0\0\0\x02\0\0\0\0\0\0\0\0";
+            b[8..].copy_from_slice(&n.to_be_bytes());
+            b
+        };
+        let most = 99_999_999;
+        assert_eq!(
+            detect_from_bytes(&framed(most, &grib2(most - 31))),
+            Format::Grib2
+        );
+        assert_eq!(
+            detect_from_bytes(&framed(most, &grib2(most - 30))),
+            Format::Unknown
+        );
+        assert_eq!(
+            detect_from_bytes(&framed(most, &grib2(u64::MAX))),
+            Format::Unknown
+        );
+        // GRIB1 states its length in the same three octets as BUFR.
+        let grib1 = b"GRIB\0\0\x20\x01";
+        assert_eq!(detect_from_bytes(&framed(31 + 0x20, grib1)), Format::Grib1);
+        assert_eq!(
+            detect_from_bytes(&framed(31 + 0x1f, grib1)),
+            Format::Unknown
+        );
+        // BUFR editions 0 and 1 state no total length, so there is nothing
+        // to check; edition 2 states one.
+        let edition = |e: u8| [b'B', b'U', b'F', b'R', 0, 0x01, 0x82, e];
+        assert_eq!(detect_from_bytes(&framed(38, &edition(1))), Format::Bufr);
+        assert_eq!(detect_from_bytes(&framed(38, &edition(2))), Format::Unknown);
+        // A GRIB2 section 0 cut before its length is not checked.
+        assert_eq!(
+            detect_from_bytes(&framed(38, b"GRIB\0\0\0\x02")),
+            Format::Grib2
+        );
+        // With no length field there is nothing to check.
+        let mut bare = b"ISGD86 AMDN 110000\r\r\n".to_vec();
+        bare.extend_from_slice(bufr);
+        assert_eq!(detect_from_bytes(&bare), Format::Bufr);
+    }
+
+    /// A source that counts the bytes it serves.
+    struct Counting {
+        bytes: Vec<u8>,
+        served: std::sync::atomic::AtomicU64,
+    }
+
+    impl Counting {
+        fn new(bytes: Vec<u8>) -> Self {
+            Self {
+                bytes,
+                served: 0.into(),
+            }
+        }
+
+        fn served(&self) -> u64 {
+            self.served.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    impl ByteSource for Counting {
+        fn size(&self) -> u64 {
+            self.bytes.size()
+        }
+
+        fn read(
+            &self,
+            range: crate::bytes::ByteRange,
+        ) -> Result<std::borrow::Cow<'_, [u8]>, FieldglassError> {
+            let got = self.bytes.read(range)?;
+            self.served
+                .fetch_add(got.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            Ok(got)
+        }
+    }
+
+    /// [`detect_from_source`] answers as [`detect_from_bytes`] on the first
+    /// [`DETECT_WINDOW`] bytes, and reads the window only for a prefix that
+    /// may start framing.
+    #[test]
+    fn detecting_from_a_source_answers_as_from_its_window() {
+        let mut framed = DWD_SYNOP_HEAD.to_vec();
+        framed.resize(DETECT_WINDOW + 100, 0);
+        let mut userblock = vec![0; 4096 + 64];
+        userblock[4096..4104].copy_from_slice(&HDF5_SIGNATURE);
+        let mut nil_only = nil_bulletin();
+        nil_only.resize(64, 0);
+        for bytes in [
+            framed.clone(),
+            userblock,
+            nil_only,
+            vec![b'B'; DETECT_WINDOW + 100],
+            b"GRIB\0\0\0\x02".to_vec(),
+            DWD_SYNOP_HEAD[..20].to_vec(),
+            Vec::new(),
+        ] {
+            let source = Counting::new(bytes.clone());
+            let window = &bytes[..bytes.len().min(DETECT_WINDOW)];
+            assert_eq!(
+                detect_from_source(&source).expect("reads"),
+                detect_from_bytes(window)
+            );
+        }
+        let source = Counting::new(framed);
+        assert_eq!(detect_from_source(&source).expect("reads"), Format::Bufr);
+        // A file that is none of the formats and can't be framing costs the
+        // eight bytes and the HDF5 probes, not the window.
+        let source = Counting::new(vec![0x42; 1 << 16]);
+        assert_eq!(detect_from_source(&source).expect("reads"), Format::Unknown);
+        assert_eq!(source.served(), 8 + 7 * 8);
+    }
+
+    /// A window read cut short is an error, not [`Format::Unknown`].
+    #[test]
+    fn a_short_window_read_is_an_error() {
+        let mut framed = DWD_SYNOP_HEAD.to_vec();
+        framed.resize(DETECT_WINDOW + 100, 0);
+        let cut = crate::testing::CutOff::new(framed, 100);
+        assert!(matches!(
+            detect_from_source(&cut),
+            Err(FieldglassError::ShortRead { .. })
+        ));
     }
 
     #[test]

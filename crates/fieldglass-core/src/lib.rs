@@ -255,8 +255,7 @@ pub use detect::Format;
 pub use detect::detect_format;
 pub use detect::detect_from_bytes;
 pub use detect::{
-    DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, find_hdf5_signature,
-    may_start_gts_framing,
+    DETECT_WINDOW, HDF5_SIGNATURE, HDF5_SIGNATURE_OFFSETS, detect_from_source, find_hdf5_signature,
 };
 pub use error::{
     FINDINGS_PER_RULE, FieldglassError, FieldglassErrorLocation, Finding, ReaderAction, Reference,
