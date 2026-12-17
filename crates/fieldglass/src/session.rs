@@ -3356,7 +3356,7 @@ impl Session {
     /// offsets it may sit at. Only when none of those match are the first
     /// [`DETECT_WINDOW`](fieldglass_core::DETECT_WINDOW) bytes read, for a
     /// GRIB or BUFR message behind a bulletin heading or other bytes, and then
-    /// four bytes where each message found after other bytes says it ends. The
+    /// four bytes where each section 0 after other bytes says its message ends. The
     /// first that ends on `7777` opens as a repair, which
     /// [`Session::findings`] names (#2245). Opening costs those small reads
     /// and not the file.
