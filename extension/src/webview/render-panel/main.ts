@@ -671,6 +671,7 @@ function controlFacts() {
     contours: on('overlay-contours'),
     arrows: on('overlay-vectors'),
     noVComponent: !SLICE && !vOffered,
+    frameUnsettled: vectorFrameUnsettled(),
     compare: !!(el('compare-op') || {} as { value?: string }).value,
     lineAxes: !!SLICE && lineAxes().length > 0,
     animateAxes: !!animate && animate.options.length > 0,
@@ -3903,6 +3904,7 @@ function requestVectors() {
     messageIndexU: u,
     messageIndexV: v,
     spacing: arrowSpacing(),
+    componentFrame: pickedFrame(),
     options: currentOptions(),
   }, drawnSliceFields()));
 }
@@ -3925,7 +3927,22 @@ let vectorsHeldPair: string | null = null;
 function vectorPairKey(): string {
   const u = (document.getElementById('vector-field-u') || {} as { value?: string }).value;
   const v = (document.getElementById('vector-field-v') || {} as { value?: string }).value;
-  return JSON.stringify([drawnSpec() || null, u, v, arrowSpacing() ?? null]);
+  return JSON.stringify([drawnSpec() || null, u, v, arrowSpacing() ?? null, pickedFrame() ?? null]);
+}
+
+// The frame the user picked for a pair whose file does not plainly state
+// one (#2199), or none: the pair's own.
+function pickedFrame(): 'earth_relative' | 'grid_relative' | undefined {
+  const value = (document.getElementById('vector-frame') as HTMLSelectElement | null)?.value;
+  return value === 'earth_relative' || value === 'grid_relative' ? value : undefined;
+}
+
+// Whether the row offers a choice of frame (#2199): the arrows on screen
+// are of a pair whose file does not plainly state one, on a grid where that
+// changes them (the answer has a note to say), or the user picked one.
+function vectorFrameUnsettled(): boolean {
+  if (!lastVectors || lastVectors.frameBasis === undefined || lastVectors.frameBasis === 'stated') return false;
+  return (lastVectors.frameNote !== null && lastVectors.frameNote !== undefined) || pickedFrame() !== undefined;
 }
 
 // The arrow spacing in grid cells, as a vector request sends it: none
@@ -3950,10 +3967,17 @@ function vectorUnits(): string {
 let vectorPairChosen = false;
 
 // The row's note that the components are rotated to true north, which is
-// said of the pair's frame, not the map's (#1048).
+// said of the pair's frame, not the map's (#1048). Where the file does not
+// plainly state the frame, the answer's own note says how it was read
+// instead (#2199), and a frame the user picked is said by the picker.
 function setVectorFrameNote() {
   const note = document.getElementById('vector-note');
-  if (note) note.textContent = UV_GRID_RELATIVE && (SLICE !== null || vOffered) ? GRID_RELATIVE_NOTE : '';
+  if (!note) return;
+  const said = lastVectors && typeof lastVectors.frameNote === 'string' ? lastVectors.frameNote : null;
+  const stated = !lastVectors || lastVectors.frameBasis === undefined || lastVectors.frameBasis === 'stated';
+  note.textContent = said !== null
+    ? said
+    : UV_GRID_RELATIVE && stated && (SLICE !== null || vOffered) ? GRID_RELATIVE_NOTE : '';
 }
 
 // The row's note that the search for a pair to start on stopped early.
@@ -3977,6 +4001,9 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
   }
   lastVectors = msg.error || canceled ? null : msg as VectorArrows;
   vectorsHeldPair = lastVectors ? vectorsAskedPair : null;
+  // The frame picker shows for a pair whose file does not plainly state
+  // its frame (#2199), which only an answer says.
+  syncControls();
   // The frame the arrows were drawn in is the pair's own (#1048).
   if (lastVectors && typeof lastVectors.componentFrame === 'string') {
     UV_GRID_RELATIVE = lastVectors.componentFrame === 'grid_relative';
@@ -4030,6 +4057,16 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
   if (keyNote) keyNote.textContent = '';
   reserveVectorRow();
   drawOverlay();
+  // A frame picked for a pair whose file states its own, as a restored view
+  // or a pick kept from another pair can leave, is not the user's to keep:
+  // the picker is not offered for such a pair, so it goes, and the pair is
+  // drawn in its own frame (#2199).
+  const frame = document.getElementById('vector-frame') as HTMLSelectElement | null;
+  if (lastVectors && lastVectors.frameBasis === 'stated' && frame && frame.value !== '') {
+    frame.value = '';
+    snapshotState();
+    requestVectors();
+  }
 }
 
 function contoursEnabled() {
@@ -6331,6 +6368,9 @@ function snapshotState() {
           return chosen ? readFingerprint(chosen.dataset.key) : undefined;
         })(),
         spacing: val('vector-spacing'),
+        // The frame picked for a pair whose file does not plainly state
+        // one (#2199), or '' for the pair's own.
+        frame: val('vector-frame'),
         color: val('color-vectors'),
         colorUserSet: userSet('color-vectors'),
         width: val('width-vectors'),
@@ -6686,6 +6726,9 @@ function restoreState() {
   }
   syncVectorFields();
   setVal('vector-spacing', vectors.spacing);
+  // The frame picked for a pair whose file does not plainly state one
+  // (#2199). An answer that finds the pair states its frame puts it back.
+  setVal('vector-frame', vectors.frame);
   setVal('width-vectors', vectors.width);
   const vc = document.getElementById('color-vectors');
   if (vc && vectors.color && savedUserSet(vectors.colorUserSet)) {
@@ -7017,6 +7060,10 @@ function attachControls() {
     vectorField.addEventListener('change', () => {
       // The user's pair, kept through a step to another message (#1048).
       vectorPairChosen = true;
+      // A frame picked for one pair is not said of another (#2199): the
+      // new pair starts on its own, which its answer states or says.
+      const frame = document.getElementById('vector-frame') as HTMLSelectElement | null;
+      if (frame) frame.value = '';
       setVectorSearchNote(false);
       // Another pair is another set of words.
       vectorRowArmed = false;
@@ -7026,6 +7073,8 @@ function attachControls() {
   }
   const vectorSpacing = document.getElementById('vector-spacing');
   if (vectorSpacing) vectorSpacing.addEventListener('change', requestVectors);
+  const vectorFrame = document.getElementById('vector-frame');
+  if (vectorFrame) vectorFrame.addEventListener('change', requestVectors);
   const vectorColor = document.getElementById('color-vectors');
   if (vectorColor) {
     vectorColor.addEventListener('input', () => {
