@@ -225,7 +225,8 @@ fn coordinate_values(
             grid.points()
         )));
     }
-    let coordinate = Coordinate::of(raw, packed_bits(&msg.drs().template));
+    let template = &msg.drs().template;
+    let coordinate = Coordinate::of(raw, packed_bits(template)).packed_to(packing_step(template));
     checked(
         coordinate,
         axis,
@@ -277,6 +278,10 @@ pub(super) struct Coordinate {
     /// Whether it is a grid file's `clat` or `clon` rather than a CLAT or
     /// CLON message, for the words a refusal names it by.
     from_grid_file: bool,
+    /// How far each value may lie from the one it was packed from: one unit
+    /// of the integers its packing stores, and 0 for values read as they
+    /// were stated, as a grid file's are (see [`packing_step`]).
+    step: f64,
 }
 
 impl Coordinate {
@@ -320,7 +325,14 @@ impl Coordinate {
             distinct,
             values,
             from_grid_file: false,
+            step: 0.0,
         }
+    }
+
+    /// This coordinate, as one whose packing stores its values to within
+    /// `step` of the values it was given.
+    fn packed_to(self, step: f64) -> Self {
+        Self { step, ..self }
     }
 
     /// This coordinate, as a grid file's `clat` or `clon`.
@@ -344,18 +356,35 @@ impl Coordinate {
         self.values.len()
     }
 
-    /// Whether `other` gives the same points the same values, bit for bit:
-    /// the same coordinate attached again.
-    fn same_as(&self, other: &Self) -> bool {
+    /// Whether `other` gives the same points the same positions, to within
+    /// what the two packings store: the same coordinate attached again, or
+    /// from another source (#2208).
+    ///
+    /// Each value lies within its coordinate's [`step`](Self::step) of the
+    /// position it was packed from, so two values for one position differ
+    /// by at most the two steps together, and never by more than
+    /// [`AGREEMENT_LIMIT_DEG`]. Values that differ by more are other
+    /// positions. Two coordinates stated exactly, as two grid files state
+    /// them, are compared bit for bit.
+    fn agrees_with(&self, other: &Self) -> bool {
+        // `min` takes the limit for a step that is no number, too.
+        let within = (self.step + other.step).min(AGREEMENT_LIMIT_DEG);
         self.cells == other.cells
             && self.values.len() == other.values.len()
-            && self
-                .values
-                .iter()
-                .zip(other.values.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits())
+            && self.values.iter().zip(other.values.iter()).all(|(a, b)| {
+                a.to_bits() == b.to_bits() || (within > 0.0 && (a - b).abs() <= within)
+            })
     }
 }
+
+/// The most two coordinates of one grid may differ by and still agree, in
+/// degrees, whatever their packings' steps: a hundredth of a degree. That is
+/// more than one step of any 16-bit CLAT or CLON on the sphere (a CLON over
+/// 360° steps by 2^-7, 0.0078°, at most) and about half the smallest ICON
+/// cell DWD runs (ICON-D2's 2.1 km, 0.019°), so a packing coarser than it
+/// can't tell DWD's cells apart, and a crafted binary or decimal scale
+/// factor can't make every position agree.
+const AGREEMENT_LIMIT_DEG: f64 = 0.01;
 
 /// Longitudes past this many degrees either way are no position on the
 /// sphere a grid file would state; ICON's run from -180 to 180.
@@ -498,6 +527,41 @@ fn packed_bits(template: &fieldglass_grib2::DataRepresentationTemplate) -> Optio
         T::LogPreprocessing(t) => Some(t.bits_per_value),
         _ => None,
     }
+}
+
+/// How far a value the packing `template` stores may lie from the value it
+/// was packed from: one unit of the integer `X` that §7 stores, as `Y =
+/// (R + X·2^E)·10^-D` scales it, which is `2^E·10^-D` (WMO FM 92 §5).
+///
+/// The spec fixes the scaling and leaves the rounding to the encoder: one
+/// that rounds to the nearest `X` is within half a step, one that truncates
+/// within less than a step, so a whole step holds for both. The packings
+/// that map one integer of known scale to each value have it: simple,
+/// complex, with or without spatial differencing (whose differences are
+/// integers too), PNG, CCSDS, second-order, and JPEG 2000 when §5 says it is
+/// lossless. Every other packing states no bound, and is 0: its values are
+/// taken as stated. What a step allows is capped where it is used
+/// ([`Coordinate::agrees_with`]), so a crafted `E` or `D` can't widen it.
+fn packing_step(template: &fieldglass_grib2::DataRepresentationTemplate) -> f64 {
+    use fieldglass_core::unpacking::{binary_factor, decimal_factor};
+    use fieldglass_grib2::DataRepresentationTemplate as T;
+    let (e, d) = match template {
+        T::Simple(t) => (t.binary_scale_factor, t.decimal_scale_factor),
+        T::Complex(t) => (t.binary_scale_factor, t.decimal_scale_factor),
+        T::ComplexSpatialDiff(t) => (
+            t.complex.binary_scale_factor,
+            t.complex.decimal_scale_factor,
+        ),
+        T::Png(t) => (t.binary_scale_factor, t.decimal_scale_factor),
+        T::Ccsds(t) => (t.binary_scale_factor, t.decimal_scale_factor),
+        T::SecondOrder(t) => (t.binary_scale_factor, t.decimal_scale_factor),
+        // Code table 5.40: 0 is lossless.
+        T::Jpeg2000(t) if t.type_of_compression_used == 0 => {
+            (t.binary_scale_factor, t.decimal_scale_factor)
+        }
+        _ => return 0.0,
+    };
+    binary_factor(e) * decimal_factor(d)
 }
 
 /// Why `lat` and `lon` place none of `grid`'s points, or the index they
@@ -702,7 +766,8 @@ impl Session {
     /// coordinates match no message in this session, naming the nearest and
     /// the parts of the key that differ; when they hold one half of a grid
     /// twice; and when this session already has that half of that grid with
-    /// other values.
+    /// other values: values that differ by more than the two packings store
+    /// them to, one step of each one's integers (#2208).
     /// [`Error::Unsupported`] when the only coordinates in them are from a
     /// center other than DWD's, which for a grid file is its `centre`
     /// attribute, missing or not 78. [`Error::Decode`] when a coordinate
@@ -745,7 +810,8 @@ impl Session {
     /// of a CLAT or CLON message has none.
     ///
     /// The grid file states its centers exactly, where DWD's CLAT and CLON
-    /// messages pack them at 16 bits; the two agree to within that packing.
+    /// messages pack them at 16 bits; the two agree to within that packing,
+    /// so either one after the other changes nothing (#2208).
     /// Everything else, the grid key, the order a session keeps coordinates
     /// in and the refusals, is as [`Session::attach_grid`] says.
     ///
@@ -943,8 +1009,9 @@ impl Session {
 
     /// Keep `staged`, once no half of it differs from one this session
     /// already has and each grid it completes is placed by it. A half the
-    /// session already has with the same values is passed over: attaching
-    /// it again changes nothing (#1987).
+    /// session already has with the same values, to within what their
+    /// packings store, is passed over: attaching it again changes nothing
+    /// (#1987, #2208), and the session keeps the first it was given.
     fn keep(&mut self, staged: Staged) -> Result<(), Error> {
         let mine = self.own_messages();
         let mut repeated = vec![false; staged.len()];
@@ -977,7 +1044,7 @@ impl Session {
             });
             match held {
                 None => {}
-                Some(held) if held.same_as(values) => repeated[k] = true,
+                Some(held) if held.agrees_with(values) => repeated[k] = true,
                 Some(_) => {
                     return Err(Error::InvalidOption {
                         detail: format!(
@@ -1501,8 +1568,8 @@ mod same_coordinate {
     fn the_same_values_at_other_points_are_not_the_same() {
         let a = Coordinate::of(vec![Some(1.0), None, Some(2.0)], None);
         let b = Coordinate::of(vec![None, Some(1.0), Some(2.0)], None);
-        assert!(!a.same_as(&b));
-        assert!(a.same_as(&Coordinate::of(vec![Some(1.0), None, Some(2.0)], None)));
+        assert!(!a.agrees_with(&b));
+        assert!(a.agrees_with(&Coordinate::of(vec![Some(1.0), None, Some(2.0)], None)));
     }
 
     /// Every point given a value is another coordinate from one that masks
@@ -1511,8 +1578,8 @@ mod same_coordinate {
     fn a_masked_point_is_not_the_same_as_every_point() {
         let all = Coordinate::of(vec![Some(1.0), Some(2.0)], None);
         let masked = Coordinate::of(vec![Some(1.0), Some(2.0), None], None);
-        assert!(!all.same_as(&masked));
-        assert!(!masked.same_as(&all));
+        assert!(!all.agrees_with(&masked));
+        assert!(!masked.agrees_with(&all));
     }
 
     /// Values are compared bit for bit: a sign of zero counts.
@@ -1520,7 +1587,28 @@ mod same_coordinate {
     fn values_are_compared_bit_for_bit() {
         let a = Coordinate::of(vec![Some(0.0), Some(1.0)], None);
         let b = Coordinate::of(vec![Some(-0.0), Some(1.0)], None);
-        assert!(!a.same_as(&b));
+        assert!(!a.agrees_with(&b));
+    }
+
+    /// A packed coordinate agrees with another to within the two steps
+    /// together, and no further, and never past a hundredth of a degree
+    /// (#2208). The values and steps are powers of two, so each sum is exact.
+    #[test]
+    fn packed_values_agree_to_within_both_steps() {
+        const STEP: f64 = 1.0 / 1024.0;
+        let exact = |v: f64| Coordinate::of(vec![Some(1.0), Some(v)], None);
+        let packed = |v: f64, step: f64| exact(v).packed_to(step);
+        assert!(packed(2.0, STEP).agrees_with(&exact(2.0 + STEP)));
+        assert!(exact(2.0 - STEP).agrees_with(&packed(2.0, STEP)));
+        assert!(!packed(2.0, STEP).agrees_with(&exact(2.0 + 2.0 * STEP)));
+        assert!(packed(2.0, STEP).agrees_with(&packed(2.0 + 2.0 * STEP, STEP)));
+        assert!(!packed(2.0, STEP).agrees_with(&packed(2.0 + 3.0 * STEP, STEP)));
+        // A step past the limit allows the limit.
+        assert!(packed(2.0, 1.0).agrees_with(&exact(2.0 + 1.0 / 128.0)));
+        assert!(!packed(2.0, 1.0).agrees_with(&exact(2.0 + 1.0 / 64.0)));
+        // At other points, the step does not help.
+        let elsewhere = Coordinate::of(vec![None, Some(1.0), Some(2.0)], None);
+        assert!(!packed(2.0, STEP).agrees_with(&elsewhere.packed_to(STEP)));
     }
 }
 
