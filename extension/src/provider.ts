@@ -1185,24 +1185,33 @@ export class FieldglassEditorProvider
   private readonly _gridsByDoc = new Map<string, DocumentGrids>();
 
   /** Give a GRIB2 handle just opened on `document` the coordinates its ICON
-   *  fields need. The first handle of a document looks for them, in ADR-0019
+   *  fields need, and return the handle to use: `handle`, or a fresh one
+   *  over the same bytes in its place, when `handle` was given files it must
+   *  not keep. The first handle of a document looks for them, in ADR-0019
    *  D2's order after the session's own: the files remembered for the grid,
    *  then the files beside the document. Every later handle is given the
-   *  files the first was. */
-  private prepareGridFiles(document: FieldglassDocument, handle: Handle): void {
-    if (document.uri.scheme !== "file" || handle.format() !== "grib2") return;
+   *  files the first was.
+   *
+   *  While nothing is attached to `handle`, it is the same as a fresh
+   *  session over the document, so the files are tried on it rather than on
+   *  a scratch session and then attached again: each is read and checked
+   *  once, and the index the attach builds is the one its listing uses
+   *  (#2207). A session keeps what it takes, so when the files tried there
+   *  are not the ones to keep, the handle is closed and a fresh one opened. */
+  private prepareGridFiles(document: FieldglassDocument, handle: Handle): Handle {
+    if (document.uri.scheme !== "file" || handle.format() !== "grib2") return handle;
     const key = document.uri.toString();
     const known = this._gridsByDoc.get(key);
     if (known) {
       for (const file of known.attached) attachGridFile(handle, file);
-      return;
+      return handle;
     }
     const grids: DocumentGrids = { attached: [], disagreeing: [] };
     this._gridsByDoc.set(key, grids);
     const native = loadNative();
-    if (!native) return;
+    if (!native) return handle;
     let needed = unresolvedGrids(handle);
-    if (needed.size === 0) return;
+    if (needed.size === 0) return handle;
     // The files chosen for the grid before. One that no longer fits it, as
     // when it was replaced or moved, is forgotten, and the folder is looked
     // in instead.
@@ -1215,6 +1224,15 @@ export class FieldglassEditorProvider
         // passed over and kept: only one read and found not to fit is
         // forgotten.
         if (!files.every(canReadNow)) continue;
+        if (grids.attached.length === 0) {
+          if (attachAll(handle, files) && placedGrids(handle).has(grid)) {
+            grids.attached.push(...files.filter((f, k) => files.indexOf(f) === k));
+          } else {
+            store.forget(grid);
+            handle = reopened(native, document, handle);
+          }
+          continue;
+        }
         const trial = tryGridFiles(native, document, files);
         if (trial.placed.has(grid)) {
           for (const file of files) attachTracked(handle, file, grids);
@@ -1223,18 +1241,22 @@ export class FieldglassEditorProvider
         }
       }
       needed = unresolvedGrids(handle);
-      if (needed.size === 0) return;
+      if (needed.size === 0) return handle;
     }
     // The files beside it. Those that hold coordinates for its grids are
     // attached together where they agree; where they don't, the user is
     // asked which to use (owner decision 3 on #1987).
-    const beside = gridFilesBeside(native, document);
-    if (beside.found.length === 0) return;
+    const onHandle = grids.attached.length === 0;
+    const beside = gridFilesBeside(native, document, onHandle ? handle : undefined);
+    if (beside.found.length === 0) return handle;
     if (beside.agree) {
-      for (const file of beside.found) attachTracked(handle, file, grids);
+      if (onHandle) grids.attached.push(...beside.found);
+      else for (const file of beside.found) attachTracked(handle, file, grids);
     } else {
       grids.disagreeing = beside.found;
+      if (onHandle) handle = reopened(native, document, handle);
     }
+    return handle;
   }
 
   /** The store, once it has been read: one that is no store at all is
@@ -2076,10 +2098,11 @@ export class FieldglassEditorProvider
       const cached = cache.get(key);
       if (cached) return cached;
       try {
-        const handle = native.open(document.bytes);
+        // Given its grid's files first, which may put a fresh handle in its
+        // place (`prepareGridFiles`).
+        const handle = this.prepareGridFiles(document, native.open(document.bytes));
         // Its file, for the worker thread that draws it (#1060).
         this.offThread.register(handle, { bytes: document.bytes });
-        this.prepareGridFiles(document, handle);
         // A render panel's own handle, with no editor on the document: what
         // it was given is not the document's to replay, so an editor opened
         // later looks for the grid's files again.
@@ -2978,9 +3001,8 @@ export class FieldglassEditorProvider
       return undefined;
     }
     try {
-      const handle = native.open(document.bytes);
+      const handle = this.prepareGridFiles(document, native.open(document.bytes));
       this.offThread.register(handle, { bytes: document.bytes });
-      this.prepareGridFiles(document, handle);
       this._handlesByDoc.set(document.uri.toString(), handle);
       return listMessages(handle);
     } catch (err) {
@@ -3005,11 +3027,12 @@ export class FieldglassEditorProvider
     if (!native) return undefined;
     try {
       const handle: Handle | undefined =
-        format === "grib1" || format === "grib2" ? native.open(document.bytes) : undefined;
+        format === "grib1" || format === "grib2"
+          ? this.prepareGridFiles(document, native.open(document.bytes))
+          : undefined;
       // Dropped, and closed, with the document's last panel (`trackPanel`).
       if (handle) {
         this.offThread.register(handle, { bytes: document.bytes });
-        this.prepareGridFiles(document, handle);
         this._handlesByDoc.set(key, handle);
       }
       return handle;
@@ -6182,8 +6205,17 @@ function canReadNow(file: string): boolean {
  *  a session over the document's bytes, which reads a file's headers and
  *  refuses one that holds nothing for it there; only a file that fits has
  *  its coordinates read, once while they agree. Folders below are not
- *  looked in. */
-function gridFilesBeside(native: FieldglassNative, document: FieldglassDocument): { found: string[]; agree: boolean } {
+ *  looked in.
+ *
+ *  The files found are attached together to `onto` while they agree, when
+ *  it is given: a handle over the document with nothing attached, which
+ *  then holds them when they all agree, and must not be kept when they
+ *  don't. Without it, they are attached to a scratch session. */
+function gridFilesBeside(
+  native: FieldglassNative,
+  document: FieldglassDocument,
+  onto?: Handle,
+): { found: string[]; agree: boolean } {
   // As URIs, so a name the folder lists is joined to the folder and can't
   // name a file outside it.
   const self = document.uri.fsPath;
@@ -6197,7 +6229,7 @@ function gridFilesBeside(native: FieldglassNative, document: FieldglassDocument)
   const found: string[] = [];
   let agree = true;
   // Every file found so far, attached together while they agree.
-  let together: Handle | undefined;
+  let together: Handle | undefined = onto;
   // Asks a file refused by `together` whether it fits on its own: kept
   // clean, as a refused attach keeps nothing.
   let alone: Handle | undefined;
@@ -6234,10 +6266,31 @@ function gridFilesBeside(native: FieldglassNative, document: FieldglassDocument)
       alone = undefined;
     }
   } finally {
-    together?.close();
+    if (together !== onto) together?.close();
     alone?.close();
   }
   return { found, agree };
+}
+
+/** Attach `files` to `handle` in order, stopping at the first it refuses:
+ *  whether it took them all. */
+function attachAll(handle: Handle, files: readonly string[]): boolean {
+  for (const file of files) {
+    try {
+      handle.attachGridFile(file);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** `used` closed, and a fresh handle over `document` in its place: for a
+ *  handle given files it must not keep, since a session keeps every file it
+ *  takes. */
+function reopened(native: FieldglassNative, document: FieldglassDocument, used: Handle): Handle {
+  used.close();
+  return native.open(document.bytes);
 }
 
 /** Of `files`, which together place `grid` over `document`, the ones it
