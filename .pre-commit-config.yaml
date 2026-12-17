@@ -258,6 +258,16 @@ repos:
         entry: python3 tools/check_workspace_lints.py
         pass_filenames: false
 
+      - id: checkout-credentials
+        name: workflow checkouts do not keep the job token
+        language: system
+        # `actions/checkout` leaves the token in .git/config for every later
+        # step unless `persist-credentials: false` is set. A step that does
+        # need it says why in a `# checkout-token:` comment.
+        files: ^(\.github/workflows/[^/]+\.ya?ml|tools/check_checkout_credentials\.py)$
+        entry: python3 tools/check_checkout_credentials.py
+        pass_filenames: false
+
       - id: format-crate-reexports
         name: format crates re-export the core names their signatures use
         language: system
@@ -474,6 +484,14 @@ repos:
         language: system
         files: ^tools/(check_workspace_lints|test_check_workspace_lints)\.py$
         entry: python3 tools/test_check_workspace_lints.py
+        pass_filenames: false
+
+      - id: checkout-credentials-selftest
+        name: checkout-credentials checker self-test
+        stages: [pre-push]
+        language: system
+        files: ^tools/(check_checkout_credentials|test_check_checkout_credentials)\.py$
+        entry: python3 tools/test_check_checkout_credentials.py
         pass_filenames: false
 
       - id: format-crate-reexports-selftest
