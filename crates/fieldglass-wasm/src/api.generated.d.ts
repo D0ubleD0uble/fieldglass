@@ -4178,9 +4178,10 @@ export interface UnstructuredGridInfo {
    * global grid 26, `ICON-EPS` for 39, `ICON-D2` for 47,
    * `ICON-ART-EU` for 61, `ICON-EU` for 62 and `ICON-EU-EPS` for 63.
    * DWD's other runs on these grids, such as ICON-ART on 39 and
-   * ICON-D2-EPS on 47, get the same name. On the cell centers
-   * (reference 1) it names a grid only when the point count is that
-   * grid's cell count. Worded for display: a center can renumber its
+   * ICON-D2-EPS on 47, get the same name. The name a grid is given
+   * is worded for display and may also change in a later release. On
+   * the cell centers (reference 1) it names a grid only when the
+   * point count is that grid's cell count. A center can renumber its
    * grids, so nothing is matched on it.
    */
   model: string | null;
