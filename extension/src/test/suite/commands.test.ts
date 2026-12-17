@@ -235,7 +235,7 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
     const entry = manifest().contributes.menus["explorer/context"].find((m) => m.command === FieldglassEditorProvider.openInFieldglassCommand);
     assert.ok(entry?.when);
     // The clause's extension pattern, as the manifest spells it.
-    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5)$/i;
+    const pattern = /^\.(grb|grib|grib1|grb1|grb2|grib2|nc|nc4|netcdf|tiff?|h5|hdf5|he5|bufr|bfr)$/i;
     assert.ok(entry.when.startsWith(`!explorerResourceIsFolder && resourceExtname =~ /${pattern.source}/i || `), entry.when);
     const names: Array<[string, string | undefined]> = [
       ["a.grb", FieldglassEditorProvider.viewType],
@@ -250,6 +250,8 @@ suite("Commands, menus, keybindings and settings (#1062)", function () {
       ["a.h5", FieldglassEditorProvider.viewTypeHdf5],
       ["a.hdf5", FieldglassEditorProvider.viewTypeHdf5],
       ["a.he5", FieldglassEditorProvider.viewTypeHdf5],
+      ["a.bufr", FieldglassEditorProvider.viewType],
+      ["a.BFR", FieldglassEditorProvider.viewType],
       ["a.txt", undefined],
       ["a.zip", undefined],
       ["a.nc.bak", undefined],

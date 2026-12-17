@@ -326,6 +326,10 @@ pub use fieldglass_core::{FINDINGS_PER_RULE, ReaderAction, Severity};
 /// Which container a buffer holds, from its leading bytes — what a host asks
 /// before choosing which handle to open, and what [`Session::open`] asks too.
 pub use fieldglass_core::{Format, detect_from_bytes};
+/// What is wrong in a GRIB2 file, read past each message it cannot read
+/// (ADR-0022, #2004).
+#[cfg(feature = "grib2")]
+pub use findings::validate_grib2;
 /// A file's findings, the rules they cite, and every rule this build can
 /// cite, for [`Session::findings`] (ADR-0022, #2003).
 pub use findings::{Finding, Reference, Rule, rules};

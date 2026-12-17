@@ -139,8 +139,8 @@ suite("Onboarding (#1069)", function () {
       const extname = ending === ".zarr.zip" ? ".zip" : ending;
       assert.ok(regexes.some((r) => r.test(name) || r.test(extname)), `Open in Fieldglass is offered for ${name}`);
     }
-    // BUFR is read by the crates but not opened by the extension yet.
-    assert.ok(!SUPPORTED_FORMATS.some((f) => /bufr/i.test(f.name)), "BUFR is not listed until the extension opens it");
+    // BUFR is listed now that the extension opens it (#1998).
+    assert.ok(SUPPORTED_FORMATS.some((f) => /bufr/i.test(f.name)), "BUFR is listed");
   });
 
   test("an unknown file shows the formats, its detected format and size, and Open With…", async () => {

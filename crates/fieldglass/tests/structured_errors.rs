@@ -100,7 +100,8 @@ fn a_damaged_data_section_says_where_and_keeps_the_reader_error() {
 }
 
 /// A message whose §5 cannot be read is refused at open, naming the message
-/// and the section the scan was in.
+/// and the section the scan was in, at the byte where that section starts
+/// (#2004: the place a `grib2.section.length` finding covers).
 #[test]
 fn a_damaged_section_at_open_names_the_message_and_section() {
     let one = std::fs::read(GRIB2).expect("the fixture");
@@ -114,11 +115,9 @@ fn a_damaged_section_at_open_names_the_message_and_section() {
     assert_eq!(err.code(), "decode", "{err:?}");
     let location = err.location().expect("says where");
     assert_eq!(location.message_index, Some(1));
-    assert_eq!(
-        location.section, None,
-        "the header did not parse: {location:?}"
-    );
-    assert_eq!(location.byte_offset, Some(one.len() as u64), "{location:?}");
+    assert_eq!(location.section, Some(5), "{location:?}");
+    assert_eq!(location.byte_offset, Some(drs as u64), "{location:?}");
+    assert_eq!(err.rule(), Some("grib2.section.length"));
 }
 
 /// A valid message in a template Fieldglass does not decode to a grid is

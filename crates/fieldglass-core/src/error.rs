@@ -177,14 +177,32 @@ pub enum FieldglassError {
     /// which merges into an existing location rather than nesting a second
     /// one, so an error holds at most one of these and it is the outermost.
     /// Match on [`FieldglassError::kind`] to see past it.
-    #[error("{error} (at {location})")]
+    ///
+    /// It also carries the [`Rule`] the failing check enforces, when the
+    /// check names one ([`FieldglassError::breaking`], ADR-0022): a refusal
+    /// is then the same thing as a validator's `fatal` finding of that rule.
+    /// A location built only to carry a rule, with no place known, adds
+    /// nothing to the text.
+    #[error("{error}{}", place_suffix(location))]
     #[non_exhaustive]
     Located {
         /// Where the failure happened, as far as the reader knows.
         location: FieldglassErrorLocation,
         /// The failure.
         error: Box<FieldglassError>,
+        /// The rule the failing check enforces, when it names one.
+        rule: Option<&'static Rule>,
     },
+}
+
+/// ` (at …)` for a [`FieldglassError::Located`] text, or nothing when no
+/// place is known.
+fn place_suffix(location: &FieldglassErrorLocation) -> String {
+    if location.is_empty() {
+        String::new()
+    } else {
+        format!(" (at {location})")
+    }
 }
 
 /// The count half of a [`FieldglassError::NotFetched`] text.
@@ -240,7 +258,9 @@ pub struct FieldglassErrorLocation {
     /// Where the failing part starts, within the bytes the reader was given:
     /// the section's first byte when [`section`](Self::section) is known,
     /// else the message's. For a reader opened on one message it counts from
-    /// that message's start, not the file's.
+    /// that message's start, not the file's. In a [`Finding`] it is the first
+    /// byte of what the finding covers, which may lie within the section,
+    /// such as the octets of the one value it is about.
     pub byte_offset: Option<u64>,
     /// The section's number in its edition's own numbering: GRIB2 sections 0
     /// to 8, GRIB1 sections 0 to 5.
@@ -440,18 +460,56 @@ impl FieldglassError {
             Self::Located {
                 location: mut inner,
                 error,
+                rule,
             } => {
                 inner.fill_from(&location);
                 Self::Located {
                     location: inner,
                     error,
+                    rule,
                 }
             }
             other if location.is_empty() => other,
             other => Self::Located {
                 location,
                 error: Box::new(other),
+                rule: None,
             },
+        }
+    }
+
+    /// This error, raised by a check of `rule` (ADR-0022 decision 5).
+    ///
+    /// The innermost check names the rule: an error that names one already
+    /// keeps it, so a section parser's specific rule is not replaced by a
+    /// caller's broader one. The error's text is unchanged.
+    #[must_use]
+    pub fn breaking(self, rule: &'static Rule) -> Self {
+        match self {
+            Self::Located {
+                location,
+                error,
+                rule: named,
+            } => Self::Located {
+                location,
+                error,
+                rule: named.or(Some(rule)),
+            },
+            other => Self::Located {
+                location: FieldglassErrorLocation::default(),
+                error: Box::new(other),
+                rule: Some(rule),
+            },
+        }
+    }
+
+    /// The rule the failing check enforces, when it named one with
+    /// [`breaking`](Self::breaking).
+    #[must_use]
+    pub fn rule(&self) -> Option<&'static Rule> {
+        match self {
+            Self::Located { rule, .. } => *rule,
+            _ => None,
         }
     }
 
@@ -459,7 +517,7 @@ impl FieldglassError {
     #[must_use]
     pub fn location(&self) -> Option<&FieldglassErrorLocation> {
         match self {
-            Self::Located { location, .. } => Some(location),
+            Self::Located { location, .. } if !location.is_empty() => Some(location),
             _ => None,
         }
     }
@@ -474,11 +532,14 @@ impl FieldglassError {
         }
     }
 
-    /// The location (empty if none) and the error itself, taken apart.
+    /// The location (empty if none) and the error itself, taken apart. The
+    /// [`rule`](Self::rule) is not among the parts: read it first.
     #[must_use]
     pub fn into_parts(self) -> (FieldglassErrorLocation, Self) {
         match self {
-            Self::Located { location, error } => {
+            Self::Located {
+                location, error, ..
+            } => {
                 let (mut inner, kind) = error.into_parts();
                 inner.fill_from(&location);
                 (inner, kind)
@@ -1037,6 +1098,45 @@ pub fn capped(findings: Vec<Finding>) -> Vec<Finding> {
 mod tests {
     use super::*;
 
+    static OUTER: Rule = Rule::new("test.outer", "The outer rule", &[]);
+    static INNER: Rule = Rule::new("test.inner", "The inner rule", &[]);
+
+    #[test]
+    fn an_error_carries_the_rule_its_check_names() {
+        let bare = FieldglassError::Parse("bad".into());
+        assert!(bare.rule().is_none());
+        let ruled = FieldglassError::Parse("bad".into()).breaking(&INNER);
+        assert_eq!(ruled.rule().map(Rule::id), Some("test.inner"));
+        // A rule alone is no place: the text is the error's and no location
+        // is reported.
+        assert_eq!(ruled.to_string(), "parse error: bad");
+        assert!(ruled.location().is_none());
+        // The innermost check's rule stays, through a location and a broader
+        // rule added by a caller.
+        let outer = ruled
+            .at(FieldglassErrorLocation::section(3, 37))
+            .breaking(&OUTER)
+            .at(FieldglassErrorLocation::message(2));
+        assert_eq!(outer.rule().map(Rule::id), Some("test.inner"));
+        assert_eq!(
+            outer.to_string(),
+            "parse error: bad (at message 2, section 3, byte 37)"
+        );
+        // A located error takes a rule without losing its place.
+        let placed = FieldglassError::Parse("bad".into())
+            .at(FieldglassErrorLocation::message(0))
+            .breaking(&OUTER);
+        assert_eq!(placed.rule().map(Rule::id), Some("test.outer"));
+        assert_eq!(placed.location().and_then(|l| l.message_index), Some(0));
+    }
+
+    /// clippy's `result_large_err` fails a `Result` whose error passes 128
+    /// bytes (ADR-0022 decision 1); the rule on `Located` must fit.
+    #[test]
+    fn the_error_stays_within_clippys_large_error_limit() {
+        assert!(std::mem::size_of::<FieldglassError>() <= 128);
+    }
+
     #[test]
     fn quoted_writes_a_decomposed_name_as_typed() {
         // `e` then U+0301, as HFS+ stores it: `{:?}` writes `\u{301}`.
@@ -1117,7 +1217,10 @@ mod tests {
         let err = FieldglassError::Parse("bad bitmap".into())
             .at(FieldglassErrorLocation::section(6, 120))
             .at(FieldglassErrorLocation::message(3).at_offset(100));
-        let FieldglassError::Located { location, error } = &err else {
+        let FieldglassError::Located {
+            location, error, ..
+        } = &err
+        else {
             panic!("expected Located, got {err:?}");
         };
         // The section's offset wins over the message's; the message index is

@@ -1,7 +1,8 @@
 # 0020 — BUFR reads as features and reports, not as fields
 
 **Status:** Decisions 1 to 4 accepted 2026-12-10 (the owner's four answers
-on #1992). Decisions 5 to 9, and every rule elsewhere tagged "this record's
+on #1992). Decision 7's element key accepted by the owner 2026-12-16 (on
+#1998). Decisions 5 to 9, and every rule elsewhere tagged "this record's
 call", proposed and pending the owner. Written 2026-12-11. Governs the BUFR
 epic #1991: #1993, #1994, #1995, #1996, #1997 and #1998, with #1999, #2000
 and #2001 after them. Shares #1974
@@ -204,6 +205,26 @@ points over the existing map and overlays, with the full report on hover.
 That is the point feature type. A skew-T for soundings and track lines for
 trajectories stay in #2000, unplanned.
 
+As built in #1998, a BUFR file opens on a page of its own rather than the
+render panel, since there is no grid to warp. On the left, the file's
+messages, each with its category, subset count and time, and a button per
+subset; a message that can't be read is listed with its reason. Picking a
+subset shows its report as a table of descriptor, name, value, unit and
+meaning, with a replication and each repetition as nested rows. A coded
+element whose table isn't bundled (the WMO Common Code tables, a center's own
+table) shows its figure and "(no table bundled)". Above the table, an element
+picker lists each element's name, unit, key and how many reports have it,
+and the map draws the chosen element at every report with a position, on the
+render panel's projections and overlays. Rust places and colors the points
+(`fieldglass::render::points_map`), over a lat/lon backdrop around them, so
+the projection, the overlays and the colors are the ones a field's map uses.
+Hovering a station names its message and subset and its value, and clicking
+it opens that report. The map is not drawn from the full report on hover, as
+first written: the hover carries the value, and the click shows the report.
+Under the map, a line counts the reports with no position and any message
+not read. A screen reader gets the count and the minimum and maximum with
+their stations, as a field's map summary reads.
+
 ### 5. A new crate, `fieldglass-bufr`, that links only `core`
 
 The reader is our own, as for every other format, in a new crate that depends
@@ -283,7 +304,7 @@ this is no divergence (this record's call, pending the owner).
 ### 7. The point feature, and how a host asks for one element across reports
 
 A host picks an element by descriptor and occurrence: `ElementKey {
-descriptor, rank }` (this record's call, pending the owner). `rank` counts
+descriptor, rank }` (accepted by the owner, 2026-12-16, on #1998). `rank` counts
 from 1, within one subset, the element descriptors of that number that carry a
 value in section 4. It doesn't count an element descriptor that only defines a
 new reference value under 2 03, a class 31 replication factor, an element
@@ -318,8 +339,9 @@ A report has a position when it carries a latitude (0 05 001 or 0 05 002)
 and a longitude (0 06 001 or 0 06 002). A report without one is left out of
 the points and counted. Color stays decided in Rust: the point values go
 through the same `ColorRange` and `Palette` path as a field's (ADR-0006
-decision 3). Drawing the points over the map and overlays, and the hover, are
-the host's (#1998), over the same lon/lat projection the overlays use.
+decision 3). Where each point lands on the projected map is Rust's too
+(`points_map`, #1998), over the same projection the overlays use; drawing the
+dots and the hover are the host's.
 
 ### 8. A message that can't be decoded stays in the list, with its reason
 
@@ -552,9 +574,11 @@ answers them. They are left for the owner or the implementing issue:
   from the 1990s reads as the 2090s. Which century, or both shown, is open.
 - Where a report with several positions sits on the map. A cyclone track
   carries one per forecast step. This record takes the first latitude and
-  longitude in the subset until the trajectory view of #2000.
+  longitude in the subset until the trajectory view of #2000. #1998 built
+  the map that way.
 - Whether the point feature carries a time column in 0.7.0. CF's point type
-  requires one, and the station map doesn't need it.
+  requires one, and the station map doesn't need it. #1998 ships without
+  one.
 - The wire spelling of the feature types: CF's `timeSeries`, or the
   `snake_case` every Fieldglass enum value uses (`time_series`). This record
   leans `snake_case`, with the CF name in the documentation.
@@ -571,9 +595,11 @@ answers them. They are left for the owner or the implementing issue:
   at stake. And, if the BUFR DTOs are gated, how
   `tools/gen_api_declarations.py` splits the declarations.
 - How a code-table element colors the map: as a category, or on the numeric
-  ramp. A text element can't be colored and isn't offered.
+  ramp. A text element can't be colored and isn't offered. #1998 draws a
+  code or flag figure on the numeric ramp, pending the owner.
 - Whether units from Table B are typeset like GRIB's (ADR-0007) or shown as
-  the table spells them.
+  the table spells them. #1998 shows them as the table spells them, pending
+  the owner.
 
 ## When to revisit
 

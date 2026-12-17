@@ -422,6 +422,9 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "ersst/decode_slice/short_slice_indices",
     "ersst/vector_mismatch/past_the_end",
     "ersst/vector_pairing/past_the_end",
+    // A GRIB2 field whose bitmap is short of its grid: `decode`, with the
+    // rule its check enforces in `rule` (#2004).
+    "grib2_rule/0/decode",
     // A HEALPix message whose placement is refused: two damaged (`decode`)
     // and one this build does not place (`unsupported`) (#2119).
     "healpix_refused/0/decode",

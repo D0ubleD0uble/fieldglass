@@ -755,12 +755,21 @@
                 "variable": null
               },
               "description": "Where in the file, as far as the reader and the session know.\nEmpty when read from an error written before it existed."
+            },
+            "rule": {
+              "default": null,
+              "description": "The [`id`](crate::Rule::id) of the rule this refusal cites, to\nlook up in [`rules`](crate::rules); `null` when it cites none\n(ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "code",
             "detail",
-            "location"
+            "location",
+            "rule"
           ],
           "type": "object"
         },

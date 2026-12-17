@@ -813,10 +813,11 @@ export interface DisplayGrid {
 
 export interface FieldglassNative {
   /** `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"`, `"zarr"` (a ZIP
-   *  archive, read as a zipped store) or `"unknown"`, from the bytes alone. */
+   *  archive, read as a zipped store), `"bufr"` (#1998) or `"unknown"`, from
+   *  the bytes alone. */
   detectBytes(bytes: Uint8Array): string;
-  /** Open a GRIB1, GRIB2, NetCDF or GeoTIFF file, or a zipped Zarr store
-   *  (`.zarr.zip`, #2066), from its bytes; the format is detected.
+  /** Open a GRIB1, GRIB2, NetCDF, GeoTIFF or BUFR file, or a zipped Zarr
+   *  store (`.zarr.zip`, #2066), from its bytes; the format is detected.
    *  Throws with `code: "unsupported_format"` for anything else. */
   open(bytes: Uint8Array): Handle;
   /** Open the Zarr store rooted at the directory `path` (#659). Throws when the
@@ -860,6 +861,39 @@ export interface FieldglassNative {
   pngWithView(png: Uint8Array, view: ViewSpec): Uint8Array;
   /** The view a PNG carries, or `null` for none. */
   viewInPng(png: Uint8Array): ViewSpec | null;
+  /** A BUFR file's points placed and colored for the station map (#1998),
+   *  on the raster `options` gives a lat/lon grid around them. Colors are
+   *  the API's color range and palette over the present values, as a
+   *  field's cells take them. A globe, polar view or world map given no
+   *  center is centered on the points. Throws `invalid_option` for columns
+   *  of different lengths or an option a field's render refuses. */
+  pointsMap(points: MapPoints, options: RenderOptions): PointsMap;
+  /** Polylines projected onto the raster `pointsMap` draws the same points
+   *  on with the same options (#1998). */
+  projectPointsOverlay(points: MapPoints, options: RenderOptions, lines: Polylines): ProjectedOverlay;
+}
+
+/** The points a station map draws (#1998): one latitude, longitude and
+ *  value each, the value `NaN` for none. */
+export interface MapPoints {
+  lat: Float64Array;
+  lon: Float64Array;
+  values: Float64Array;
+}
+
+/** A station map from {@link FieldglassNative.pointsMap} (#1998). */
+export interface PointsMap {
+  width: number;
+  height: number;
+  /** Each point's column on the raster, in the order given; `NaN` for one
+   *  the projection can't place or that falls off the raster. */
+  x: Float64Array;
+  /** Each point's row from the top; `NaN` where `x` is. */
+  y: Float64Array;
+  /** Four bytes a point; alpha 0 for a point with no value. */
+  rgba: Uint8Array;
+  /** The range the points were colored over, counted over the points. */
+  range: ColorRange;
 }
 
 let cached: FieldglassNative | undefined;

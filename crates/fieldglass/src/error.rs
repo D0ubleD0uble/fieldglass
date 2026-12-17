@@ -56,6 +56,13 @@ pub enum Error {
         /// Empty when read from an error written before it existed.
         #[serde(default)]
         location: ErrorLocation,
+        /// The [`id`](crate::Rule::id) of the rule this refusal cites, to
+        /// look up in [`rules`](crate::rules); `null` when it cites none
+        /// (ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).
+        // Boxed, one pointer wide, so `Error` stays within clippy's
+        // 128-byte `result_large_err` limit where a `String` would not.
+        #[serde(default)]
+        rule: Option<Box<String>>,
         /// The reader's error itself, for
         /// [`source`](std::error::Error::source). Not on the wire: a host
         /// carries [`detail`](Self::Decode::detail) and its own `cause`.
@@ -453,6 +460,7 @@ impl Error {
         Self::Decode {
             detail: detail.into(),
             location: ErrorLocation::default(),
+            rule: None,
             cause: Cause::default(),
         }
     }
@@ -613,6 +621,17 @@ impl Error {
     pub fn range_refusal(&self) -> Option<&crate::api::RangeRefusal> {
         match self {
             Self::InvalidOption { range_refusal, .. } => range_refusal.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The [`id`](crate::Rule::id) of the rule a `decode` error's check
+    /// enforces, when the check names one (ADR-0022): the rule the `fatal`
+    /// [`Finding::refused`](crate::Finding::refused) builds from it cites.
+    #[must_use]
+    pub fn rule(&self) -> Option<&str> {
+        match self {
+            Self::Decode { rule, .. } => rule.as_deref().map(String::as_str),
             _ => None,
         }
     }
@@ -906,6 +925,7 @@ impl From<FieldglassError> for Error {
     fn from(e: FieldglassError) -> Self {
         // The place is lifted out into `location`, and the error behind it is
         // the source, so neither is said twice (#1072).
+        let rule = e.rule().map(|r| Box::new(r.id().to_string()));
         let (place, kind) = e.into_parts();
         let location = ErrorLocation::from(place);
         // A short read keeps its shape across the boundary. Folding it into
@@ -949,6 +969,7 @@ impl From<FieldglassError> for Error {
             other => Self::Decode {
                 detail: other.to_string(),
                 location,
+                rule,
                 cause: Cause(Some(Arc::new(other))),
             },
         }

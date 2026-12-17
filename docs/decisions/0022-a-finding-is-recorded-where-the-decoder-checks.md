@@ -1,10 +1,9 @@
 # 0022 — A finding is recorded where the decoder checks
 
 **Status:** Proposed, 2026-12-14. #2003, part of the format validator epic
-#1971. Decision 4, decoder mode rather than a separate pass, waits for the
-owner's confirmation on #1971 before the GRIB2 rules (#2004) start. The
-other decisions are this design's, built in the same pull request, for the
-owner to judge.
+#1971. Decision 4, decoder mode rather than a separate pass, is accepted
+(owner, 2026-12-16, on #1971). The other decisions are this design's, built
+in the same pull request, for the owner to judge on #2003.
 
 ## Context
 
@@ -163,7 +162,7 @@ so each reader maps its own actions onto them with an exhaustive match in
 its own crate (GeoTIFF's `Action::reader_action`), and the umbrella never
 matches another crate's enum.
 
-### 4. Decoder mode, not a separate pass (owner to confirm)
+### 4. Decoder mode, not a separate pass (confirmed: owner, 2026-12-16, on #1971)
 
 The real choice is narrower than "in the decoder or beside it". Repairs
 are recorded inside the decoder, always, because there is nowhere else to
@@ -371,7 +370,14 @@ Each later step adds to that and changes none of it:
 ## Not settled here
 
 - The entry point for a file a `Session` can't open (a free function over
-  bytes, or a `Session` opened in a validating mode): #2004 picks one.
+  bytes, or a `Session` opened in a validating mode): #2004 picks one. It
+  picked a free function, `fieldglass::validate_grib2(bytes)` over
+  `Grib2Reader::validate`; a normal open is unchanged and still refuses a
+  file at its first bad message. The GRIB2 rules' known divergences from
+  eccodes 2.34.1 (a repeat beginning at §5, a stale §5 count of values, a
+  §3 point count that is not Ni × Nj, which eccodes decodes and the reader
+  refuses, and a §7 running into the `7777`) are recorded with their committed cases in
+  `crates/fieldglass-grib2/tests/fixtures/NOTICE.md`.
 - Whether a host shows a `suspicious` finding by default.
 - Whether 100 findings of a rule is the right cap. It is one constant, and
   its doc says it may change in any release.
