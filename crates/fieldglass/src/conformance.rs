@@ -286,6 +286,14 @@ pub enum Op {
     /// it: one element at every report with a position (#1997). Bound as
     /// `points(request)`.
     Points,
+    /// [`Session::vectors_lonlat`] of [`Args::vector_pair`]: arrows from two
+    /// fields over an optional third, with the frame they were read in and
+    /// their pairing, or the refusal of a pair on two grids, a `u` off the
+    /// map's grid, or a pair in two frames (#2201). Bound as
+    /// `vectorsLonLat(pair)` in the browser; the Node addon draws the same
+    /// pair with `projectVectors`, and is compared on its frame, pairing and
+    /// refusals.
+    Vectors,
 }
 
 /// Everything a runner needs to reproduce one call.
@@ -432,6 +440,10 @@ pub struct Args {
     /// out of a case that sends none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub points: Option<Value>,
+    /// The pair [`Op::Vectors`] draws (#2201). Left out of a case that draws
+    /// none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vector_pair: Option<crate::VectorPair>,
 }
 
 /// One case: an operation on a fixture, and what it produced.
@@ -1992,6 +2004,104 @@ pub fn cases() -> Vec<Case> {
                 ..Args::default()
             },
         });
+    }
+
+    // Arrows from two fields (#2201): the operation that runs the alignment
+    // checks, reads the frame and reports the pairing, over the two built
+    // wind fixtures (`tools/build_conformance_uv_fixtures.py`). In
+    // `uv_frames.grib2`, 0 and 1 are a grid-relative u and v on the eta
+    // Lambert grid, 2 a v on it that states earth-relative components, and 3 a
+    // message on another grid. In `uv_lambert.nc` the variables are listed
+    // `gx` (`x_wind`), `gy` (`y_wind`), `ue` (`eastward_wind`), `vn`
+    // (`northward_wind`) and `far`, on axes of its own. A field of the other
+    // addressing is not a case: each host names its own call in the refusal
+    // (`vectorsLonLat`, `projectVectors`), so the two cannot agree on it.
+    {
+        use crate::{ComponentFrame, GridField, SliceRequest, VectorPair};
+        let frames = "fieldglass/tests/fixtures/uv_frames.grib2".to_string();
+        let lambert = "fieldglass/tests/fixtures/uv_lambert.nc".to_string();
+        let m = GridField::message;
+        let var = |i: u32| GridField::slice(SliceRequest::new(i, 0, 1, vec![0, 0]));
+        let grid = VectorPair::new(m(0), m(1)).with_spacing(16);
+        let x_wind = VectorPair::new(var(0), var(1)).with_spacing(1);
+        let pairs = [
+            (&frames, "uv_frames_grib2", "grid_pair", grid.clone()),
+            (
+                &frames,
+                "uv_frames_grib2",
+                "asked_earth_relative",
+                grid.clone()
+                    .with_component_frame(ComponentFrame::EarthRelative),
+            ),
+            (
+                &frames,
+                "uv_frames_grib2",
+                "over_its_grid",
+                grid.clone().with_over(m(2)),
+            ),
+            (
+                &frames,
+                "uv_frames_grib2",
+                "over_refused",
+                grid.with_over(m(3)),
+            ),
+            (
+                &frames,
+                "uv_frames_grib2",
+                "two_grids",
+                VectorPair::new(m(0), m(3)),
+            ),
+            (
+                &frames,
+                "uv_frames_grib2",
+                "two_frames",
+                VectorPair::new(m(0), m(2)),
+            ),
+            (
+                &frames,
+                "uv_frames_grib2",
+                "two_frames_asked_one",
+                VectorPair::new(m(0), m(2)).with_component_frame(ComponentFrame::GridRelative),
+            ),
+            (&lambert, "uv_lambert", "x_wind", x_wind.clone()),
+            (
+                &lambert,
+                "uv_lambert",
+                "eastward_wind",
+                VectorPair::new(var(2), var(3)).with_spacing(1),
+            ),
+            (
+                &lambert,
+                "uv_lambert",
+                "x_wind_asked_earth_relative",
+                x_wind
+                    .clone()
+                    .with_component_frame(ComponentFrame::EarthRelative),
+            ),
+            (
+                &lambert,
+                "uv_lambert",
+                "two_frames",
+                VectorPair::new(var(0), var(3)),
+            ),
+            (
+                &lambert,
+                "uv_lambert",
+                "over_refused",
+                x_wind.with_over(var(4)),
+            ),
+        ];
+        for (fixture, tag, name, pair) in pairs {
+            out.push(Case {
+                id: format!("{tag}/vectors/{name}"),
+                fixture: fixture.clone(),
+                op: Op::Vectors,
+                args: Args {
+                    vector_pair: Some(pair),
+                    ..Args::default()
+                },
+            });
+        }
     }
 
     // The hours of a message where they are not its lead in hours as written
@@ -3917,6 +4027,21 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
             value_of(&session.report(case.args.index, subset)?)
         }
         Op::ReportElements => value_of(&session.report_elements()?),
+        Op::Vectors => {
+            let pair = case.args.vector_pair.as_ref().ok_or_else(|| {
+                Error::invalid_option("a vectors case states its pair".to_string())
+            })?;
+            let arrows = session.vectors_lonlat(pair)?;
+            json!({
+                "arrows": arrows
+                    .arrows()
+                    .iter()
+                    .map(|a| a.iter().map(|&x| real(Some(x))).collect::<Vec<_>>())
+                    .collect::<Vec<_>>(),
+                "componentFrame": value_of(&arrows.component_frame()),
+                "pairing": value_of(&arrows.pairing()),
+            })
+        }
         Op::FeatureTypes => value_of(&session.feature_types()?),
         Op::Points => {
             // Read as a host's binding reads what its caller sent: a key it

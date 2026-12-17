@@ -466,10 +466,19 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // A slice of a variable stored through a filter this build does not
     // decode, which its `unreadable` names (#1136).
     "unreadable/decode_slice",
+    // Arrows refused (#2201): a pair on two grids, a u off the map's grid, and
+    // a pair in two frames, asked for one or not; the NetCDF pair's two are
+    // below, in order.
+    "uv_frames_grib2/vectors/over_refused",
+    "uv_frames_grib2/vectors/two_frames",
+    "uv_frames_grib2/vectors/two_frames_asked_one",
+    "uv_frames_grib2/vectors/two_grids",
     "uv_grib1/vector_pairing/past_the_end",
     "uv_grib1/vector_pairing/u_past_the_end",
     "uv_grib2/vector_pairing/past_the_end",
     "uv_grib2/vector_pairing/u_past_the_end",
+    "uv_lambert/vectors/over_refused",
+    "uv_lambert/vectors/two_frames",
     // A vector mismatch asked past the end of either file, on either side
     // (#1140).
     "uv_mismatch_grib1/vector_mismatch/past_the_end",

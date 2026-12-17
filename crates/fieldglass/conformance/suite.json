@@ -52911,6 +52911,1534 @@
       }
     },
     {
+      "id": "uv_frames_grib2/vectors/grid_pair",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 1,
+          "over": null,
+          "spacing": 16,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "arrows": [
+          [
+            -133.459,
+            12.190000000000017,
+            68874.52960550788,
+            125670.41397886784
+          ],
+          [
+            -122.00072705961696,
+            14.934032771948065,
+            79401.57165247855,
+            119612.70445532246
+          ],
+          [
+            -110.13875503624479,
+            16.723128897642546,
+            89522.78412553985,
+            112157.07993886068
+          ],
+          [
+            -98.04000102937454,
+            17.50004541332792,
+            99075.69823187032,
+            103625.25161304731
+          ],
+          [
+            -85.89275296937404,
+            17.240414485225504,
+            108086.24163688121,
+            94449.17356342367
+          ],
+          [
+            -73.88982892695907,
+            15.952343844140513,
+            116026.3659273433,
+            84515.0188528301
+          ],
+          [
+            -137.0205042985172,
+            23.26832146480539,
+            66070.00774572283,
+            128327.93057039501
+          ],
+          [
+            -124.58141280114694,
+            26.32337674504756,
+            77825.49795804748,
+            122167.72535159173
+          ],
+          [
+            -111.61634934205733,
+            28.306665583702,
+            88710.20978929856,
+            113634.51331852764
+          ],
+          [
+            -98.33945869185044,
+            29.16570051570497,
+            98831.89186010287,
+            103824.61612427437
+          ],
+          [
+            -84.99839739794567,
+            28.87877885547803,
+            109002.58999647027,
+            93999.77628729443
+          ],
+          [
+            -71.84800790809544,
+            27.453076673005903,
+            118180.46003858226,
+            83416.00839808302
+          ],
+          [
+            -141.28069871250358,
+            34.30656390448286,
+            61694.74284142358,
+            129686.40524638895
+          ],
+          [
+            -127.69696921583238,
+            37.60511807498602,
+            74899.77332186945,
+            123761.55024211913
+          ],
+          [
+            -113.4116124080731,
+            39.73445409190688,
+            87635.79438539251,
+            115375.74591066012
+          ],
+          [
+            -98.70434321551102,
+            40.65369861380271,
+            97731.48932544782,
+            103223.47816378732
+          ],
+          [
+            -83.90969183779288,
+            40.34687482112219,
+            109300.95965076752,
+            92737.20152895112
+          ],
+          [
+            -69.3741225955211,
+            38.81919938570283,
+            119525.95498014263,
+            81139.43735376108
+          ],
+          [
+            -146.45601382580674,
+            44.86308932971483,
+            56082.54886626886,
+            130508.00822425637
+          ],
+          [
+            -131.52830220448902,
+            48.31607301422926,
+            70296.35558761154,
+            123930.3893284455
+          ],
+          [
+            -115.6384328117847,
+            50.5302228311624,
+            84698.98639916997,
+            115396.0517130167
+          ],
+          [
+            -99.15871883823053,
+            51.48234501101636,
+            98352.89579536201,
+            104579.59782226483
+          ],
+          [
+            -82.5557636296104,
+            51.164801809833186,
+            110409.71281305238,
+            91797.51215876878
+          ],
+          [
+            -66.31712758559809,
+            49.57997904906465,
+            120337.941591505,
+            77786.05206281859
+          ],
+          [
+            -152.8554590653166,
+            54.53580347759671,
+            48480.38011224816,
+            129926.08554933044
+          ],
+          [
+            -136.3451893591165,
+            58.04797476548703,
+            63971.01620462829,
+            123122.88872401907
+          ],
+          [
+            -118.47189643697044,
+            60.283107617528366,
+            81642.27728865693,
+            116442.10373023174
+          ],
+          [
+            -99.74009454624786,
+            61.23998887015145,
+            98179.45576437165,
+            105330.92952125595
+          ],
+          [
+            -80.82665615205093,
+            60.921149350484065,
+            110647.81307275794,
+            89545.01138654244
+          ],
+          [
+            -62.44788938654142,
+            59.325534490832915,
+            122941.86481547629,
+            74407.75716075007
+          ]
+        ],
+        "componentFrame": "grid_relative",
+        "pairing": "recognized"
+      }
+    },
+    {
+      "id": "uv_frames_grib2/vectors/asked_earth_relative",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 1,
+          "over": null,
+          "spacing": 16,
+          "componentFrame": "earth_relative"
+        }
+      },
+      "expect": {
+        "arrows": [
+          [
+            -133.459,
+            12.190000000000017,
+            101333.0,
+            101333.0
+          ],
+          [
+            -122.00072705961696,
+            14.934032771948065,
+            101518.0,
+            101518.0
+          ],
+          [
+            -110.13875503624479,
+            16.723128897642546,
+            101473.0,
+            101473.0
+          ],
+          [
+            -98.04000102937454,
+            17.50004541332792,
+            101376.0,
+            101376.0
+          ],
+          [
+            -85.89275296937404,
+            17.240414485225504,
+            101497.0,
+            101497.0
+          ],
+          [
+            -73.88982892695907,
+            15.952343844140513,
+            101501.0,
+            101501.0
+          ],
+          [
+            -137.0205042985172,
+            23.26832146480539,
+            102062.0,
+            102062.0
+          ],
+          [
+            -124.58141280114694,
+            26.32337674504756,
+            102425.0,
+            102425.0
+          ],
+          [
+            -111.61634934205733,
+            28.306665583702,
+            101937.0,
+            101937.0
+          ],
+          [
+            -98.33945869185044,
+            29.16570051570497,
+            101359.0,
+            101359.0
+          ],
+          [
+            -84.99839739794567,
+            28.87877885547803,
+            101778.0,
+            101778.0
+          ],
+          [
+            -71.84800790809544,
+            27.453076673005903,
+            102286.0,
+            102286.0
+          ],
+          [
+            -141.28069871250358,
+            34.30656390448286,
+            101550.0,
+            101550.0
+          ],
+          [
+            -127.69696921583238,
+            37.60511807498602,
+            102291.0,
+            102291.0
+          ],
+          [
+            -113.4116124080731,
+            39.73445409190688,
+            102449.0,
+            102449.0
+          ],
+          [
+            -98.70434321551102,
+            40.65369861380271,
+            100515.0,
+            100515.0
+          ],
+          [
+            -83.90969183779288,
+            40.34687482112219,
+            101358.0,
+            101358.0
+          ],
+          [
+            -69.3741225955211,
+            38.81919938570283,
+            102152.0,
+            102152.0
+          ],
+          [
+            -146.45601382580674,
+            44.86308932971483,
+            100443.0,
+            100443.0
+          ],
+          [
+            -131.52830220448902,
+            48.31607301422926,
+            100748.0,
+            100748.0
+          ],
+          [
+            -115.6384328117847,
+            50.5302228311624,
+            101218.0,
+            101218.0
+          ],
+          [
+            -99.15871883823053,
+            51.48234501101636,
+            101514.0,
+            101514.0
+          ],
+          [
+            -82.5557636296104,
+            51.164801809833186,
+            101531.0,
+            101531.0
+          ],
+          [
+            -66.31712758559809,
+            49.57997904906465,
+            101321.0,
+            101321.0
+          ],
+          [
+            -152.8554590653166,
+            54.53580347759671,
+            98059.0,
+            98059.0
+          ],
+          [
+            -136.3451893591165,
+            58.04797476548703,
+            98111.0,
+            98111.0
+          ],
+          [
+            -118.47189643697044,
+            60.283107617528366,
+            100559.0,
+            100559.0
+          ],
+          [
+            -99.74009454624786,
+            61.23998887015145,
+            101818.0,
+            101818.0
+          ],
+          [
+            -80.82665615205093,
+            60.921149350484065,
+            100651.0,
+            100651.0
+          ],
+          [
+            -62.44788938654142,
+            59.325534490832915,
+            101615.0,
+            101615.0
+          ]
+        ],
+        "componentFrame": "earth_relative",
+        "pairing": "recognized"
+      }
+    },
+    {
+      "id": "uv_frames_grib2/vectors/over_its_grid",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 1,
+          "over": 2,
+          "spacing": 16,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "arrows": [
+          [
+            -133.459,
+            12.190000000000017,
+            68874.52960550788,
+            125670.41397886784
+          ],
+          [
+            -122.00072705961696,
+            14.934032771948065,
+            79401.57165247855,
+            119612.70445532246
+          ],
+          [
+            -110.13875503624479,
+            16.723128897642546,
+            89522.78412553985,
+            112157.07993886068
+          ],
+          [
+            -98.04000102937454,
+            17.50004541332792,
+            99075.69823187032,
+            103625.25161304731
+          ],
+          [
+            -85.89275296937404,
+            17.240414485225504,
+            108086.24163688121,
+            94449.17356342367
+          ],
+          [
+            -73.88982892695907,
+            15.952343844140513,
+            116026.3659273433,
+            84515.0188528301
+          ],
+          [
+            -137.0205042985172,
+            23.26832146480539,
+            66070.00774572283,
+            128327.93057039501
+          ],
+          [
+            -124.58141280114694,
+            26.32337674504756,
+            77825.49795804748,
+            122167.72535159173
+          ],
+          [
+            -111.61634934205733,
+            28.306665583702,
+            88710.20978929856,
+            113634.51331852764
+          ],
+          [
+            -98.33945869185044,
+            29.16570051570497,
+            98831.89186010287,
+            103824.61612427437
+          ],
+          [
+            -84.99839739794567,
+            28.87877885547803,
+            109002.58999647027,
+            93999.77628729443
+          ],
+          [
+            -71.84800790809544,
+            27.453076673005903,
+            118180.46003858226,
+            83416.00839808302
+          ],
+          [
+            -141.28069871250358,
+            34.30656390448286,
+            61694.74284142358,
+            129686.40524638895
+          ],
+          [
+            -127.69696921583238,
+            37.60511807498602,
+            74899.77332186945,
+            123761.55024211913
+          ],
+          [
+            -113.4116124080731,
+            39.73445409190688,
+            87635.79438539251,
+            115375.74591066012
+          ],
+          [
+            -98.70434321551102,
+            40.65369861380271,
+            97731.48932544782,
+            103223.47816378732
+          ],
+          [
+            -83.90969183779288,
+            40.34687482112219,
+            109300.95965076752,
+            92737.20152895112
+          ],
+          [
+            -69.3741225955211,
+            38.81919938570283,
+            119525.95498014263,
+            81139.43735376108
+          ],
+          [
+            -146.45601382580674,
+            44.86308932971483,
+            56082.54886626886,
+            130508.00822425637
+          ],
+          [
+            -131.52830220448902,
+            48.31607301422926,
+            70296.35558761154,
+            123930.3893284455
+          ],
+          [
+            -115.6384328117847,
+            50.5302228311624,
+            84698.98639916997,
+            115396.0517130167
+          ],
+          [
+            -99.15871883823053,
+            51.48234501101636,
+            98352.89579536201,
+            104579.59782226483
+          ],
+          [
+            -82.5557636296104,
+            51.164801809833186,
+            110409.71281305238,
+            91797.51215876878
+          ],
+          [
+            -66.31712758559809,
+            49.57997904906465,
+            120337.941591505,
+            77786.05206281859
+          ],
+          [
+            -152.8554590653166,
+            54.53580347759671,
+            48480.38011224816,
+            129926.08554933044
+          ],
+          [
+            -136.3451893591165,
+            58.04797476548703,
+            63971.01620462829,
+            123122.88872401907
+          ],
+          [
+            -118.47189643697044,
+            60.283107617528366,
+            81642.27728865693,
+            116442.10373023174
+          ],
+          [
+            -99.74009454624786,
+            61.23998887015145,
+            98179.45576437165,
+            105330.92952125595
+          ],
+          [
+            -80.82665615205093,
+            60.921149350484065,
+            110647.81307275794,
+            89545.01138654244
+          ],
+          [
+            -62.44788938654142,
+            59.325534490832915,
+            122941.86481547629,
+            74407.75716075007
+          ]
+        ],
+        "componentFrame": "grid_relative",
+        "pairing": "recognized"
+      }
+    },
+    {
+      "id": "uv_frames_grib2/vectors/over_refused",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 1,
+          "over": 3,
+          "spacing": 16,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "uv_frames_grib2/vectors/two_grids",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 3,
+          "over": null,
+          "spacing": null,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "uv_frames_grib2/vectors/two_frames",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 2,
+          "over": null,
+          "spacing": null,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "uv_frames_grib2/vectors/two_frames_asked_one",
+      "fixture": "fieldglass/tests/fixtures/uv_frames.grib2",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": 0,
+          "v": 2,
+          "over": null,
+          "spacing": null,
+          "componentFrame": "grid_relative"
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "uv_lambert/vectors/x_wind",
+      "fixture": "fieldglass/tests/fixtures/uv_lambert.nc",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": {
+            "variable": 0,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "v": {
+            "variable": 1,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "over": null,
+          "spacing": 1,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "arrows": [
+          [
+            -102.67261162213379,
+            37.14651048782803,
+            9.980590331635424,
+            0.6227492529626173
+          ],
+          [
+            -91.32738837786624,
+            37.14651048782803,
+            9.980590331635424,
+            -0.622749252962605
+          ],
+          [
+            -80.15561898366934,
+            36.02807983932648,
+            9.828708540807652,
+            -1.8429564346057399
+          ],
+          [
+            -69.47392439227784,
+            33.84443157636963,
+            9.541888516220618,
+            -2.992050057070748
+          ],
+          [
+            -103.48044222578717,
+            46.1500416223506,
+            9.974840730140336,
+            0.7089093089623171
+          ],
+          [
+            -90.51955777421287,
+            46.1500416223506,
+            9.974840730140336,
+            -0.7089093089623137
+          ],
+          [
+            -77.8157985226714,
+            44.882636459585214,
+            9.780103190806079,
+            -2.0855650498569354
+          ],
+          [
+            -65.82597723521772,
+            42.41203115725789,
+            9.42224291363554,
+            -3.349826633789406
+          ],
+          [
+            -104.55594640634841,
+            54.9629048503629,
+            9.96412905911592,
+            0.8462458822834331
+          ],
+          [
+            -89.44405359365163,
+            54.9629048503629,
+            9.96412905911592,
+            -0.8462458822834252
+          ],
+          [
+            -74.73616424607674,
+            53.537257666232136,
+            9.69140077056654,
+            -2.4651067125506483
+          ],
+          [
+            -61.12120034004012,
+            50.76522826948642,
+            9.211736349266307,
+            -3.8915181396989347
+          ]
+        ],
+        "componentFrame": "grid_relative",
+        "pairing": "recognized"
+      }
+    },
+    {
+      "id": "uv_lambert/vectors/eastward_wind",
+      "fixture": "fieldglass/tests/fixtures/uv_lambert.nc",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": {
+            "variable": 2,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "v": {
+            "variable": 3,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "over": null,
+          "spacing": 1,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "arrows": [
+          [
+            -102.67261162213379,
+            37.14651048782803,
+            10.0,
+            0.0
+          ],
+          [
+            -91.32738837786624,
+            37.14651048782803,
+            10.0,
+            0.0
+          ],
+          [
+            -80.15561898366934,
+            36.02807983932648,
+            10.0,
+            0.0
+          ],
+          [
+            -69.47392439227784,
+            33.84443157636963,
+            10.0,
+            0.0
+          ],
+          [
+            -103.48044222578717,
+            46.1500416223506,
+            10.0,
+            0.0
+          ],
+          [
+            -90.51955777421287,
+            46.1500416223506,
+            10.0,
+            0.0
+          ],
+          [
+            -77.8157985226714,
+            44.882636459585214,
+            10.0,
+            0.0
+          ],
+          [
+            -65.82597723521772,
+            42.41203115725789,
+            10.0,
+            0.0
+          ],
+          [
+            -104.55594640634841,
+            54.9629048503629,
+            10.0,
+            0.0
+          ],
+          [
+            -89.44405359365163,
+            54.9629048503629,
+            10.0,
+            0.0
+          ],
+          [
+            -74.73616424607674,
+            53.537257666232136,
+            10.0,
+            0.0
+          ],
+          [
+            -61.12120034004012,
+            50.76522826948642,
+            10.0,
+            0.0
+          ]
+        ],
+        "componentFrame": "earth_relative",
+        "pairing": "recognized"
+      }
+    },
+    {
+      "id": "uv_lambert/vectors/x_wind_asked_earth_relative",
+      "fixture": "fieldglass/tests/fixtures/uv_lambert.nc",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": {
+            "variable": 0,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "v": {
+            "variable": 1,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "over": null,
+          "spacing": 1,
+          "componentFrame": "earth_relative"
+        }
+      },
+      "expect": {
+        "arrows": [
+          [
+            -102.67261162213379,
+            37.14651048782803,
+            10.0,
+            0.0
+          ],
+          [
+            -91.32738837786624,
+            37.14651048782803,
+            10.0,
+            0.0
+          ],
+          [
+            -80.15561898366934,
+            36.02807983932648,
+            10.0,
+            0.0
+          ],
+          [
+            -69.47392439227784,
+            33.84443157636963,
+            10.0,
+            0.0
+          ],
+          [
+            -103.48044222578717,
+            46.1500416223506,
+            10.0,
+            0.0
+          ],
+          [
+            -90.51955777421287,
+            46.1500416223506,
+            10.0,
+            0.0
+          ],
+          [
+            -77.8157985226714,
+            44.882636459585214,
+            10.0,
+            0.0
+          ],
+          [
+            -65.82597723521772,
+            42.41203115725789,
+            10.0,
+            0.0
+          ],
+          [
+            -104.55594640634841,
+            54.9629048503629,
+            10.0,
+            0.0
+          ],
+          [
+            -89.44405359365163,
+            54.9629048503629,
+            10.0,
+            0.0
+          ],
+          [
+            -74.73616424607674,
+            53.537257666232136,
+            10.0,
+            0.0
+          ],
+          [
+            -61.12120034004012,
+            50.76522826948642,
+            10.0,
+            0.0
+          ]
+        ],
+        "componentFrame": "earth_relative",
+        "pairing": "recognized"
+      }
+    },
+    {
+      "id": "uv_lambert/vectors/two_frames",
+      "fixture": "fieldglass/tests/fixtures/uv_lambert.nc",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": {
+            "variable": 0,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "v": {
+            "variable": 3,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "over": null,
+          "spacing": null,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
+      "id": "uv_lambert/vectors/over_refused",
+      "fixture": "fieldglass/tests/fixtures/uv_lambert.nc",
+      "op": "vectors",
+      "args": {
+        "index": 0,
+        "attach": null,
+        "indexV": 0,
+        "truncate": null,
+        "shortRead": null,
+        "dtype": null,
+        "resampling": null,
+        "bounds": null,
+        "width": null,
+        "height": null,
+        "colormap": null,
+        "colormapTable": null,
+        "reversed": null,
+        "scale": null,
+        "rangeMin": null,
+        "rangeMax": null,
+        "orientation": null,
+        "lat": null,
+        "lon": null,
+        "levels": null,
+        "combineOp": null,
+        "variable": null,
+        "yDim": null,
+        "xDim": null,
+        "sliceIndices": null,
+        "alongDim": null,
+        "reduction": null,
+        "fullStats": null,
+        "decodeOptions": null,
+        "closed": null,
+        "filter": null,
+        "name": null,
+        "vectorPair": {
+          "u": {
+            "variable": 0,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "v": {
+            "variable": 1,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "over": {
+            "variable": 4,
+            "yDim": 0,
+            "xDim": 1,
+            "sliceIndices": [
+              0,
+              0
+            ]
+          },
+          "spacing": 1,
+          "componentFrame": null
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported",
+          "hasHelp": false,
+          "hasMessage": true,
+          "location": {
+            "byteOffset": null,
+            "fieldInMessage": null,
+            "messageIndex": null,
+            "section": null,
+            "template": null,
+            "variable": null
+          },
+          "rangeRefusal": null
+        }
+      }
+    },
+    {
       "id": "lead_hours/analysis/message",
       "fixture": "fieldglass/tests/fixtures/lead_hours.grib1",
       "op": "message",

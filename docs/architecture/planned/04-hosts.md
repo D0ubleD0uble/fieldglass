@@ -117,9 +117,9 @@ then waits one turn of the event loop and runs the call; an abort before the
 work starts rejects with `signal.reason` and the work never runs, and an
 abort after it started changes nothing. Its twins are `decodeAsync`,
 `decodeSliceAsync`, `decodeLineAsync`, `decodeDisplayAsync`, `warpAsync`,
-`warpDisplayAsync`, `renderAsync`, `renderDisplayAsync`, `contoursAsync` and
-`contoursLonLatAsync`, and in the full entry `decodeWindowAsync` and the
-five BUFR reads' twins. The handle and each field hold their value behind a
+`warpDisplayAsync`, `renderAsync`, `renderDisplayAsync`, `contoursAsync`,
+`contoursLonLatAsync` and `vectorsLonLatAsync`, and in the full entry
+`decodeWindowAsync` and the five BUFR reads' twins. The handle and each field hold their value behind a
 shared cell, and the call keeps its own reference: a `close()` while a twin
 waits empties the cell, so the call rejects with `closed`, and `free()`
 meanwhile lets go of the caller's reference only, so the call settles with

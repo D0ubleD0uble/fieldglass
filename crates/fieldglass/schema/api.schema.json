@@ -1629,6 +1629,21 @@
       ],
       "type": "object"
     },
+    "GridField": {
+      "anyOf": [
+        {
+          "description": "A message, by its index.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/SliceRequest",
+          "description": "A slice of a variable."
+        }
+      ],
+      "description": "One field of a container, as a vector operation names it: a message of a\nGRIB file, or one slice of a variable of a NetCDF file, a Zarr store or a\nGeoTIFF (#2201).\n\nOn the wire it is what each holds: a message index, or a slice object\n`{ variable, yDim, xDim, sliceIndices }`. Anything else is refused. The\ntwo JavaScript hosts read it themselves, so their refusals name the\nfield; serde's, for a Rust caller reading JSON, says only that neither\nform matched."
+    },
     "GridSupport": {
       "description": "Which of the operations that need a position for each grid point this\ngrid takes (#945), whether its warp can blend cells (#1225), and\nwhether its cells as stored are a picture of it (#2083).\n\nThe answers are the umbrella's own gates, asked ahead of time:\n`contours` is whether `render::contour_polylines` would draw this grid,\n`vectors` whether `render::vector_polylines` would, `long_csv` whether\n`render::field_csv` would write its `\"long\"` layout, and `zonal_mean`\nwhether `render::zonal_mean` would average it. `bilinear` is the\nwarp's own rule (`Resampling::from_grid` over the geometry's\n`resampling()`) for a geometry that places something, and\n`source_view` whether `Session::render` would paint it. So a host can\ndisable an offer with a reason instead of making the call and showing\nthe refusal, and it needs no list of grid families to do so.\n\n**Not derivable from [`Placement`] or\n[`Georef::reprojectable`].** A full-disc space view is placed and\nreprojects, and none of its point operations is taken, whatever its\nextent: a satellite sector wholly on the Earth is refused as well as a\nfull disc, because a space view has no forward map yet (the operations\nare not available for it), not because any of its points lacks a\nposition. A lat/lon grid\nscanned east to west does not reproject and takes all four point\noperations. A rotated\nor projected grid takes contours, arrows and the long CSV, and no\nzonal mean, because its rows are not circles of latitude.\n\n`contours` and `vectors` also need cells to join: a grid with a single\nrow or column (a NetCDF slice on an axis of length one, a one-row\nlat/lon message, a lookup grid that is a list of cells) has positions\nand no neighbors, so both are `false` and `long_csv` is not.\n\nEach answer is about the grid alone. A call can still be refused for\nits other inputs: a u and a v that do not line up, values of the wrong\nlength.",
       "properties": {
@@ -2348,6 +2363,38 @@
       "required": [
         "value",
         "segments"
+      ],
+      "type": "object"
+    },
+    "LonLatVectors": {
+      "description": "Arrows placed on the Earth, for a host that draws them with its own map\n(#2201): what [`Session::vectors_lonlat`] returns.",
+      "properties": {
+        "arrows": {
+          "description": "One `[lon, lat, eastward, northward]` per arrow: where it starts, its\nlongitude in `[-180, 180]`, and the flow there as east and north\ncomponents in the field's own units, turned from the grid's axes for\na grid-relative pair. In row order of the cells sampled.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "componentFrame": {
+          "$ref": "#/$defs/ComponentFrame",
+          "description": "The frame the components were read in. A grid-relative pair's arrows\nhave been turned to east and north, and a host may say so."
+        },
+        "pairing": {
+          "$ref": "#/$defs/VectorPairing",
+          "description": "Whether the two are the components of one vector. The arrows are drawn\nwhichever it is."
+        }
+      },
+      "required": [
+        "arrows",
+        "componentFrame",
+        "pairing"
       ],
       "type": "object"
     },
@@ -6119,6 +6166,59 @@
       },
       "type": "object"
     },
+    "VectorPair": {
+      "additionalProperties": false,
+      "description": "Two fields drawn as arrows, and how (#2201): `u` and `v`, the two\ncomponents, optionally `over`, the field the map colors, the spacing\nbetween arrows and a component frame that overrides the one the pair\nstates.\n\nThe keys a JavaScript host sends are the Node addon's `projectVectors`\npair, `{ u, v, over?, spacing?, componentFrame? }`, and an unknown one is\nrefused. Build one in Rust with [`VectorPair::new`] and the `with_*`\nsetters.",
+      "properties": {
+        "componentFrame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComponentFrame"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The frame the components are read in, in place of the one the pair\nstates. Left out, the pair's own. An unknown name is refused, with the\nnearest suggested."
+        },
+        "over": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridField"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The field the map colors, which the arrows are drawn over. Given, `u`\nmust line up with it cell for cell."
+        },
+        "spacing": {
+          "default": null,
+          "description": "An arrow every this many cells, along a row and down a column. Left\nout or `0`, about 24 arrows across the grid's long edge.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "u": {
+          "$ref": "#/$defs/GridField",
+          "description": "The eastward component, or the one along the grid's `x` axis."
+        },
+        "v": {
+          "$ref": "#/$defs/GridField",
+          "description": "The northward component, or the one along the grid's `y` axis."
+        }
+      },
+      "required": [
+        "u",
+        "v"
+      ],
+      "type": "object"
+    },
     "VectorPairing": {
       "description": "Whether the u and the v a caller drew arrows from are the two\ncomponents of one vector, read from the parameter each names (#1049):\n[`crate::Session::vector_pairing`]'s answer.\n\nNever a refusal. Arrows are drawn from any two fields on one grid in\none frame, and this is what a host says beside them, so wind speed\npaired with wind direction is drawn and labeled rather than refused.\nThe rule, and every table it covers, is\n[`fieldglass_core::vector_pair`]'s.",
       "oneOf": [
@@ -7138,6 +7238,7 @@
       "Finding",
       "FullDetail",
       "Georef",
+      "GridField",
       "GridSupport",
       "Identification",
       "Isoline",
@@ -7148,6 +7249,7 @@
       "LineRequest",
       "ListedGrid",
       "LonLatIsoline",
+      "LonLatVectors",
       "MessageFilter",
       "MessageFingerprint",
       "MessageIdentity",
@@ -7189,6 +7291,7 @@
       "VariableInfo",
       "VectorMismatch",
       "VectorOptions",
+      "VectorPair",
       "VectorPairing",
       "Vertical",
       "ViewAnimation",
