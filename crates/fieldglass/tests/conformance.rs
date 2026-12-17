@@ -306,12 +306,11 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     // coordinates, coordinates for no field here, one half twice in a file,
     // other values for a half already attached (the same half again is no
     // refusal, #1987), bytes that are no coordinates (junk, GRIB1, a
-    // NetCDF file that is no grid file), another center's, coordinates that
-    // place nothing, and a session over a container of variables (NetCDF,
-    // GeoTIFF). The `grid_file_*` cases are an ICON grid NetCDF file's
-    // (#1988): one for another grid, one with no `clon`, one of another
-    // center.
-    "attach_grid/another_center",
+    // NetCDF file that is no grid file), coordinates that place nothing, and
+    // a session over a container of variables (NetCDF, GeoTIFF). The
+    // `grid_file_*` cases are an ICON grid NetCDF file's (#1988): one for
+    // another grid, one with no `clon`, one of a center other than DWD's,
+    // which a grid file alone is refused for (#2256).
     "attach_grid/geotiff_session",
     "attach_grid/grib1",
     "attach_grid/grid_file_another_center",

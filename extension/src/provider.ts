@@ -19,7 +19,7 @@ import { HandleLeases, HeldHandles } from "./handle-leases";
 import { CODICON_FONT_CSS, codiconContent } from "./codicons";
 import { BufrPages } from "./bufr-page";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, PAGE_SCRIPT_ROOT, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
-import { displayProjectionSummary, gridFamilyName, gridPublishedAt, isUnmodeled, unstructuredGridName } from "./grid-names";
+import { displayProjectionSummary, filesToChoose, gridCoordinates, gridFamilyName, type GridCoordinates, isUnmodeled, unstructuredGridName } from "./grid-names";
 import { gridKey, RememberedGridFiles } from "./grid-files";
 import {
   ATTR_FULL_LIMIT,
@@ -1332,8 +1332,8 @@ export class FieldglassEditorProvider
   }
 
   /** What the editor page says about the grids `document`'s fields wait
-   *  for: each grid's name, where DWD publishes its CLAT and CLON, and the
-   *  files beside the document that disagree. */
+   *  for: each grid's name, what its coordinates are and where DWD
+   *  publishes them, and the files beside the document that disagree. */
   private gridsNeeded(document: FieldglassDocument, messages: MessageListing[] | undefined): GridNeeded[] {
     const grids = new Map<string, GridNeeded>();
     for (const m of messages ?? []) {
@@ -1345,7 +1345,13 @@ export class FieldglassEditorProvider
         known.fields += 1;
         continue;
       }
-      grids.set(k, { name: unstructuredGridName(g), publishedAt: gridPublishedAt(g.model), fields: 1, disagreeing: [] });
+      grids.set(k, {
+        name: unstructuredGridName(g),
+        reference: g.numberOfGridInReference,
+        coordinates: gridCoordinates(g),
+        fields: 1,
+        disagreeing: [],
+      });
     }
     const disagreeing = this._gridsByDoc.get(document.uri.toString())?.disagreeing ?? [];
     for (const g of grids.values()) g.disagreeing = disagreeing.map((f) => path.basename(f));
@@ -1371,7 +1377,7 @@ export class FieldglassEditorProvider
     }
     const names = [...waiting.values()].map(unstructuredGridName).join(", ");
     const disagreeing = this._gridsByDoc.get(key)?.disagreeing ?? [];
-    const picked = await this.pickGridFiles(document, names, disagreeing);
+    const picked = await this.pickGridFiles(document, names, filesToChoose([...waiting.values()], "the"), disagreeing);
     if (!picked || picked.length === 0) return;
     // Asked again after the dialog: the document may have been closed, or
     // read from disk again, while it was open. Attached between the long
@@ -1395,7 +1401,7 @@ export class FieldglassEditorProvider
     } else if (after.size > 0) {
       const still = [...after.values()].map(unstructuredGridName).join(", ");
       void vscode.window.showInformationMessage(
-        `Fieldglass: ${still} still needs more of its coordinates. Choose its CLAT and CLON files, or its grid file.`,
+        `Fieldglass: ${still} still needs more of its coordinates. Choose ${filesToChoose([...after.values()], "its")}.`,
       );
     }
     for (const panel of this._panelsByDoc.get(key) ?? []) this.writeEditorPage(document, panel);
@@ -1449,11 +1455,12 @@ export class FieldglassEditorProvider
     return { after, skipped };
   }
 
-  /** The files the user picks for `names`: from `disagreeing` first when
-   *  there are any, else from the file dialog. */
+  /** The files the user picks for `names`, which are `what`: from
+   *  `disagreeing` first when there are any, else from the file dialog. */
   private async pickGridFiles(
     document: FieldglassDocument,
     names: string,
+    what: string,
     disagreeing: readonly string[],
   ): Promise<string[] | undefined> {
     const browse = async (): Promise<string[] | undefined> => {
@@ -1463,7 +1470,7 @@ export class FieldglassEditorProvider
         canSelectMany: true,
         defaultUri: vscode.Uri.joinPath(document.uri, ".."),
         openLabel: "Use as Grid",
-        title: `Choose the CLAT and CLON files, or the grid file, for ${names}`,
+        title: `Choose ${what} for ${names}`,
       });
       return uris?.filter((u) => u.scheme === "file").map((u) => u.fsPath);
     };
@@ -6478,8 +6485,11 @@ interface DocumentGrids {
 export interface GridNeeded {
   /** `grid 47 (ICON-D2)`. */
   name: string;
-  /** Where DWD publishes its CLAT and CLON, when the model is known. */
-  publishedAt: { clat: string; clon: string } | null;
+  /** Which of the grid's point sets the fields are on
+   *  (`numberOfGridInReference`). */
+  reference: number;
+  /** What its coordinates are, and where DWD publishes them. */
+  coordinates: GridCoordinates;
   /** How many fields in the file are on it. */
   fields: number;
   /** The names of the files beside the document that disagree. */
@@ -6688,19 +6698,19 @@ function filesServing(
 }
 
 /** The file page's note on the ICON grids its fields wait for (#1987): which
- *  grid, where DWD publishes its CLAT and CLON (as text: nothing is
- *  fetched), the files beside it that disagree, and a Choose Grid File…
- *  button. */
+ *  grid, what its coordinates are and where DWD publishes them (as text:
+ *  nothing is fetched), the files beside it that disagree, and a Choose Grid
+ *  File… button. The grid's NetCDF file is offered only where it applies,
+ *  DWD's cell centers (#2256, #2258). */
 function renderGridsNeeded(grids: readonly GridNeeded[]): string {
   if (grids.length === 0) return "";
   const notes = grids.map((g) => {
     const which = g.fields === 1 ? "A field in this file is" : `${g.fields} fields in this file are`;
-    const lines = [
-      `${which} on ${escapeHtml(g.name)}, whose cell positions are in two other files, its CLAT and CLON. The grid's NetCDF file holds them too.`,
-    ];
-    if (g.publishedAt) {
+    const c = g.coordinates;
+    const lines = [`${which} on ${escapeHtml(gridAndPoints(g.name, g.reference, c))}, ${escapeHtml(whereCoordinatesAre(c))}`];
+    if (c.publishedAt) {
       lines.push(
-        `DWD publishes them at <code>${escapeHtml(g.publishedAt.clat)}</code> and <code>${escapeHtml(g.publishedAt.clon)}</code>.`,
+        `DWD publishes them at <code>${escapeHtml(c.publishedAt.lat)}</code> and <code>${escapeHtml(c.publishedAt.lon)}</code>.`,
       );
     }
     if (g.disagreeing.length > 0) {
@@ -6715,6 +6725,27 @@ function renderGridsNeeded(grids: readonly GridNeeded[]): string {
       ${notes.join("\n      ")}
       <button type="button" class="choose-grid">Choose Grid File…</button>
     </div>`;
+}
+
+/** The grid `name` a field is on, as the page names it: `grid 47 (ICON-D2)`
+ *  for the cell centers, `the edges of grid 47 (ICON-D2)` for DWD's edge
+ *  midpoints, and `grid 2 (ICON-CH2), reference 3` where this build doesn't
+ *  know the point set and it isn't the cell centers. */
+function gridAndPoints(name: string, reference: number, c: GridCoordinates): string {
+  if (c.points === "edge") return `the edges of ${name}`;
+  if (c.points === "cell" || reference === 1) return name;
+  return `${name}, reference ${reference}`;
+}
+
+/** The rest of the page's sentence on a grid, after its name: where its
+ *  coordinates are. */
+function whereCoordinatesAre(c: GridCoordinates): string {
+  if (c.names === null) {
+    return "whose positions are in other files, its latitudes and longitudes (GRIB2 parameters 0/191/1 and 0/191/2).";
+  }
+  const kind = c.points === "cell" ? "cell positions" : "positions";
+  const both = `whose ${kind} are in two other files, its ${c.names}.`;
+  return c.inGridFile ? `${both} The grid's NetCDF file holds them too.` : both;
 }
 
 function messageIsRenderable(m: Pick<MessageListing, "placement">): boolean {
@@ -6753,13 +6784,25 @@ export function unrenderableReason(
       return "the file is damaged where it says where the grid's points go.";
     case "grid_unresolved": {
       // A GRIB2 §3.101 grid, such as ICON's, names its grid and leaves the
-      // cell positions to other files: DWD's CLAT and CLON, or the grid's
-      // NetCDF file. The file page offers Choose Grid File… (#1987).
+      // positions to other files: DWD's CLAT and CLON or ELAT and ELON, the
+      // grid's NetCDF file for DWD's cell centers, or another center's
+      // latitudes and longitudes. The file page offers Choose Grid File…
+      // (#1987, #2256, #2258).
       const g = m.unstructuredGrid;
-      const next = "Run Fieldglass: Choose Grid File… to choose them, or the grid's NetCDF file, which holds them too.";
-      return g != null
-        ? `the cell positions of ${unstructuredGridName(g)} are in its CLAT and CLON files, which aren't open. ${next}`
-        : `the grid's cell positions are in separate files, which aren't open. ${next}`;
+      if (g == null) {
+        return "the grid's positions are in separate files, which aren't open. Run Fieldglass: Choose Grid File… to choose them.";
+      }
+      const c = gridCoordinates(g);
+      const name = unstructuredGridName(g);
+      const choose = "Run Fieldglass: Choose Grid File… to choose them";
+      if (c.names === null) {
+        return `the positions of ${gridAndPoints(name, g.numberOfGridInReference, c)} are in other files, which aren't open: its latitudes and longitudes (GRIB2 parameters 0/191/1 and 0/191/2). ${choose}.`;
+      }
+      if (c.points === "cell") {
+        const gridFile = c.inGridFile ? ", or the grid's NetCDF file, which holds them too" : "";
+        return `the cell positions of ${name} are in its ${c.names} files, which aren't open. ${choose}${gridFile}.`;
+      }
+      return `the positions of ${gridAndPoints(name, g.numberOfGridInReference, c)} are in its ${c.names} files, which aren't open. ${choose}.`;
     }
     case "no_raster": {
       const grid = m.grid;
