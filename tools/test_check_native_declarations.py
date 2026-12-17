@@ -236,6 +236,128 @@ export interface O {
         self.assertIn("stopped measuring", problems[0])
 
 
+class Signatures(unittest.TestCase):
+    """Property 6 (#2224): a declared method's parameters match the generated ones."""
+
+    run_on = Synthetic.run_on
+
+    GEN = """
+export declare class H {
+  read(i: number, opts?: Opts | undefined | null): Array<number>
+  stat(a: string, b: number | undefined): void
+}
+export declare function f(x: string, y?: number | undefined | null): string
+export interface Opts {
+  a: string | null
+}
+"""
+    HAND = """
+export interface H {
+  read(i: number, opts?: Opts | null): number[];
+  stat(a: string, b: number | undefined): void;
+}
+export interface FieldglassNative {
+  f(x: string, y?: number | null): string;
+}
+export interface Opts {
+  a: string | null;
+}
+"""
+
+    def test_napi_spelling_of_an_identical_signature_passes(self):
+        # `| undefined | null` against `| null`, `Array<T>` against `T[]`, and a
+        # hand-written signature split over lines.
+        self.assertEqual(self.run_on(self.GEN, self.HAND, inputs={}), [])
+        hand = self.HAND.replace(
+            "  read(i: number, opts?: Opts | null): number[];",
+            "  read(\n    i: number,\n    opts?: Opts | null,\n  ): number[];",
+        )
+        self.assertEqual(self.run_on(self.GEN, hand, inputs={}), [])
+
+    def test_union_order_does_not_matter(self):
+        hand = self.HAND.replace("opts?: Opts | null", "opts?: null | Opts")
+        self.assertEqual(self.run_on(self.GEN, hand, inputs={}), [])
+
+    def test_an_added_parameter_is_refused(self):
+        gen = self.GEN.replace("read(i: number,", "read(i: number, extra: string,")
+        problems = self.run_on(gen, self.HAND, inputs={})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("H.read", problems[0])
+        self.assertIn("3 parameter(s)", problems[0])
+
+    def test_a_removed_parameter_is_refused(self):
+        hand = self.HAND.replace("read(i: number, opts?: Opts | null)", "read(i: number)")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("2 parameter(s) and native.ts declares 1", problems[0])
+
+    def test_an_optional_declared_required_is_refused(self):
+        hand = self.HAND.replace("opts?: Opts | null", "opts: Opts | null")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("H.read(opts)", problems[0])
+        self.assertIn("optional", problems[0])
+
+    def test_a_required_declared_optional_is_refused(self):
+        hand = self.HAND.replace("read(i: number,", "read(i?: number,")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("H.read(i)" in p for p in problems), problems)
+
+    def test_a_renamed_parameter_is_refused(self):
+        hand = self.HAND.replace("read(i: number", "read(index: number")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("`i`" in p and "`index`" in p for p in problems), problems)
+
+    def test_a_changed_parameter_type_is_refused(self):
+        hand = self.HAND.replace("read(i: number", "read(i: string")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("H.read(i)" in p and "`string`" in p for p in problems), problems)
+
+    def test_undefined_is_kept_on_a_required_parameter(self):
+        hand = self.HAND.replace("stat(a: string, b: number | undefined)", "stat(a: string, b: number)")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("H.stat(b)" in p for p in problems), problems)
+
+    def test_a_changed_return_type_is_refused(self):
+        hand = self.HAND.replace("): number[];", "): string[];")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("returns" in p for p in problems), problems)
+
+    def test_an_inherited_signature_is_compared(self):
+        hand = (
+            self.HAND.replace("export interface H {", "export interface Base {")
+            .replace("export interface FieldglassNative", "export interface H extends Base {}\nexport interface FieldglassNative")
+            .replace("read(i: number,", "read(")
+        )
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("H.read" in p for p in problems), problems)
+
+    def test_a_module_function_parameter_change_is_refused(self):
+        added = self.GEN.replace("f(x: string,", "f(x: string, z: number,")
+        problems = self.run_on(added, self.HAND, inputs={})
+        self.assertTrue(any(p.startswith("f:") for p in problems), problems)
+        hand = self.HAND.replace("y?: number | null", "y: number | null")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("f(y)" in p for p in problems), problems)
+
+    def test_an_unreadable_signature_is_reported_not_skipped(self):
+        hand = self.HAND.replace(
+            "read(i: number, opts?: Opts | null): number[];", "read(i: number, opts?: Opts | null;"
+        )
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("could not be read" in p for p in problems), problems)
+
+    def test_the_real_signatures_are_actually_compared(self):
+        # Not vacuous: the real addon has dozens of methods, all parsed.
+        if not chk.GENERATED.is_file():
+            self.skipTest("the addon is not built in this checkout")
+        gen = chk.strip_comments(chk.GENERATED.read_text(encoding="utf-8"))
+        classes = chk.blocks(gen, r"export declare class (?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\{")
+        sigs = chk.signatures(classes["Handle"])
+        self.assertGreater(len(sigs), 40)
+        self.assertNotIn(None, sigs.values())
+
+
 class MirrorFields(unittest.TestCase):
     """Property 5 (#1806): the addon's copies carry every field they copy."""
 
