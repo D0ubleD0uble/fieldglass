@@ -9,8 +9,13 @@
 // same color range and palette (`pointsMap`, ADR-0006 decision 3). The page
 // draws what it is handed.
 //
-// Each addon call is made in one place below (`BufrReader`), so moving one
-// off the extension host's thread (#1085) changes one line.
+// Each addon call is made in one place below (`BufrReader`), and each runs
+// off the extension host's thread through the addon's `*Async` twin (#1085),
+// under the page's signal: a page that goes away aborts its calls, and the
+// file is closed once the last of them has settled (a lease each, as the
+// render panel holds its handle). Only `open` stays on the host's thread,
+// since the addon has no asynchronous open yet; it indexes the messages and
+// reads none.
 //
 // It indexes columns by position and layers by a closed list of names, so
 // eslint-plugin-security's object-injection rule is off for the file.
@@ -20,8 +25,9 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import type { ElementKey, PointFeatures, Report, ReportElements, ReportMessage } from "./api.generated";
+import { HandleLeases } from "./handle-leases";
 import { codiconStyles, escapeHtml, FOCUS_RING_CSS, nonce, pageScriptTags, THEME_CONTROLS_CSS } from "./html";
-import type { FieldglassNative, Handle, MapPoints, RenderOptions } from "./native";
+import type { FieldglassNative, Handle, MapPoints, PointsMap, ProjectedOverlay, RenderOptions } from "./native";
 import { buildGraticule, loadVectorLayer, type OverlayGeometry } from "./overlay";
 import { errorText as thrownText } from "./problems";
 import { defaultColormap, mapDefaults, SETTING } from "./settings";
@@ -47,17 +53,25 @@ export const STATION_PROJECTIONS = ["source", ...MAP_PROJECTIONS.map((p) => p.va
 export const STATION_LAYERS = ["coastlines", "borders", "graticule"] as const;
 type StationLayer = (typeof STATION_LAYERS)[number];
 
-/** The addon's BUFR calls, one place each, so each can move off the
- *  extension host's thread on its own (#1085). */
+/** The addon's BUFR calls, one place each, each off the extension host's
+ *  thread under `signal` (#1085). */
 const BufrReader = {
-  messages: (h: Handle): ReportMessage[] => h.reportMessages(),
-  elements: (h: Handle): ReportElements => h.reportElements(),
-  featureTypes: (h: Handle): string[] => h.featureTypes(),
-  report: (h: Handle, message: number, subset: number): Report => h.report(message, subset),
-  points: (h: Handle, element: ElementKey): PointFeatures => h.points({ element }),
-  draw: (n: FieldglassNative, points: MapPoints, options: RenderOptions) => n.pointsMap(points, options),
-  overlay: (n: FieldglassNative, points: MapPoints, options: RenderOptions, lines: OverlayGeometry) =>
-    n.projectPointsOverlay(points, options, lines),
+  messages: (h: Handle, signal: AbortSignal): Promise<ReportMessage[]> => h.reportMessagesAsync({ signal }),
+  elements: (h: Handle, signal: AbortSignal): Promise<ReportElements> => h.reportElementsAsync({ signal }),
+  featureTypes: (h: Handle, signal: AbortSignal): Promise<string[]> => h.featureTypesAsync({ signal }),
+  report: (h: Handle, message: number, subset: number, signal: AbortSignal): Promise<Report> =>
+    h.reportAsync(message, subset, { signal }),
+  points: (h: Handle, element: ElementKey, signal: AbortSignal): Promise<PointFeatures> =>
+    h.pointsAsync({ element }, { signal }),
+  draw: (n: FieldglassNative, points: MapPoints, options: RenderOptions, signal: AbortSignal): Promise<PointsMap> =>
+    n.pointsMapAsync(points, options, { signal }),
+  overlay: (
+    n: FieldglassNative,
+    points: MapPoints,
+    options: RenderOptions,
+    lines: OverlayGeometry,
+    signal: AbortSignal,
+  ): Promise<ProjectedOverlay> => n.projectPointsOverlayAsync(points, options, lines, { signal }),
 };
 
 /** What the page asks the map to be drawn with. */
@@ -77,7 +91,17 @@ interface Open {
    *  layer change draws them again from here. A new file, or the same file
    *  changed, is a new `Open`. */
   read: Map<string, ReadElement>;
+  /** Aborted when the page lets go of the file: its calls stop, and their
+   *  answers are dropped. */
+  stop: AbortController;
+  /** The latest request of each kind: a newer one aborts the one before, so
+   *  a run of quick picker changes leaves one drawing running, not one for
+   *  each change (an element's read is part of its drawing). */
+  latest: Map<RequestKind, AbortController>;
 }
+
+/** The requests a page makes, each superseding its own kind only. */
+type RequestKind = "report" | "draw";
 
 /** An element read at every report, ready to draw. */
 interface ReadElement {
@@ -114,6 +138,10 @@ function drawRequest(m: Record<string, unknown>, colormaps: ReadonlySet<string>)
 /** The editor pages of BUFR files. */
 export class BufrPages {
   private readonly open = new Map<vscode.WebviewPanel, Open>();
+  /** Who holds each page's handle: the page while it shows the file, and
+   *  each call while it runs, so the file is closed only once nothing reads
+   *  it. */
+  private readonly leases = new HandleLeases<Handle>();
 
   /** Whether `panel` shows a BUFR page now. */
   owns(panel: vscode.WebviewPanel): boolean {
@@ -126,43 +154,95 @@ export class BufrPages {
     const was = this.open.get(panel);
     if (!was) return;
     this.open.delete(panel);
+    was.stop.abort();
+    this.leases.release(was.handle, was);
+  }
+
+  /** How many holders `panel`'s handle has: the page and each call still
+   *  running, for tests. */
+  holders(panel: vscode.WebviewPanel): number {
+    const open = this.open.get(panel);
+    return open ? this.leases.holderCount(open.handle) : 0;
+  }
+
+  /** Run `call` on `open`'s file under `signal`, holding the file until
+   *  the call settles. */
+  private async reading<T>(open: Open, signal: AbortSignal, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const lease = {};
+    this.leases.hold(open.handle, lease);
     try {
-      was.handle.close();
-    } catch {
-      // Closed already.
+      return await call(signal);
+    } finally {
+      this.leases.release(open.handle, lease);
     }
   }
 
-  /** Write `panel`'s page for the BUFR file `bytes`, numbered `page`. A file
-   *  that doesn't open is reported on the page itself. */
-  show(panel: vscode.WebviewPanel, native: FieldglassNative, uri: vscode.Uri, bytes: Uint8Array, page: number): void {
+  /** A signal for a new request of `kind` on `open`: it aborts the one
+   *  before of the same kind, and aborts with the page. */
+  private supersede(open: Open, kind: RequestKind): AbortSignal {
+    open.latest.get(kind)?.abort(new Error(`replaced by a newer ${kind} request`));
+    const mine = new AbortController();
+    open.latest.set(kind, mine);
+    return AbortSignal.any([open.stop.signal, mine.signal]);
+  }
+
+  /** Whether `open` is still `panel`'s page, so an answer is still wanted. */
+  private current(panel: vscode.WebviewPanel, open: Open): boolean {
+    return this.open.get(panel) === open && !open.stop.signal.aborted;
+  }
+
+  /** Write `panel`'s page for the BUFR file `bytes`, numbered `page`, once
+   *  its messages and elements are read off the host's thread. A file that
+   *  doesn't open is reported on the page itself. */
+  async show(panel: vscode.WebviewPanel, native: FieldglassNative, uri: vscode.Uri, bytes: Uint8Array, page: number): Promise<void> {
     const first = !this.open.has(panel);
     this.forget(panel);
     if (first) panel.onDidDispose(() => this.forget(panel));
-    const colormaps: PageColormap[] = native.colormaps().map((c) => ({ name: c.name, label: c.label, stops: c.stops }));
-    const data: BufrPageData = {
-      page,
-      file: path.basename(uri.fsPath),
-      messages: [],
-      elements: [],
-      elementsSkipped: [],
-      pointable: false,
-      listError: null,
-      colormaps,
-      defaults: this.defaults(colormaps),
-    };
+    const file = path.basename(uri.fsPath);
+    let data: BufrPageData;
+    try {
+      const colormaps: PageColormap[] = native.colormaps().map((c) => ({ name: c.name, label: c.label, stops: c.stops }));
+      data = {
+        page,
+        file,
+        messages: [],
+        elements: [],
+        elementsSkipped: [],
+        pointable: false,
+        listError: null,
+        colormaps,
+        defaults: this.defaults(colormaps),
+      };
+    } catch (err) {
+      // Nothing to build the page from: say why on a page of its own.
+      panel.webview.html = statusHtml(panel.webview, `${file} can't be shown: ${thrownText(err)}`);
+      return;
+    }
+    let open: Open | undefined;
     try {
       const handle = native.open(bytes);
-      this.open.set(panel, { handle, page, read: new Map() });
-      data.messages = BufrReader.messages(handle);
-      const elements = BufrReader.elements(handle);
+      open = { handle, page, read: new Map(), stop: new AbortController(), latest: new Map() };
+      this.leases.hold(handle, open);
+      this.open.set(panel, open);
+      const reading = open;
+      panel.webview.html = statusHtml(panel.webview, `Reading ${file}…`);
+      const [messages, elements, types] = await this.reading(reading, reading.stop.signal, (signal) =>
+        Promise.all([
+          BufrReader.messages(reading.handle, signal),
+          BufrReader.elements(reading.handle, signal),
+          BufrReader.featureTypes(reading.handle, signal),
+        ]),
+      );
+      data.messages = messages;
       data.elements = elements.elements.filter(drawable);
       data.elementsSkipped = elements.skipped.map((s) => skippedLine(s.message, s.fromSubset, refusalText(s.refusal)));
-      data.pointable = BufrReader.featureTypes(handle).includes("point");
+      data.pointable = types.includes("point");
       data.defaults.element = data.pointable ? firstMeasured(data.elements) : null;
     } catch (err) {
       data.listError = thrownText(err);
     }
+    // A page replaced or closed while it read writes nothing.
+    if (open && !this.current(panel, open)) return;
     panel.webview.html = bufrPageHtml(panel.webview, data);
   }
 
@@ -182,44 +262,66 @@ export class BufrPages {
     };
   }
 
-  /** Answer a message from `panel`'s page. */
-  receive(panel: vscode.WebviewPanel, native: FieldglassNative, m: Record<string, unknown>): void {
+  /** Answer a message from `panel`'s page. The answer is posted once its
+   *  calls settle off the host's thread; the page drops one that a newer
+   *  request overtook, by `seq`. */
+  async receive(panel: vscode.WebviewPanel, native: FieldglassNative, m: Record<string, unknown>): Promise<void> {
     const open = this.open.get(panel);
     if (!open || m.page !== open.page) return;
     const seq = typeof m.seq === "number" ? m.seq : 0;
-    const post = (reply: Record<string, unknown>) => void panel.webview.postMessage({ ...reply, seq });
+    // Nothing is posted to a page that went away meanwhile, nor for a
+    // request a newer one of its kind replaced.
+    const post = (signal: AbortSignal, reply: Record<string, unknown>) => {
+      if (this.current(panel, open) && !signal.aborted) void panel.webview.postMessage({ ...reply, seq });
+    };
     if (m.type === "report") {
       const { message, subset } = m;
       if (!Number.isInteger(message) || !Number.isInteger(subset)) return;
+      const signal = this.supersede(open, "report");
       try {
-        post({ type: "report", message, subset, report: BufrReader.report(open.handle, message as number, subset as number) });
+        const report = await this.reading(open, signal, (s) =>
+          BufrReader.report(open.handle, message as number, subset as number, s),
+        );
+        post(signal, { type: "report", message, subset, report });
       } catch (err) {
-        post({ type: "report", message, subset, error: refusedText(err) });
+        post(signal, { type: "report", message, subset, error: refusedText(err) });
       }
       return;
     }
     if (m.type === "draw") {
-      const known = new Set(native.colormaps().map((c) => c.name));
-      const ask = drawRequest(m, known);
-      if (!ask) return;
+      let ask: DrawRequest | undefined;
       try {
-        post({ type: "drawn", ...this.draw(native, open, ask) });
+        ask = drawRequest(m, new Set(native.colormaps().map((c) => c.name)));
       } catch (err) {
-        post({ type: "drawn", element: ask.element, error: refusedText(err) });
+        post(open.stop.signal, { type: "drawn", element: m.element, error: refusedText(err) });
+        return;
+      }
+      if (!ask) return;
+      const signal = this.supersede(open, "draw");
+      try {
+        post(signal, { type: "drawn", ...(await this.draw(native, open, ask, signal)) });
+      } catch (err) {
+        post(signal, { type: "drawn", element: ask.element, error: refusedText(err) });
       }
     }
   }
 
   /** Read the element `ask` names at every report and draw it. */
-  private draw(native: FieldglassNative, open: Open, ask: DrawRequest): Record<string, unknown> {
-    const { points, columns } = readElement(open, ask.element);
+  private async draw(native: FieldglassNative, open: Open, ask: DrawRequest, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const { points, columns } = await this.readElement(open, ask.element, signal);
+    // Replaced while its element was read: draw nothing.
+    signal.throwIfAborted();
     const options: RenderOptions = { projection: ask.projection as RenderOptions["projection"], resampling: "nearest", colormap: ask.colormap };
-    const map = BufrReader.draw(native, points, options);
-    const overlays = STATION_LAYERS.filter((l) => ask.layers[l]).map((layer) => {
-      const lines = layer === "graticule" ? buildGraticule(GRATICULE_DEG) : loadVectorLayer(layer === "coastlines" ? "coastline" : "borders");
-      const o = BufrReader.overlay(native, points, options, lines);
-      return { layer, xy: Array.from(o.xy), segLengths: Array.from(o.segLengths) };
-    });
+    const [map, overlays] = await Promise.all([
+      BufrReader.draw(native, points, options, signal),
+      Promise.all(
+        STATION_LAYERS.filter((l) => ask.layers[l]).map(async (layer) => {
+          const lines = layer === "graticule" ? buildGraticule(GRATICULE_DEG) : loadVectorLayer(layer === "coastlines" ? "coastline" : "borders");
+          const o = await BufrReader.overlay(native, points, options, lines, signal);
+          return { layer, xy: Array.from(o.xy), segLengths: Array.from(o.segLengths) };
+        }),
+      ),
+    ]);
     return {
       ...columns,
       width: map.width,
@@ -231,19 +333,24 @@ export class BufrPages {
       overlays,
     };
   }
+
+  /** `element` at every report of `open`'s file, read once and kept. */
+  private async readElement(open: Open, element: ElementKey, signal: AbortSignal): Promise<ReadElement> {
+    const key = `${element.descriptor}:${element.rank}`;
+    const kept = open.read.get(key);
+    if (kept) {
+      // Most recent last, so the oldest goes first.
+      open.read.delete(key);
+      open.read.set(key, kept);
+      return kept;
+    }
+    const p = await this.reading(open, signal, (s) => BufrReader.points(open.handle, element, s));
+    return keep(open, key, p);
+  }
 }
 
-/** `element` at every report of `open`'s file, read once and kept. */
-function readElement(open: Open, element: ElementKey): ReadElement {
-  const key = `${element.descriptor}:${element.rank}`;
-  const kept = open.read.get(key);
-  if (kept) {
-    // Most recent last, so the oldest goes first.
-    open.read.delete(key);
-    open.read.set(key, kept);
-    return kept;
-  }
-  const p = BufrReader.points(open.handle, element);
+/** `p`, an element read at every report, kept on `open` under `key`. */
+function keep(open: Open, key: string, p: PointFeatures): ReadElement {
   const n = p.lat.length;
   const values = new Float64Array(n);
   for (let i = 0; i < n; i++) values[i] = p.mask[i] === 1 ? p.values.data[i] : NaN;
@@ -282,6 +389,26 @@ function refusedText(err: unknown): string {
     return errorText({ code, detail } as Parameters<typeof errorText>[0]);
   }
   return thrownText(err);
+}
+
+/** A page of one status line and no script: what the page shows while its
+ *  file's messages are read, or why it can't be shown. */
+function statusHtml(webview: vscode.Webview, status: string): string {
+  const csp = [`default-src 'none'`, `style-src ${webview.cspSource} 'unsafe-inline'`].join("; ");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <title>Fieldglass</title>
+  <style>
+    body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 0.75em 1em; }
+  </style>
+</head>
+<body>
+  <p role="status">${escapeHtml(status)}</p>
+</body>
+</html>`;
 }
 
 /** The page. Everything it shows is built by its script from `data`. */

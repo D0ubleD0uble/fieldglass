@@ -1,7 +1,7 @@
 //! The rules of GRIB2 this reader checks, each declared once beside the
 //! checks that enforce it, and the findings it reports (ADR-0022, #2004).
 //!
-//! A refusal names its rule with [`FieldglassError::breaking`], so the error a
+//! A refusal names its rule with [`FieldglassError::citing`], so the error a
 //! normal open returns and the `fatal` finding [`Grib2Reader::validate`]
 //! reports are one check seen two ways. A repair or an oddity the reader reads
 //! past is pushed here, on the normal path, as a [`Finding`] naming its rule.
@@ -166,8 +166,8 @@ pub(crate) static SECTION_REPEAT: Rule = Rule::new(
 /// A template number that its code table reserves or codes missing.
 pub(crate) static TEMPLATE_NUMBER: Rule = Rule::new(
     "grib2.template.number",
-    "A template number is one Code Table 3.1, 4.0 or 5.0 defines, or one in its range for \
-     local use, in the tables version Section 1 states",
+    "The template number of Section 3, 4 or 5 is one Code Table 3.1, 4.0 or 5.0 defines, or \
+     one in its range for local use, in the tables version Section 1 states",
     &[TABLE_3_1, TABLE_4_0, TABLE_5_0],
 );
 
@@ -175,16 +175,20 @@ pub(crate) static TEMPLATE_NUMBER: Rule = Rule::new(
 /// needs it.
 pub(crate) static CODE_TABLE: Rule = Rule::new(
     "grib2.code-table.value",
-    "A coded value the decode needs is one its code table defines: neither reserved in the \
-     tables version Section 1 states nor coded missing",
+    "A coded value other than a template number, where the decode needs it, is one its code \
+     table defines: neither reserved in the tables version Section 1 states nor coded missing",
     &[TABLES_V37, REG_92_1_4],
 );
 
-/// A template's other values: a count or size that describes no grid.
-pub(crate) static TEMPLATE_VALUE: Rule = Rule::new(
-    "grib2.template.value",
-    "Each value a section's template states is one the template allows",
-    &[TABLE_3_1, TABLE_4_0, TABLE_5_0],
+/// §1 to §6, for a refusal no more specific rule names: a template value,
+/// a count or size that describes no grid, say. A refusal that a rule of its
+/// own comes to cover moves to that rule, and this one keeps meaning "no
+/// specific rule". Every §6 check names its own today.
+pub(crate) static SECTION_OTHER: Rule = Rule::new(
+    "grib2.section.other",
+    "Any other check of Sections 1 to 6, one no more specific rule names: each value a \
+     section states is one its template allows",
+    &[TABLE_3_1, TABLE_4_0, TABLE_5_0, TABLE_6_0],
 );
 
 /// §3's point count against the grid its template defines.
@@ -214,7 +218,7 @@ pub(crate) static POINT_LIMIT: Rule = Rule::new(
 /// A bit map that is not one bit per point.
 pub(crate) static BITMAP_LENGTH: Rule = Rule::new(
     "grib2.bitmap.length",
-    "A bit map holds one bit for each data point of Section 3",
+    "Section 6's bit map holds one bit for each data point of Section 3",
     &[SECTION_6, TABLE_6_0],
 );
 
@@ -229,23 +233,25 @@ pub(crate) static BITMAP_PREVIOUS: Rule = Rule::new(
 /// §7 holds as many packed values as the points it must carry.
 pub(crate) static DATA_VALUES: Rule = Rule::new(
     "grib2.data.values",
-    "Section 7 holds a packed value for every point the bit map sets, or for every point \
-     when no bit map applies",
+    "Section 7's packed data decode to a value for every point the bit map sets, or for \
+     every point when no bit map applies",
     &[REG_92_9_3, SECTION_5_COUNT],
 );
 
-/// §7's bytes are the packing §5 names.
-pub(crate) static DATA_PACKING: Rule = Rule::new(
-    "grib2.data.packing",
-    "Section 7 holds data packed as Section 5's template says",
+/// §7, for a refusal no more specific rule names: bytes that are not the
+/// packing §5 names, say.
+pub(crate) static DATA_OTHER: Rule = Rule::new(
+    "grib2.data.other",
+    "Any other check of Section 7, one no more specific rule names: the data are packed as \
+     Section 5's template says",
     &[REG_92_9_3, TABLE_5_0],
 );
 
 /// §5's count of values against the points §7 carries.
 pub(crate) static DATA_COUNT: Rule = Rule::new(
     "grib2.data.count",
-    "Section 5's number of values counts the points Section 7 carries: those the bit map \
-     sets, or every point of Section 3 when no bit map applies",
+    "Section 5 octets 6-9, its number of values, count the points Section 7 carries: those \
+     the bit map sets, or every point of Section 3 when no bit map applies",
     &[SECTION_5_COUNT],
 );
 
@@ -257,7 +263,7 @@ pub static RULES: &[&Rule] = &[
     &BITMAP_PREVIOUS,
     &CODE_TABLE,
     &DATA_COUNT,
-    &DATA_PACKING,
+    &DATA_OTHER,
     &DATA_VALUES,
     &PL_SUM,
     &POINT_COUNT,
@@ -266,9 +272,9 @@ pub static RULES: &[&Rule] = &[
     &MESSAGE_LENGTH,
     &SECTION_LENGTH,
     &SECTION_ORDER,
+    &SECTION_OTHER,
     &SECTION_REPEAT,
     &TEMPLATE_NUMBER,
-    &TEMPLATE_VALUE,
 ];
 
 /// Which bytes a refusal of a rule is about, from the start of the section
@@ -301,14 +307,13 @@ fn span_of(rule: &'static Rule) -> Span {
 }
 
 /// The rule a refusal raised in section `section` cites when its check
-/// named none: what the section's template allows, for §1 to §5, the bit map
-/// for §6 and the packing for §7. Every check outside a section's parser
-/// names its own.
+/// named none: the section's general rule, which says no more specific one
+/// applies. Every check outside a section's parser names its own.
 pub(crate) fn section_default(section: u8) -> &'static Rule {
-    match section {
-        6 => &BITMAP_LENGTH,
-        7 => &DATA_PACKING,
-        _ => &TEMPLATE_VALUE,
+    if section == 7 {
+        &DATA_OTHER
+    } else {
+        &SECTION_OTHER
     }
 }
 
@@ -317,7 +322,7 @@ pub(crate) fn section_default(section: u8) -> &'static Rule {
 pub(crate) fn in_section(e: FieldglassError, number: u8, offset: u64) -> FieldglassError {
     let e = e.at(FieldglassErrorLocation::section(number, offset));
     if is_finding(&e) {
-        e.breaking(section_default(number))
+        e.citing(section_default(number))
     } else {
         e
     }
@@ -337,7 +342,8 @@ pub(crate) fn is_finding(e: &FieldglassError) -> bool {
 ///
 /// `e` names its rule, or a section whose default it takes; one that names
 /// neither is a message-level check, which every one in this crate names, so
-/// the fallback is the template rule and never reached by a check here.
+/// the fallback is the general section rule and never reached by a check
+/// here.
 pub(crate) fn refused<S: fieldglass_core::bytes::ByteSource + ?Sized>(
     e: &FieldglassError,
     source: &S,
@@ -391,37 +397,51 @@ fn span<S: fieldglass_core::bytes::ByteSource + ?Sized>(
     }
 }
 
-/// Findings a reader kept, at most [`FINDINGS_PER_RULE`] of a rule, with the
-/// rest counted (ADR-0022 decision 4).
+/// Findings a reader kept, at most [`FINDINGS_PER_RULE`] of a rule's
+/// refusals and as many of its other findings, with the rest counted
+/// (ADR-0022 decision 4). Capped apart, so a refusal is never lost behind the
+/// repairs of its rule met before it.
 #[derive(Debug, Default)]
 pub(crate) struct FindingStore {
     kept: Vec<Finding>,
-    /// Per rule, how many it kept and how many more it found.
-    counts: Vec<(&'static Rule, usize, u64)>,
+    /// Per rule and whether a refusal, how many it kept and how many more it
+    /// found.
+    counts: Vec<(&'static Rule, bool, usize, u64)>,
     /// The entries a decode-time check has already reported, by rule, so a
     /// field decoded twice is reported once.
     reported: HashSet<(usize, usize)>,
 }
 
 impl FindingStore {
-    /// Record a finding of `rule`, built by `build` only if it is kept.
+    /// Record a finding of `rule` the reader read past, built by `build`
+    /// only if it is kept.
     pub(crate) fn push(&mut self, rule: &'static Rule, build: impl FnOnce() -> Finding) {
+        self.record(rule, false, build);
+    }
+
+    /// Record `finding`, a refusal or not by its action.
+    pub(crate) fn keep(&mut self, finding: Finding) {
+        let refusal = is_refusal(&finding);
+        self.record(finding.rule(), refusal, || finding);
+    }
+
+    fn record(&mut self, rule: &'static Rule, refusal: bool, build: impl FnOnce() -> Finding) {
         let at = self
             .counts
             .iter()
-            .position(|(r, ..)| std::ptr::eq(*r, rule));
+            .position(|(r, f, ..)| std::ptr::eq(*r, rule) && *f == refusal);
         let entry = match at {
             Some(i) => &mut self.counts[i],
             None => {
-                self.counts.push((rule, 0, 0));
+                self.counts.push((rule, refusal, 0, 0));
                 self.counts.last_mut().expect("just pushed")
             }
         };
-        if entry.1 < FINDINGS_PER_RULE {
-            entry.1 += 1;
+        if entry.2 < FINDINGS_PER_RULE {
+            entry.2 += 1;
             self.kept.push(build());
         } else {
-            entry.2 += 1;
+            entry.3 += 1;
         }
     }
 
@@ -444,25 +464,35 @@ impl FindingStore {
     /// Take every finding of `other`, in its order, after this store's.
     pub(crate) fn extend(&mut self, other: Vec<Finding>) {
         for f in other {
-            self.push(f.rule(), || f);
+            self.keep(f);
         }
     }
 
-    /// The findings, in the order they were met, the last kept of each rule
-    /// counting the rest in its `unlisted`.
+    /// The findings, in the order they were met, the last kept of each rule's
+    /// refusals, and of its other findings, counting the rest of them in its
+    /// `unlisted`.
     pub(crate) fn findings(&self) -> Vec<Finding> {
         let mut out = self.kept.clone();
-        for (rule, _, more) in &self.counts {
+        for (rule, refusal, _, more) in &self.counts {
             if *more == 0 {
                 continue;
             }
-            if let Some(last) = out.iter_mut().rev().find(|f| std::ptr::eq(f.rule(), *rule)) {
+            if let Some(last) = out
+                .iter_mut()
+                .rev()
+                .find(|f| std::ptr::eq(f.rule(), *rule) && is_refusal(f) == *refusal)
+            {
                 let n = last.unlisted() + more;
                 *last = last.clone().with_unlisted(n);
             }
         }
         out
     }
+}
+
+/// Whether `finding` is a refusal, which the cap counts apart.
+fn is_refusal(finding: &Finding) -> bool {
+    finding.action() == fieldglass_core::ReaderAction::Refused
 }
 
 #[cfg(test)]
@@ -485,14 +515,12 @@ mod tests {
     fn a_store_keeps_the_cap_and_counts_the_rest() {
         let mut store = FindingStore::default();
         for i in 0..(FINDINGS_PER_RULE + 7) {
-            store.push(&SECTION_ORDER, || {
-                Finding::new(
-                    &SECTION_ORDER,
-                    fieldglass_core::ReaderAction::Refused,
-                    FieldglassErrorLocation::message(i),
-                    "x",
-                )
-            });
+            store.keep(Finding::new(
+                &SECTION_ORDER,
+                fieldglass_core::ReaderAction::Refused,
+                FieldglassErrorLocation::message(i),
+                "x",
+            ));
         }
         let found = store.findings();
         assert_eq!(found.len(), FINDINGS_PER_RULE);
@@ -514,5 +542,32 @@ mod tests {
             });
         }
         assert_eq!(store.findings().len(), 1);
+    }
+
+    /// A refusal met after the cap's worth of repairs of its rule is kept,
+    /// and the repairs past the cap are counted on the last repair kept.
+    #[test]
+    fn a_refusal_is_not_capped_away_by_repairs_of_its_rule() {
+        let make = |action, i| {
+            Finding::new(
+                &CODE_TABLE,
+                action,
+                FieldglassErrorLocation::message(i),
+                "x",
+            )
+        };
+        let mut store = FindingStore::default();
+        for i in 0..(FINDINGS_PER_RULE + 3) {
+            store.push(&CODE_TABLE, || {
+                make(fieldglass_core::ReaderAction::Repaired, i)
+            });
+        }
+        store.keep(make(fieldglass_core::ReaderAction::Refused, 999));
+        let found = store.findings();
+        assert_eq!(found.len(), FINDINGS_PER_RULE + 1);
+        let last = found.last().expect("the refusal");
+        assert_eq!(last.action(), fieldglass_core::ReaderAction::Refused);
+        assert_eq!(last.unlisted(), 0);
+        assert_eq!(found[FINDINGS_PER_RULE - 1].unlisted(), 3);
     }
 }

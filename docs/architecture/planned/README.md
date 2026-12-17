@@ -21,8 +21,7 @@ so these pages mark what shipped and keep what hasn't:
 | [13](https://github.com/openfieldglass/fieldglass/milestone/13) | Own the AEC decoder (CCSDS 121.0 / szip) | A codec crate, `fieldglass-aec` ([ADR-0012](../../decisions/0012-own-the-aec-decoder.md)), below the format crates and beside `core`. `grib2` takes it for [5.42](https://www.nco.ncep.noaa.gov/pmb/docs/grib2/grib2_doc/grib2_temp5-42.shtml) (#762), and `netcdf` for the szip filter (#421). |
 
 Later work is folded in where it changes these pictures, such as the shared
-JavaScript API (#1073) and the async names reserved for #1085, which is still
-open in 0.7.0.
+JavaScript API (#1073) and its async twins (#1085).
 
 ## Rules
 

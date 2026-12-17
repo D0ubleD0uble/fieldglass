@@ -164,7 +164,7 @@ impl Tables {
             None => FieldglassError::Parse(format!(
                 "{statement}, which defines {defines}, so the section is damaged"
             ))
-            .breaking(&crate::rules::CODE_TABLE),
+            .citing(&crate::rules::CODE_TABLE),
             Some(why) => FieldglassError::UnsupportedSection(format!(
                 "{statement} as of version {} of the GRIB2 tables, which defines \
                  {defines}; {why}, and Fieldglass does not read it",
@@ -201,7 +201,7 @@ impl CodeTable {
                 "{context}: {field} is coded missing (255 in Code Table {number}), and \
                  the section cannot be decoded without it"
             ))
-            .breaking(&crate::rules::CODE_TABLE),
+            .citing(&crate::rules::CODE_TABLE),
             192..=254 if self.local_use => FieldglassError::UnsupportedSection(format!(
                 "{context}: {field} {value} is in the range Code Table {number} reserves \
                  for local use, whose meaning a center defines and Fieldglass does not read"

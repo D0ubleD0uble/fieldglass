@@ -45,21 +45,21 @@ pub(crate) fn parse_data_section_body(
             "expected DS (section {DS_SECTION_NUMBER}), got section {}",
             header.number
         ))
-        .breaking(&crate::rules::SECTION_ORDER));
+        .citing(&crate::rules::SECTION_ORDER));
     }
     let len = header.length as usize;
     if len < SECTION_HEADER_LEN {
         return Err(FieldglassError::Parse(format!(
             "DS section length {len} is below the {SECTION_HEADER_LEN}-byte header minimum"
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
     if bytes.len() < len {
         return Err(FieldglassError::Parse(format!(
             "DS declares length {len} but only {} bytes available",
             bytes.len()
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
     Ok(&bytes[SECTION_HEADER_LEN..len])
 }
@@ -178,7 +178,7 @@ fn decode_simple_packing(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
         ))
-        .breaking(&crate::rules::BITMAP_LENGTH));
+        .citing(&crate::rules::BITMAP_LENGTH));
     }
 
     let present_count = match bitmap {
@@ -211,7 +211,7 @@ fn decode_simple_packing(
         return Err(FieldglassError::Parse(format!(
             "DS holds {stored_count} values but {present_count} are required"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     let decoded = unpack_simple(ds_payload, t.bits_per_value, &scaling, present_count)?;
@@ -474,7 +474,7 @@ fn check_bitmap_present_count(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
         ))
-        .breaking(&crate::rules::BITMAP_LENGTH)),
+        .citing(&crate::rules::BITMAP_LENGTH)),
         Some(b) => Ok(count_present(b)),
         None => Ok(expected_count),
     }
@@ -589,7 +589,7 @@ fn check_complex_groups(
              end at byte {data_at}",
             ds_payload.len()
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     };
 
     // The kernel's three tables (`u32` references, `u64` widths, `usize`
@@ -625,7 +625,7 @@ fn check_complex_groups(
             "complex packing: group lengths sum to {} but {present_count} values are required",
             needs.points
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
     let held = (data.len() as u64).saturating_mul(8);
     if needs.offset_bits > held {
@@ -634,7 +634,7 @@ fn check_complex_groups(
              the group descriptors",
             needs.offset_bits
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
     Ok(())
 }
@@ -658,7 +658,7 @@ fn decode_ieee_packing(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
         ))
-        .breaking(&crate::rules::BITMAP_LENGTH));
+        .citing(&crate::rules::BITMAP_LENGTH));
     }
 
     let width = match t.precision {
@@ -685,7 +685,7 @@ fn decode_ieee_packing(
         return Err(FieldglassError::Parse(format!(
             "DS holds {stored_count} IEEE values but {present_count} are required"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     let mut decoded = Vec::with_capacity(present_count);
@@ -761,7 +761,7 @@ fn decode_png_packing(
         return Err(FieldglassError::Parse(format!(
             "PNG packing: image holds {pixels} pixels but {present_count} values are required"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     let buf_size = reader.output_buffer_size().ok_or_else(|| {
@@ -796,7 +796,7 @@ fn decode_png_packing(
              bytes each",
             data.len()
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     // The inflate above ran to its end; a cancel during it stops here.
@@ -834,7 +834,7 @@ fn check_png_buffer(buf_size: usize, ds_len: usize) -> Result<(), FieldglassErro
             "PNG packing: the image needs {buf_size} decoded bytes but §7 holds {ds_len} \
              bytes, which inflate to at most {most}"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
     Ok(())
 }
@@ -935,7 +935,7 @@ fn decode_ccsds_packing(
              but {present_count} are present",
             ds_payload.len()
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     // `present_count` is capped upstream (`MAX_FIELD_POINTS`), so this
@@ -954,7 +954,7 @@ fn decode_ccsds_packing(
             "CCSDS packing: decoded {} of {present_count} values",
             sink.out.len()
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     interleave_with_bitmap(sink.out, bitmap, expected_count)
@@ -1433,7 +1433,7 @@ fn decode_jpeg2000_packing(
                  but {present_count} values are required",
                 siz.width, siz.height
             ))
-            .breaking(&crate::rules::DATA_VALUES));
+            .citing(&crate::rules::DATA_VALUES));
         }
         check_sample_limit(&siz, 0).map_err(FieldglassError::UnsupportedSection)?;
     }
@@ -1484,7 +1484,7 @@ fn decode_jpeg2000_packing(
         return Err(FieldglassError::Parse(format!(
             "JPEG 2000 packing: codestream holds {} samples but {present_count} values are required",
             component.samples.len()
-        )).breaking(&crate::rules::DATA_VALUES));
+        )).citing(&crate::rules::DATA_VALUES));
     }
 
     // Samples are non-negative unsigned offsets `X` (the encoder stores an
@@ -1780,7 +1780,7 @@ pub(crate) fn decode_jpeg2000_level(
              are required",
             component.samples.len()
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     // The same unsigned-offset transform the full-resolution path applies. The
@@ -1893,7 +1893,7 @@ fn decode_run_length_packing(
             return Err(FieldglassError::Parse(format!(
                 "run-length packing: decoded run overflows the {present_count} expected values"
             ))
-            .breaking(&crate::rules::DATA_VALUES));
+            .citing(&crate::rules::DATA_VALUES));
         }
         total += run as usize;
         i = next;
@@ -1902,7 +1902,7 @@ fn decode_run_length_packing(
         return Err(FieldglassError::Parse(format!(
             "run-length packing: decoded {total} values but {present_count} were expected"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     let mut decoded: Vec<Option<f64>> = Vec::with_capacity(present_count);
@@ -2080,7 +2080,7 @@ fn decode_second_order(
     if total_decoded != present_count {
         return Err(FieldglassError::Parse(format!(
             "second-order packing: group lengths + SPD reconstruct {total_decoded} values but {present_count} are required"
-        )).breaking(&crate::rules::DATA_VALUES));
+        )).citing(&crate::rules::DATA_VALUES));
     }
 
     // Block 4: second-order packed offsets, group by group, after the SPD
@@ -2174,7 +2174,7 @@ fn check_second_order_groups(
             "second-order packing: group lengths + SPD reconstruct {points} values but \
              {present_count} are required"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
     let held = (data.len() as u64).saturating_mul(8);
     if needs.offset_bits > held {
@@ -2269,7 +2269,7 @@ fn grid_count_mismatch(values: usize, expected_count: usize) -> FieldglassError 
     FieldglassError::Parse(format!(
         "§7 decoded {values} values but the grid has {expected_count} points"
     ))
-    .breaking(&crate::rules::DATA_VALUES)
+    .citing(&crate::rules::DATA_VALUES)
 }
 
 fn value_count_mismatch(values: usize, bitmap: &[bool]) -> FieldglassError {
@@ -2277,7 +2277,7 @@ fn value_count_mismatch(values: usize, bitmap: &[bool]) -> FieldglassError {
         "§7 decoded {values} values but the §6 bitmap marks {} points present",
         count_present(bitmap)
     ))
-    .breaking(&crate::rules::DATA_VALUES)
+    .citing(&crate::rules::DATA_VALUES)
 }
 
 /// Constant-field special case (`bits_per_value == 0`): every present point

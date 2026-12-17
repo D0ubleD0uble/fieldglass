@@ -57,12 +57,11 @@ pub enum Error {
         #[serde(default)]
         location: ErrorLocation,
         /// The [`id`](crate::Rule::id) of the rule this refusal cites, to
-        /// look up in [`rules`](crate::rules); `null` when it cites none
-        /// (ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).
-        // Boxed, one pointer wide, so `Error` stays within clippy's
-        // 128-byte `result_large_err` limit where a `String` would not.
+        /// look up in [`rules`](crate::rules), or `null` when the refusal
+        /// cites none.
         #[serde(default)]
-        rule: Option<Box<String>>,
+        #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+        rule: Option<RuleId>,
         /// The reader's error itself, for
         /// [`source`](std::error::Error::source). Not on the wire: a host
         /// carries [`detail`](Self::Decode::detail) and its own `cause`.
@@ -376,6 +375,40 @@ impl std::fmt::Display for ErrorLocation {
     }
 }
 
+/// The id of the rule a `decode` error cites ([`Error::rule`]), which
+/// crosses to a host as a plain string. How it is held is private, so it can
+/// change.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+#[non_exhaustive]
+// Boxed, one pointer wide, so `Error` stays within clippy's 128-byte
+// `result_large_err` limit, where a `String` or a `Box<str>` would not.
+#[allow(
+    clippy::box_collection,
+    reason = "one pointer wide keeps `Error` small"
+)]
+pub struct RuleId(Box<String>);
+
+impl RuleId {
+    /// The id, as [`Rule::id`](crate::Rule::id) gives it.
+    fn new(id: &str) -> Self {
+        Self(Box::new(id.to_string()))
+    }
+
+    /// The id, as [`Error::rule`] returns it.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The id itself, as [`RuleId::as_str`] gives it.
+impl std::fmt::Display for RuleId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The reader's error behind an [`Error`], kept for
 /// [`source`](std::error::Error::source) (#1072).
 ///
@@ -631,7 +664,7 @@ impl Error {
     #[must_use]
     pub fn rule(&self) -> Option<&str> {
         match self {
-            Self::Decode { rule, .. } => rule.as_deref().map(String::as_str),
+            Self::Decode { rule, .. } => rule.as_ref().map(RuleId::as_str),
             _ => None,
         }
     }
@@ -925,7 +958,7 @@ impl From<FieldglassError> for Error {
     fn from(e: FieldglassError) -> Self {
         // The place is lifted out into `location`, and the error behind it is
         // the source, so neither is said twice (#1072).
-        let rule = e.rule().map(|r| Box::new(r.id().to_string()));
+        let rule = e.rule().map(|r| RuleId::new(r.id()));
         let (place, kind) = e.into_parts();
         let location = ErrorLocation::from(place);
         // A short read keeps its shape across the boundary. Folding it into
@@ -1361,5 +1394,15 @@ mod tests {
         let back: Error = serde_json::from_value(json).expect("deserialize");
         assert_eq!(back, e);
         assert!(e.help().is_some());
+    }
+
+    /// A rule id prints as its string, crosses as one, and hashes as a key.
+    #[test]
+    fn a_rule_id_is_its_string() {
+        let id = RuleId::new("grib2.section.order");
+        assert_eq!(id.to_string(), "grib2.section.order");
+        assert_eq!(serde_json::to_value(&id).unwrap(), "grib2.section.order");
+        let set: std::collections::HashSet<RuleId> = [id.clone(), id].into_iter().collect();
+        assert_eq!(set.len(), 1);
     }
 }
