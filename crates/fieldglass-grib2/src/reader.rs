@@ -532,7 +532,11 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// the next `GRIB`, and the finding says where that led: the letters
     /// `GRIB` inside packed data can be found that way. A field whose decode
     /// the reader refuses is one `fatal` finding. A template this build does
-    /// not decode is not a finding, since the file breaks no rule. With them
+    /// not decode is not a finding, since the file breaks no rule; nor is a
+    /// message whose sections state something this build does not read, such
+    /// as a HEALPix ordering Code Table 3.12 leaves to local use, which is
+    /// stepped over to its end as a refused message is and gives no entry
+    /// (#2266). With them
     /// come the repairs and oddities [`findings`](Self::findings) lists, from
     /// the scan and from the decode of every field.
     ///
@@ -557,7 +561,8 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// A failure of the source rather than of the file:
     /// [`FieldglassError::ShortRead`], [`FieldglassError::Io`],
     /// [`FieldglassError::NotFetched`] or [`FieldglassError::Canceled`]. A
-    /// broken file is reported as findings, never as an error.
+    /// broken file is reported as findings, never as an error, and a message
+    /// or field this build does not read is never an error either.
     pub fn validate(source: S) -> Result<Vec<Finding>, FieldglassError> {
         let mut store = FindingStore::default();
         let messages = scan_messages(&source, &mut store, true)?;
@@ -2117,8 +2122,9 @@ fn is_transport(e: &FieldglassError) -> bool {
 /// a message that breaks a rule is recorded as a `fatal` finding instead and
 /// the scan goes on (ADR-0022 decision 6): at the message's end when its
 /// `7777` is where its length says, or else from its second byte, searching
-/// for the next `GRIB`. The checks are the same either way; only what follows
-/// a failure differs.
+/// for the next `GRIB`. A message this build does not read is stepped over
+/// the same way with no finding. Only a failure of the source stops it. The
+/// checks are the same either way; only what follows a failure differs.
 fn scan_messages<S: ByteSource + ?Sized>(
     source: &S,
     store: &mut FindingStore,
@@ -2179,7 +2185,14 @@ fn scan_messages<S: ByteSource + ?Sized>(
                 messages.extend(fields);
                 store.extend(found);
             }
-            Err(e) if validate && rules::is_finding(&e) => {
+            Err(mut e) if validate && rules::is_finding(&e) => {
+                // A refused message reads no entry, so its finding names the
+                // index the next entry read takes, even where a failure in a
+                // repeated field named the entry that field would have been
+                // (#2268).
+                if let FieldglassError::Located { location, .. } = &mut e {
+                    location.message_index = Some(messages.len());
+                }
                 let finding = rules::refused(&e, source);
                 if let Some(end) = delimited_end(source, offset) {
                     store.keep(finding);
@@ -2188,6 +2201,16 @@ fn scan_messages<S: ByteSource + ?Sized>(
                     searching = Some(finding);
                     from = offset + 1;
                 }
+            }
+            // A message whose sections state something this build does not
+            // read, such as a HEALPix ordering a code table leaves to local
+            // use (#2266), breaks no rule: it is stepped over with no
+            // finding, as a field the build does not decode is. Every such
+            // statement is checked after the message's length and its
+            // `7777`, so its end is known; were it not, the search from its
+            // second byte names what it passes as not read.
+            Err(e) if validate && !is_transport(&e) => {
+                from = delimited_end(source, offset).unwrap_or(offset + 1);
             }
             Err(e) => return Err(e),
         }
@@ -2427,7 +2450,13 @@ fn read_sections<S: ByteSource + ?Sized>(
     // are only recorded — so finding the bitmap and the data costs nothing.
     let ids_offset = offset + INDICATOR_SECTION_LEN as u64;
     let mut cursor = FileCursor::within(source, ids_offset, msg_end)?;
-    let ids_header = section_header(&mut cursor)?;
+    // A header that fails is §1's, at its first octet (#2268).
+    let ids_header = section_header(&mut cursor).map_err(|e| {
+        e.at(FieldglassErrorLocation::section(
+            IDS_SECTION_NUMBER,
+            ids_offset,
+        ))
+    })?;
     if ids_header.number != IDS_SECTION_NUMBER {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset}: expected IDS (section {IDS_SECTION_NUMBER}) \
