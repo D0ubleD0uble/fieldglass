@@ -3225,11 +3225,14 @@ impl ZarrStore {
     /// (#793), and so is one whose `u` does not line up with `over`, the
     /// slice the map colors, when it is given.
     ///
-    /// A variable states no component frame, so the pair is east and north
-    /// unless `component_frame` says otherwise. Whether the two are a u/v
-    /// pair is read from their `standard_name`s and reported in `pairing`, as
-    /// `Session::vector_pairing` reads it; a pair that is not one is still
-    /// drawn.
+    /// The frame the components are in comes from each variable's
+    /// `standard_name`: `x_wind` and `y_wind` are along the grid's axes, and
+    /// `eastward_wind` and `northward_wind` are east and north. A pair that
+    /// states two frames is refused. `component_frame`, when given, replaces
+    /// the stated frame, and a pair that states none is east and north.
+    /// Whether the two are a u/v pair is read from their `standard_name`s and
+    /// reported in `pairing`, as `Session::vector_pairing` reads it; a pair
+    /// that is not one is still drawn.
     ///
     /// The two slices are read through the memo without moving its pin:
     /// arrows are drawn over the map on screen, which may be a combined one.
