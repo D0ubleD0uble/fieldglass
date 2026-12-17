@@ -590,7 +590,10 @@ impl Handle {
     /// How many entries the file holds: one per field of every message, so a
     /// GRIB2 message that carries several fields is several entries (#1840).
     /// `message(i)` answers for every `i` below it, and its `fieldInMessage`
-    /// says which field. Zero for a variable container.
+    /// says which field. Zero for a variable container, and zero for a BUFR
+    /// file, addressed by features: its messages are reports, not fields, so
+    /// none is an entry here, and the number of them is the length of
+    /// `reportMessages()` (#1997).
     pub fn count(&self) -> Result<u32, JsValue> {
         Ok(self.session()?.count())
     }

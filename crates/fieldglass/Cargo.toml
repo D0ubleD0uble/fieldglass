@@ -99,11 +99,11 @@ sha2 = { workspace = true }
 # where the suite runs instead; see that feature.
 #
 # Not `bufr`, for the same reason: it would compile out `bufr_compiled_out`.
-# The two test targets that need it, `bufr_session` and `api_rules` (whose
-# schema holds BUFR's wire types), say so below. `cargo test --workspace` has
-# it on, because the Node addon asks for it; a run of this crate alone names it
-# (`cargo test -p fieldglass --features bufr`), and naming either target
-# without it is cargo's error, not a skip.
+# The test targets that need it, `bufr_session`, `wmo_bulletin_heading` and
+# `api_rules` (whose schema holds BUFR's wire types), say so below. `cargo test
+# --workspace` has it on, because the Node addon asks for it; a run of this
+# crate alone names it (`cargo test -p fieldglass --features bufr`), and naming
+# any of those targets without it is cargo's error, not a skip.
 fieldglass = { path = ".", default-features = false, features = ["schema"] }
 
 [features]
@@ -236,6 +236,10 @@ required-features = ["bufr"]
 
 [[test]]
 name = "api_rules"
+required-features = ["bufr"]
+
+[[test]]
+name = "wmo_bulletin_heading"
 required-features = ["bufr"]
 
 [[example]]

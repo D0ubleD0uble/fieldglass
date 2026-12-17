@@ -304,6 +304,9 @@ mod format_token_tests {
         assert_eq!(format_token(Format::Unknown), "unknown");
         assert_eq!(format_token(detect_from_bytes(b"BUFR\0\0\x4a\x04")), "bufr");
         assert_eq!(format_token(detect_from_bytes(b"BUFR\0\0\x4a\x03")), "bufr");
+        // DWD's SYNOP file, which starts with WMO bulletin headings (#1998).
+        let synop = include_bytes!("../../fieldglass-bufr/tests/fixtures/dwd_synop.bufr");
+        assert_eq!(format_token(detect_from_bytes(synop)), "bufr");
     }
 }
 

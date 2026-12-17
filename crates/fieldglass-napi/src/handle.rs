@@ -1206,7 +1206,9 @@ impl Handle {
     /// How many entries the file holds, one per field of every message, so a
     /// GRIB2 message that carries several fields is several entries (#1840):
     /// `message(i)` answers for every `i` below it. Zero for a variable
-    /// container.
+    /// container, and zero for a BUFR file, addressed by features: its
+    /// messages are reports, not fields, and the number of them is the
+    /// length of `reportMessages()` (#1997).
     #[napi(js_name = "count")]
     pub fn count_for_js(&self, env: Env) -> napi::Result<u32> {
         self.count().map_err(|e| e.throw(&env))
@@ -4421,6 +4423,29 @@ mod tests {
         let grid = draw("gx", "gy", None).expect("x_wind and y_wind");
         assert_eq!(grid.pairing, "recognized");
         assert_eq!(grid.component_frame, "grid_relative");
+        // `gx` is +10 and `gy` 0, so every arrow runs along the grid's +x: on
+        // the source view, which paints cell `(i, j)` at pixel `(i, j)`,
+        // straight to the right. The fixture's `y` ascends, which drew them
+        // to the left (#2197).
+        let xy = grid.xy.to_vec();
+        let mut at = 0;
+        for &n in grid.seg_lengths.to_vec().iter() {
+            let (tail, tip) = (
+                (xy[at * 2], xy[at * 2 + 1]),
+                (xy[at * 2 + 2], xy[at * 2 + 3]),
+            );
+            assert!(
+                tip.0 - tail.0 > 10.0 * (tip.1 - tail.1).abs(),
+                "an x_wind arrow runs along +x: {tail:?} → {tip:?}"
+            );
+            at += n as usize;
+        }
+        assert!(at > 0, "arrows are drawn");
+        // A calm step of the pair draws nothing and still states its frame
+        // (#2200).
+        let calm = draw("gy", "gy", None).expect("a calm x/y pair");
+        assert!(calm.seg_lengths.is_empty(), "nothing to draw");
+        assert_eq!(calm.component_frame, "grid_relative");
         let asked = draw("gx", "gy", Some("grid_relative")).expect("asked grid-relative");
         assert_eq!(
             grid.xy.to_vec(),
