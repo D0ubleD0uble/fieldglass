@@ -70,42 +70,139 @@ fn every_package_notice_carries_its_credits_and_license_texts() {
     }
 }
 
-/// The umbrella features a host's manifest compiles in, read as text for the
-/// reason the test below reads manifests as text. The `fieldglass = { .. }`
-/// dependency line's `features = [..]`, plus every feature of the host's own
-/// that forwards `"fieldglass/<feature>"`: a host's optional features are all
-/// on in its widest build (`@fieldglass/wasm/full`).
+/// The text of one `[section]` of a manifest, comments dropped: from its
+/// header line to the next header at the start of a line.
 #[cfg(not(target_family = "wasm"))]
-fn compiled_umbrella_features(host_manifest: &str) -> Vec<String> {
-    let manifest =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(host_manifest))
-            .unwrap_or_else(|e| panic!("cannot read {host_manifest}: {e}"));
-    let quoted = |text: &str| -> Vec<String> {
-        text.split('"')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_owned)
-            .collect()
-    };
-    let mut found = Vec::new();
+fn section(manifest: &str, header: &str) -> String {
+    let mut body = String::new();
+    let mut inside = false;
     for line in manifest.lines() {
-        if line.starts_with("fieldglass") && line.contains("path = \"../fieldglass\"") {
-            let list = line.split("features = [").nth(1).expect("a features list");
-            found.extend(quoted(list.split(']').next().unwrap()));
-        } else if let Some((_, list)) = line.split_once("= [") {
-            // `name = ["fieldglass/bufr", "dep:serde_json"]` in `[features]`.
-            found.extend(
-                quoted(list)
-                    .into_iter()
-                    .filter_map(|f| f.strip_prefix("fieldglass/").map(str::to_owned)),
-            );
+        if line.starts_with('[') {
+            inside = line.trim() == header;
+        } else if inside {
+            body.push_str(line.split('#').next().unwrap());
+            body.push('\n');
         }
     }
-    assert!(
-        !found.is_empty(),
-        "{host_manifest} names no umbrella features"
-    );
+    assert!(!body.is_empty(), "no {header} section");
+    body
+}
+
+/// Every `name = <value>` of a section, the value running to the line that
+/// balances its brackets and braces, so a list wrapped over lines is whole.
+#[cfg(not(target_family = "wasm"))]
+fn statements(body: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut lines = body.lines();
+    while let Some(line) = lines.next() {
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let mut value = rest.to_owned();
+        let depth = |text: &str| {
+            text.matches(['[', '{']).count() as i64 - text.matches([']', '}']).count() as i64
+        };
+        while depth(&value) > 0 {
+            value.push(' ');
+            value.push_str(lines.next().expect("an unclosed list in a manifest"));
+        }
+        found.push((name.trim().to_owned(), value));
+    }
     found
+}
+
+/// The double-quoted strings in `text`.
+#[cfg(not(target_family = "wasm"))]
+fn quoted(text: &str) -> Vec<String> {
+    text.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The features of `fieldglass` a host's `[dependencies]` turn on. The line
+/// must say `default-features = false`, or the umbrella's defaults come with
+/// it and the list is not the whole story.
+#[cfg(not(target_family = "wasm"))]
+fn host_dependency_features(manifest: &str) -> Vec<String> {
+    let deps = section(manifest, "[dependencies]");
+    let (_, value) = statements(&deps)
+        .into_iter()
+        .find(|(name, _)| name == "fieldglass")
+        .expect("a `fieldglass` dependency");
+    assert!(
+        value.contains("default-features = false"),
+        "the host takes the umbrella's default features, which this test does not read: {value}"
+    );
+    let list = value
+        .split("features = [")
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .expect("a features list");
+    quoted(list)
+}
+
+/// Every feature the umbrella turns on once `start` are on, through its own
+/// `[features]` table, until nothing new appears. `dep:` names and
+/// `crate/feature` forwards are not umbrella features, so they are skipped.
+#[cfg(not(target_family = "wasm"))]
+fn expand_umbrella_features(start: Vec<String>) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let manifest = std::fs::read_to_string(path).expect("the umbrella manifest");
+    let table = statements(&section(&manifest, "[features]"));
+    let mut on = start;
+    let mut next = 0;
+    while next < on.len() {
+        let feature = on[next].clone();
+        next += 1;
+        let (_, value) = table
+            .iter()
+            .find(|(name, _)| *name == feature)
+            .unwrap_or_else(|| panic!("`{feature}` is not a feature of the umbrella"));
+        for item in quoted(value) {
+            if !item.starts_with("dep:") && !item.contains('/') && !on.contains(&item) {
+                on.push(item);
+            }
+        }
+    }
+    on
+}
+
+/// The umbrella features the napi addon compiles in.
+#[cfg(not(target_family = "wasm"))]
+fn napi_features() -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fieldglass-napi/Cargo.toml");
+    let manifest = std::fs::read_to_string(path).expect("the napi manifest");
+    expand_umbrella_features(host_dependency_features(&manifest))
+}
+
+/// The umbrella features the npm package's widest build, its `full/` entry,
+/// compiles in: the dependency's own list plus what each of `pack.sh`'s
+/// `FULL_FEATURES` forwards as `"fieldglass/<feature>"`.
+#[cfg(not(target_family = "wasm"))]
+fn wasm_full_features() -> Vec<String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fieldglass-wasm");
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).expect("the wasm manifest");
+    let pack = std::fs::read_to_string(dir.join("pack.sh")).expect("pack.sh");
+    let full = pack
+        .lines()
+        .find_map(|line| line.strip_prefix("FULL_FEATURES="))
+        .expect("pack.sh sets FULL_FEATURES");
+    let table = statements(&section(&manifest, "[features]"));
+    let mut start = host_dependency_features(&manifest);
+    for name in full.split(',') {
+        let (_, value) = table
+            .iter()
+            .find(|(feature, _)| feature == name)
+            .unwrap_or_else(|| panic!("pack.sh builds `{name}`, which is no wasm feature"));
+        start.extend(
+            quoted(value)
+                .iter()
+                .filter_map(|f| f.strip_prefix("fieldglass/").map(str::to_owned)),
+        );
+    }
+    expand_umbrella_features(start)
 }
 
 /// The umbrella feature that compiles a table in, or `None` for a table every
@@ -139,8 +236,8 @@ fn feature_of(table: &str) -> Option<&'static str> {
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn every_host_that_compiles_a_table_in_lists_it() {
-    let wasm = compiled_umbrella_features("../fieldglass-wasm/Cargo.toml");
-    let napi = compiled_umbrella_features("../fieldglass-napi/Cargo.toml");
+    let wasm = wasm_full_features();
+    let napi = napi_features();
     for notice in DATA_NOTICES.iter().filter(|n| n.credit.is_some()) {
         for &table in notice.tables {
             let feature = feature_of(table);
