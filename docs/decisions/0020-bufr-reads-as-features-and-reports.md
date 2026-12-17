@@ -2,7 +2,8 @@
 
 **Status:** Decisions 1 to 4 accepted 2026-12-10 (the owner's four answers
 on #1992). Decision 7's element key accepted by the owner 2026-12-16 (on
-#1998). Decisions 5 to 9, and every rule elsewhere tagged "this record's
+#1998), and decision 6's `count()` answering 0 the same day (on #1991).
+Decisions 5 to 9, and every rule elsewhere tagged "this record's
 call", proposed and pending the owner. Written 2026-12-11. Governs the BUFR
 epic #1991: #1993, #1994, #1995, #1996, #1997 and #1998, with #1999, #2000
 and #2001 after them. Shares #1974
@@ -266,7 +267,7 @@ The provisional shape, all built in the umbrella with `api_type!`:
   is too. `Addressing`'s doc describes "the two shapes", and #1997 rewords it
   for a third.
 - `Session::count()` answers 0 for a BUFR session, as it does for an array
-  dataset (this record's call, pending the owner). Its doc says "How many
+  dataset (accepted by the owner, 2026-12-16, on #1991). Its doc says "How many
   messages the container holds. Message indices run `0..count()`", and the
   browser module's says "How many messages the file holds. Zero for a variable
   container". A BUFR file does hold messages, so #1997 rewords both. Answering
@@ -561,10 +562,11 @@ eccodes for each operator.
 These came up while writing this record, and none of the four decisions
 answers them. They are left for the owner or the implementing issue:
 
-- Every rule tagged "this record's call" above. The most consequential are
-  the element key and its rank (decision 7), `count()` answering 0
-  (decision 6), and the refusal list of decision 8, which also refuses 2 21
-  and 2 41 to 2 43 though the owner named only 2 04 and 2 22 to 2 37.
+- Every rule tagged "this record's call" above. The most consequential is
+  the refusal list of decision 8, which also refuses 2 21 and 2 41 to 2 43
+  though the owner named only 2 04 and 2 22 to 2 37. The element key and
+  its rank (decision 7) and `count()` answering 0 (decision 6) were settled
+  by the owner on 2026-12-16.
 - What a master table version the build has no tables for does: those
   below 2, and 3, 4 and 5, which eccodes has no copy of either. Refuse, or
   decode with the nearest and say so. And whether master table number 10
