@@ -70,6 +70,98 @@ fn every_package_notice_carries_its_credits_and_license_texts() {
     }
 }
 
+/// The umbrella features a host's manifest compiles in, read as text for the
+/// reason the test below reads manifests as text. The `fieldglass = { .. }`
+/// dependency line's `features = [..]`, plus every feature of the host's own
+/// that forwards `"fieldglass/<feature>"`: a host's optional features are all
+/// on in its widest build (`@fieldglass/wasm/full`).
+#[cfg(not(target_family = "wasm"))]
+fn compiled_umbrella_features(host_manifest: &str) -> Vec<String> {
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(host_manifest))
+            .unwrap_or_else(|e| panic!("cannot read {host_manifest}: {e}"));
+    let quoted = |text: &str| -> Vec<String> {
+        text.split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut found = Vec::new();
+    for line in manifest.lines() {
+        if line.starts_with("fieldglass") && line.contains("path = \"../fieldglass\"") {
+            let list = line.split("features = [").nth(1).expect("a features list");
+            found.extend(quoted(list.split(']').next().unwrap()));
+        } else if let Some((_, list)) = line.split_once("= [") {
+            // `name = ["fieldglass/bufr", "dep:serde_json"]` in `[features]`.
+            found.extend(
+                quoted(list)
+                    .into_iter()
+                    .filter_map(|f| f.strip_prefix("fieldglass/").map(str::to_owned)),
+            );
+        }
+    }
+    assert!(
+        !found.is_empty(),
+        "{host_manifest} names no umbrella features"
+    );
+    found
+}
+
+/// The umbrella feature that compiles a table in, or `None` for a table every
+/// build has. A table of a path this does not know panics, so a new table is
+/// classified here before it can ship unlisted.
+#[cfg(not(target_family = "wasm"))]
+fn feature_of(table: &str) -> Option<&'static str> {
+    const PREFIXES: &[(&str, Option<&str>)] = &[
+        ("fieldglass-grib1/", Some("grib1")),
+        ("fieldglass-grib2/", Some("grib2")),
+        ("fieldglass-geotiff/", Some("geotiff")),
+        ("fieldglass-bufr/", Some("bufr")),
+        ("fieldglass/src/fetchplan/", Some("fetchplan")),
+        ("fieldglass/src/session/", None),
+        ("fieldglass-core/", None),
+    ];
+    if !table.contains('/') {
+        return None; // a colormap wire name, or the X11 color names
+    }
+    PREFIXES
+        .iter()
+        .find(|(prefix, _)| table.starts_with(prefix))
+        .map(|(_, feature)| *feature)
+        .unwrap_or_else(|| panic!("`{table}` has no entry in feature_of; add its feature"))
+}
+
+/// A package that compiles a data set in lists it: the entry for each table
+/// names the npm package when the wasm build has the table's feature, and the
+/// extension when the addon does. #2244: the BUFR and EPSG tables were in both
+/// hosts and in neither NOTICE, because the list left the hosts out.
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn every_host_that_compiles_a_table_in_lists_it() {
+    let wasm = compiled_umbrella_features("../fieldglass-wasm/Cargo.toml");
+    let napi = compiled_umbrella_features("../fieldglass-napi/Cargo.toml");
+    for notice in DATA_NOTICES.iter().filter(|n| n.credit.is_some()) {
+        for &table in notice.tables {
+            let feature = feature_of(table);
+            for (host, package, features) in [("wasm", NPM, &wasm), ("napi", EXTENSION, &napi)] {
+                let compiled = feature.is_none_or(|f| features.iter().any(|g| g == f));
+                assert_eq!(
+                    notice.packages.contains(&package),
+                    compiled,
+                    "{table}: the {host} build {} it, but its DATA_NOTICES entry {} {package}",
+                    if compiled {
+                        "compiles in"
+                    } else {
+                        "does not compile in"
+                    },
+                    if compiled { "omits" } else { "lists" },
+                );
+            }
+        }
+    }
+}
+
 /// Each crates.io crate in `NOTICES` has a `NOTICE` that its published package
 /// ships. With no `include` list in the manifest, every file at the crate's
 /// root goes in; a manifest that adds one must name the `NOTICE`, and one that

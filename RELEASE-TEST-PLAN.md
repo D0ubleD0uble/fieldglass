@@ -2749,6 +2749,11 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   its `maskedPixels` and RGBA against a draw off a kept plan. Section 33's
   swatch checks cover the ordinary path.
 
+- **#2244, the BUFR and EPSG notices in the extension's and the npm package's
+  NOTICE files.** The files are text, and
+  `crates/fieldglass/tests/third_party_notices.rs` holds each to its credits
+  and license texts and holds the list to the features each host builds.
+
 ## Recording the outcome
 
 Note pass/fail per section in the release PR or issue, and keep the record in
