@@ -59,7 +59,7 @@ pub(crate) fn decode_matrix_of_values(
             "bitmap length {} != grid-point count {expected_count}",
             b.len()
         ))
-        .breaking(&crate::rules::BITMAP_LENGTH));
+        .citing(&crate::rules::BITMAP_LENGTH));
     }
     // The flattened output has `expected_count · datum` cells (a `None` even for
     // masked cells / absent points), and `NR`/`NC` are file-declared `u16`s: a
@@ -82,14 +82,14 @@ pub(crate) fn decode_matrix_of_values(
             "grid_simple_matrix secondary bitmaps ({sec_bytes} bytes) overrun the {}-byte §7",
             ds_payload.len()
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     // Secondary bitmaps: N·datum bits, then the coded values start byte-aligned.
     let secondary = unpack_bitmap(&ds_payload[..sec_bytes], sec_count).ok_or_else(|| {
         FieldglassError::Parse(format!(
             "grid_simple_matrix secondary bitmaps: {sec_bytes} bytes hold fewer than {sec_count} bits"
-        )).breaking(&crate::rules::DATA_VALUES)
+        )).citing(&crate::rules::DATA_VALUES)
     })?;
     let coded_count = count_present(&secondary);
     // §5.1 declares numberOfCodedValues — the §7 packed count. It must equal the
@@ -101,7 +101,7 @@ pub(crate) fn decode_matrix_of_values(
              {coded_count} cells",
             t.number_of_coded_values
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
 
     // One simple-packed value per set secondary bit: `(R + X·2^E)·10^-D`.
@@ -117,7 +117,7 @@ pub(crate) fn decode_matrix_of_values(
         return Err(FieldglassError::Parse(format!(
             "grid_simple_matrix needs {required_bits} coded bits but §7 holds only {available_bits}"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
     // Zero bits: every coded value is `R·10^-D`, as in simple packing.
     let coded = if t.bits_per_value == 0 {

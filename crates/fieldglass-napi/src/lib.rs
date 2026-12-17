@@ -28,7 +28,8 @@ use fieldglass::{
     Error, Format, GridGeometry, ProjectedPolylines, Scan, detect_from_bytes, normalize_units,
 };
 use napi::Env;
-use napi::bindgen_prelude::{JsObjectValue, Null};
+use napi::JsValue;
+use napi::bindgen_prelude::{JsObjectValue, Null, Object, Unknown};
 use napi_derive::napi;
 use std::sync::Mutex;
 
@@ -44,6 +45,7 @@ mod across;
 // (#1073).
 mod handle;
 mod off_thread;
+pub use off_thread::{points_map_async, project_points_overlay_async};
 // The station map of a BUFR file's points (#1998).
 mod points_map;
 pub use handle::{
@@ -1019,6 +1021,41 @@ pub struct CombineOpInfo {
     pub value: String,
     /// Human-readable label for the operation menu (e.g. `A − B`).
     pub label: String,
+}
+
+/// Every finding a GRIB2 file gives, read past each message the reader
+/// refuses (ADR-0022, #2004): `fieldglass::validate_grib2`. For a file
+/// `open` refuses at its first bad message. A message refused at its
+/// structure is stepped over to the next, and the finding says where reading
+/// resumed; every field is decoded, and a field the reader refuses is a
+/// `fatal` finding. Bytes that hold no edition-2 message give a finding for
+/// the bytes outside any message, and one for each GRIB header of another
+/// edition there. The browser module's `validateGrib2`.
+#[napi(js_name = "validateGrib2", ts_return_type = "Finding[]")]
+pub fn validate_grib2_for_js(
+    env: Env,
+    bytes: napi::bindgen_prelude::Uint8Array,
+) -> napi::Result<serde_json::Value> {
+    validate_grib2(bytes.to_vec()).map_err(|e| e.throw(&env))
+}
+
+/// See `validate_grib2_for_js`.
+pub(crate) fn validate_grib2(bytes: Vec<u8>) -> Result<serde_json::Value, RenderError> {
+    to_js(serde_json::to_value(fieldglass::validate_grib2(bytes)?))
+}
+
+/// Every rule a finding can cite, by `id`, each once: its title and the
+/// specification references it enforces (ADR-0022). Where a host looks up a
+/// `Finding`'s `rule`. `fieldglass::rules`, and the browser module's
+/// `rules()`.
+#[napi(js_name = "rules", ts_return_type = "Rule[]")]
+pub fn rules_for_js(env: Env) -> napi::Result<serde_json::Value> {
+    rules().map_err(|e| e.throw(&env))
+}
+
+/// See `rules_for_js`.
+pub(crate) fn rules() -> Result<serde_json::Value, RenderError> {
+    to_js(serde_json::to_value(fieldglass::rules()))
 }
 
 /// Every field-combine operation, in menu order (#239). The panel builds its
@@ -2421,7 +2458,7 @@ impl Grib2File {
 /// placement is `fieldglass::DisplayField`'s, the derived grid above reduction
 /// zero, and it is what both the source view and a reprojection paint from.
 #[napi]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DisplayGrid {
     /// The display values, in scan order, `None` where absent.
     values: Vec<Option<f64>>,
@@ -3869,27 +3906,21 @@ impl RenderError {
             Self::Napi(e) => return e,
             Self::Api(e) => e,
         };
-        let (message, properties) = thrown(&e);
-        let built = (|| -> napi::Result<()> {
-            let mut error = env.create_error(napi::Error::from_reason(message.clone()))?;
-            error.set_named_property("name", "FieldglassError")?;
-            for (key, value) in &properties {
-                match value {
-                    serde_json::Value::Null => error.set_named_property(key.as_str(), Null)?,
-                    value => error.set_named_property(key.as_str(), env.to_js_value(value)?)?,
-                }
-            }
-            if let Some(source) = std::error::Error::source(&e) {
-                let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
-                error.set_named_property("cause", cause)?;
-            }
-            env.throw(error)
-        })();
-        match built {
+        match fieldglass_error(env, &e).and_then(|error| env.throw(error)) {
             Ok(()) => napi::Error::from_status(napi::Status::PendingException),
             // The object could not be built; the prose still says what was
             // wrong.
-            Err(_) => napi::Error::from_reason(message),
+            Err(_) => napi::Error::from_reason(thrown(&e).0),
+        }
+    }
+
+    /// The error [`throw`](Self::throw) would throw, as a value rather than
+    /// thrown: what an `*Async` method rejects with when it refuses before it
+    /// starts (#1085).
+    pub(crate) fn into_js<'env>(self, env: &'env Env) -> napi::Result<Unknown<'env>> {
+        match self {
+            Self::Api(e) => fieldglass_error(env, &e).map(|error| error.to_unknown()),
+            Self::Napi(e) => env.create_error(e).map(|error| error.to_unknown()),
         }
     }
 
@@ -3942,6 +3973,24 @@ fn thrown(e: &fieldglass::Error) -> (String, serde_json::Map<String, serde_json:
             .map_or(serde_json::Value::Null, serde_json::Value::from),
     );
     (e.message(), properties)
+}
+
+/// The `FieldglassError` object [`RenderError::throw`] throws for `e`.
+fn fieldglass_error<'env>(env: &'env Env, e: &fieldglass::Error) -> napi::Result<Object<'env>> {
+    let (message, properties) = thrown(e);
+    let mut error = env.create_error(napi::Error::from_reason(message))?;
+    error.set_named_property("name", "FieldglassError")?;
+    for (key, value) in &properties {
+        match value {
+            serde_json::Value::Null => error.set_named_property(key.as_str(), Null)?,
+            value => error.set_named_property(key.as_str(), env.to_js_value(value)?)?,
+        }
+    }
+    if let Some(source) = std::error::Error::source(e) {
+        let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
+        error.set_named_property("cause", cause)?;
+    }
+    Ok(error)
 }
 
 /// The error with its fields dropped, for a caller that reports in prose: the
@@ -7261,6 +7310,40 @@ mod netcdf_slice_tests {
             .expect("log10 with a positive range renders");
         assert_eq!(ok.used(), (1.0, 40.0));
         assert_eq!(ok.rgba.len(), (ok.width * ok.height * 4) as usize);
+    }
+
+    /// The validator's module functions (#2004): a file `open` refuses,
+    /// read past to a `fatal` finding whose rule the rule table holds, and
+    /// bytes with no GRIB2 message named as outside any message.
+    #[test]
+    fn validate_grib2_and_rules_are_the_engines() {
+        let broken = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fieldglass-grib2/tests/validator_fixtures/resume_after_delimited.grib2"
+        ))
+        .expect("fixture");
+        let found = validate_grib2(broken).expect("findings");
+        let found = found.as_array().expect("an array");
+        let fatal = found
+            .iter()
+            .find(|f| f["severity"] == "fatal")
+            .expect("a fatal finding");
+        let rules = rules().expect("rules");
+        let ids: Vec<&str> = rules
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|r| r["id"].as_str().expect("an id"))
+            .collect();
+        assert!(
+            ids.contains(&fatal["rule"].as_str().expect("a rule")),
+            "{fatal}"
+        );
+        assert_eq!(rules, serde_json::to_value(fieldglass::rules()).unwrap());
+        let outside =
+            validate_grib2(b"plain text, and no message in it".to_vec()).expect("findings");
+        assert_eq!(outside[0]["rule"], "fieldglass.grib2.outside-message");
+        assert_eq!(outside.as_array().map(Vec::len), Some(1));
     }
 
     /// The wire vocabulary reaches this host from `fieldglass`, so an op the

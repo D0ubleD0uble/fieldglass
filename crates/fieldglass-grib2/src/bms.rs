@@ -93,21 +93,21 @@ pub(crate) fn parse_bit_map_with_header(
             "expected BMS (section {BMS_SECTION_NUMBER}), got section {}",
             header.number
         ))
-        .breaking(&crate::rules::SECTION_ORDER));
+        .citing(&crate::rules::SECTION_ORDER));
     }
     let len = header.length as usize;
     if len < BMS_MIN_LEN {
         return Err(FieldglassError::Parse(format!(
             "BMS section length {len} is below the {BMS_MIN_LEN}-byte minimum"
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
     if bytes.len() < len {
         return Err(FieldglassError::Parse(format!(
             "BMS declares length {len} but only {} bytes available",
             bytes.len()
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
 
     let indicator = bytes[BMS_INDICATOR_OFFSET];
@@ -123,7 +123,7 @@ pub(crate) fn parse_bit_map_with_header(
                 "BMS indicator {indicator} applies a bitmap defined earlier in the same \
                  message, and none earlier in it defines one for a grid of this size"
             ))
-            .breaking(&crate::rules::BITMAP_PREVIOUS));
+            .citing(&crate::rules::BITMAP_PREVIOUS));
         }
         // 1..=253: predefined bitmap indexes. Surface as unsupported with
         // the code in the message so callers can act on it specifically.
@@ -149,7 +149,7 @@ fn decode_inline_bitmap(bytes: &[u8], grid_points: usize) -> Result<Vec<bool>, F
             grid_points.div_ceil(8),
             bytes.len()
         ))
-        .breaking(&crate::rules::BITMAP_LENGTH)
+        .citing(&crate::rules::BITMAP_LENGTH)
     })
 }
 

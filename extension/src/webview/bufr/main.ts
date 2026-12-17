@@ -124,7 +124,14 @@ const OPEN_ALL = DATA.messages.reduce((n, x) => n + (x.subsetCount ?? 0), 0) <= 
 const messageList = document.createElement("div");
 const messagePager = document.createElement("div");
 
-let reportSeq = 0;
+/** Where this load of the page starts numbering its requests: a page
+ *  reloaded (its webview hidden and shown again, or VS Code restarting it)
+ *  starts afresh, and a reply to the load before could otherwise carry a
+ *  number this one also uses (#1085). Milliseconds since 1970, times 1000,
+ *  plus a random 0 to 999, stays a safe integer for centuries. */
+const SEQ_BASE = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+
+let reportSeq = SEQ_BASE;
 let shownReport: { message: number; subset: number } | null = null;
 
 /** A button for the list's pagers. */
@@ -364,7 +371,7 @@ $<HTMLDivElement>("report-scroll").addEventListener("keydown", (ev) => {
 // The station map
 // ---------------------------------------------------------------------------
 
-let drawSeq = 0;
+let drawSeq = SEQ_BASE;
 let drawn: Drawn | null = null;
 /** A drawn station: its point, where it is on the raster, and its place in
  *  the columns the provider sent. */

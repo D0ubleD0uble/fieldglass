@@ -227,6 +227,12 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
         "the reader's error behind an `Error`, for `source()` in Rust; skipped on the wire, \
          where a host carries the error's `detail` and builds its own `cause`",
     ),
+    (
+        "RuleId",
+        Class::Engine,
+        "the rule id an `Error` cites, held privately so its form can change; on the wire it \
+         is the plain string `rule`, which the schema states on the field",
+    ),
     // --- session.rs ---------------------------------------------------------
     ("DecodeOptions", Class::Wire, ""),
     ("DisplayDecodeOptions", Class::Wire, ""),

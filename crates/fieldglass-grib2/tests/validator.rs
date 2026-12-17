@@ -625,16 +625,66 @@ fn decodes(reader: &Grib2Reader, i: usize) -> bool {
 }
 
 /// No edition-2 message is in the file, so a GRIB2 reader reads none and
-/// names the bytes; the indicator's own check, which a caller asks of a
-/// file's first 16 bytes, refuses the edition and names the rule.
+/// names the bytes, and the header's edition octet breaks the edition rule;
+/// the indicator's own check, which a caller asks of a file's first 16
+/// bytes, refuses the edition and names the same rule.
 #[test]
-fn an_edition_other_than_2_is_refused_by_the_indicator_check() {
+fn an_edition_other_than_2_is_named_at_its_octet() {
     let bytes = fixture("edition_3");
     let err = fieldglass_grib2::parse_indicator(&bytes).expect_err("edition 3");
     assert_eq!(err.rule().map(Rule::id), Some("grib2.message.edition"));
     let found = validate("edition_3");
     let f = one(&found, "fieldglass.grib2.outside-message");
     assert_eq!(range(f), (0, 191));
+    let f = one(&found, "grib2.message.edition");
+    assert_eq!(f.action(), ReaderAction::Ignored);
+    assert_eq!(range(f), (7, 1));
+    assert_eq!(f.found(), Some("3"));
+    assert_eq!(f.expected(), Some("2"));
+    // A GRIB1 indicator (a 3-octet length, then edition 1) between two
+    // edition-2 messages is named the same way, on open as well as when
+    // validating.
+    let mut grib1 = b"GRIB  (".to_vec();
+    grib1.resize(40, 0);
+    let grib2 = read("tests/fixtures/regular_latlon_surface.grib2");
+    let mut file = grib2.clone();
+    file.extend_from_slice(&grib1);
+    file.extend_from_slice(&grib2);
+    let found = Grib2Reader::from_bytes(file).expect("opens").findings();
+    let f = one(&found, "grib2.message.edition");
+    assert_eq!(range(f), ((grib2.len() + 7) as u64, 1));
+    assert_eq!(f.found(), Some("1"));
+}
+
+/// A refusal of a rule met after more repairs of it than the cap is still
+/// listed, as a `fatal` finding after them, and the repairs past the cap are
+/// counted: the two are capped apart (ADR-0022).
+#[test]
+fn a_refusal_is_listed_after_more_repairs_of_its_rule_than_the_cap() {
+    let original = read("tests/fixtures/eta_lambert_msg0.grib2");
+    let s3 = section_3(&original);
+    // A shape of the Earth Code Table 3.2 reserves: repaired.
+    let mut repaired = original;
+    repaired[s3 + 14] = 20;
+    let extra = 3;
+    let mut file = Vec::new();
+    for _ in 0..fieldglass_core::FINDINGS_PER_RULE + extra {
+        file.extend_from_slice(&repaired);
+    }
+    // A value Code Table 5.7 reserves: refused, by the same rule.
+    file.extend_from_slice(&fixture("code_table_reserved"));
+    let found = Grib2Reader::validate(file).expect("in memory");
+    let of: Vec<&Finding> = found
+        .iter()
+        .filter(|f| f.rule().id() == "grib2.code-table.value")
+        .collect();
+    assert_eq!(of.len(), fieldglass_core::FINDINGS_PER_RULE + 1);
+    let refusal = of.last().expect("the refusal");
+    assert_eq!(severity(refusal), "fatal");
+    assert_eq!(refusal.location().section, Some(5));
+    let last_repair = of[of.len() - 2];
+    assert_eq!(last_repair.action(), ReaderAction::Repaired);
+    assert_eq!(last_repair.unlisted(), extra as u64);
 }
 
 #[test]
@@ -652,7 +702,7 @@ fn a_grid_past_the_point_cap_is_refused_and_not_repaired() {
 #[test]
 fn a_template_value_that_is_no_grid_is_refused_at_section_3() {
     let found = validate("template_value");
-    let f = one(&found, "grib2.template.value");
+    let f = one(&found, "grib2.section.other");
     assert_eq!(severity(f), "fatal");
     assert_eq!(f.location().section, Some(3));
     let base = dump("base_healpix_n4_ring");
@@ -665,7 +715,7 @@ fn a_template_value_that_is_no_grid_is_refused_at_section_3() {
 #[test]
 fn a_packed_stream_that_does_not_decode_is_refused_at_section_7() {
     let found = validate("data_packing");
-    let f = one(&found, "grib2.data.packing");
+    let f = one(&found, "grib2.data.other");
     assert_eq!(severity(f), "fatal");
     assert_eq!(f.location().section, Some(7));
     assert_eq!(
@@ -684,7 +734,7 @@ fn every_rule_has_a_fixture() {
         "grib2.bitmap.previous",
         "grib2.code-table.value",
         "grib2.data.count",
-        "grib2.data.packing",
+        "grib2.data.other",
         "grib2.data.values",
         "grib2.grid.pl-sum",
         "grib2.grid.point-count",
@@ -693,9 +743,9 @@ fn every_rule_has_a_fixture() {
         "grib2.message.length",
         "grib2.section.length",
         "grib2.section.order",
+        "grib2.section.other",
         "grib2.section.repeat",
         "grib2.template.number",
-        "grib2.template.value",
     ];
     let ids: Vec<&str> = RULES.iter().map(|r| r.id()).collect();
     assert_eq!(ids, covered);

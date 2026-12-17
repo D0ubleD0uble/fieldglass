@@ -4361,8 +4361,9 @@ impl Session {
     /// `validate_grib2`'s (not linked: it is behind the `grib2` feature).
     ///
     /// In the order the reader met them, and at most
-    /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of one rule:
-    /// the last of those counts the rest in
+    /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of one rule's
+    /// refusals and as many of its other findings: the last of each counts
+    /// the rest in
     /// [`Finding::unlisted`](crate::Finding::unlisted). Built when asked,
     /// from what the reader kept on open. **Never an error.**
     pub fn findings(&self) -> Vec<crate::Finding> {
