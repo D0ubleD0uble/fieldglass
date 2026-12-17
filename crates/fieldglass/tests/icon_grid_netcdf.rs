@@ -546,7 +546,8 @@ fn a_grid_file_does_not_replace_coordinates_the_session_has() {
 }
 
 /// Any other format is refused after its first bytes: an HDF5 signature
-/// search past them, at most, and no reader built.
+/// search past them and the detection window, which a message after other
+/// bytes may sit in (#2245), at most, and no reader built.
 #[test]
 fn bytes_that_are_neither_grib2_nor_netcdf_are_refused_from_their_first_bytes() {
     let junk = vec![0x42u8; 1 << 16];
@@ -556,7 +557,8 @@ fn bytes_that_are_neither_grib2_nor_netcdf_are_refused_from_their_first_bytes() 
         .expect_err("junk");
     assert_eq!(err.code(), "unsupported_format", "{}", err.message());
     let total: u64 = recording.reads().iter().map(|r| r.len).sum();
-    assert!(total <= 64, "{total} bytes read of junk");
+    let most = 64 + fieldglass_core::DETECT_WINDOW as u64;
+    assert!(total <= most, "{total} bytes read of junk");
 }
 
 /// The real ICON-D2 grid (MPI-M's `icon_grid_0047_R19B07_L.nc`, 342 MB),
