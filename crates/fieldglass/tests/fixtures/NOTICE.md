@@ -487,6 +487,42 @@ netCDF4-python reads it as `NETCDF3_CLASSIC` with these dimensions,
 attributes and values. 3,136 bytes, SHA-256
 `babb45c7235bbaa540140f3bc86d75ec26c23efc1f4b3747555a0b3d51e559da`.
 
+### `uv_steps.grib2`
+
+Not a real product. Built by the same script, for the pair the extension's
+Vectors row starts on (#2251), tested in
+`extension/src/test/suite/vector-any-pair.test.ts`. It has the shape of a
+GFS 1° file of two forecast steps, f000 and f024 concatenated, cut down to the
+messages that decide the pair, in the order NCEP writes them: each step's
+planetary-boundary-layer winds come before its 2 m temperature, its 18-24h
+statistics and its 10 m winds. Every message is `gfs_c255_latlon.grib2`
+(NOAA/NCEP, public domain) with its parameter (§4 octets 10-11), forecast
+time (octets 19-22) and first surface (octets 23-28) rewritten, on the
+source's grid, reference time (2012-03-02 06:00) and packed values. Messages 8
+to 12 are rewritten from template 4.0 to 4.8: the overall interval ends at
++24h (octets 35-41), and one time range (octets 47-58) runs 6 hours from the
+forecast time of 18 hours, its statistical process 2 (maximum) or 0 (average).
+
+| Message | Parameter | Level | Time |
+|---|---|---|---|
+| 0, 1 | UGRD (0-2-2), VGRD (0-2-3) | planetary boundary layer (220) | +0h |
+| 2 | TMP (0-0-0) | 2 m above ground (103) | +0h |
+| 3, 4 | UGRD, VGRD | 10 m above ground | +0h |
+| 5, 6 | UGRD, VGRD | planetary boundary layer | +24h |
+| 7 | TMP | 2 m above ground | +24h |
+| 8 | TMAX (0-0-4) | 2 m above ground | 18-24h maximum |
+| 9, 10 | UFLX (0-2-17), VFLX (0-2-18), momentum flux | ground or water surface (1) | 18-24h average |
+| 11 | TMP | low cloud top level (213) | 18-24h average |
+| 12 | PRATE (0-1-7) | ground or water surface | 18-24h average |
+| 13, 14 | UGRD, VGRD | 10 m above ground | +24h |
+
+eccodes 2.34.1 (`grib_ls -p shortName,typeOfLevel,level,stepRange,stepType,productDefinitionTemplateNumber,typeOfStatisticalProcessing`)
+reads all 15 messages and agrees with the table: `u`/`v` on
+`planetaryBoundaryLayer`, `2t`, `10u`/`10v` on `heightAboveGround`, `tmax`
+`18-24` `max`, `utaua`/`vtaua` and `prate` on `surface` and `t` on
+`lowCloudTop`, each `18-24` `avg` from template 8. 124,710 bytes, SHA-256
+`30b025938cbb9de008ac04f2b3f9df6f4d6e03fc306292b13ae52564922e947f`.
+
 ## Built filter fixtures
 
 ### `message_filter.grib2`, `message_filter.grib1`

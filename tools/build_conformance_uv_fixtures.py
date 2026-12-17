@@ -102,12 +102,36 @@ that reads the wrong step is seen. `up` and `vp` are `eastward_wind` /
 `northward_wind` of 1 on a latitude and longitude grid whose rows are 90, 0
 and -90, so two of its three rows are poles.
 
+`uv_steps.grib2` is for the pair the extension's Vectors row starts on
+(#2251): a GFS-shaped file of two forecast steps, +0h and +24h, in the order
+NCEP writes them (each step's planetary-boundary-layer winds before its 2 m
+fields, its window statistics, and its 10 m winds). Messages 8 to 12 are
+statistics over 18-24h, template 4.8 built from the source's 4.0: the
+overall interval ends at +24h and the one time range runs 6 hours from +18h.
+
+    0  UGRD in the planetary boundary layer (220), +0h
+    1  VGRD in the planetary boundary layer, +0h
+    2  TMP at 2 m, +0h
+    3  UGRD at 10 m, +0h
+    4  VGRD at 10 m, +0h
+    5  UGRD in the planetary boundary layer, +24h
+    6  VGRD in the planetary boundary layer, +24h
+    7  TMP at 2 m, +24h
+    8  TMAX at 2 m, the 18-24h maximum
+    9  UFLX (momentum flux, u component) at the surface, the 18-24h average
+    10 VFLX at the surface, the 18-24h average
+    11 TMP at the low cloud top level (213), the 18-24h average
+    12 PRATE at the surface, the 18-24h average
+    13 UGRD at 10 m, +24h
+    14 VGRD at 10 m, +24h
+
 Usage:  python3 tools/build_conformance_uv_fixtures.py
 Needs:  nothing beyond the standard library.
 """
 
 from __future__ import annotations
 
+import datetime
 import pathlib
 import struct
 
@@ -187,6 +211,60 @@ def grib2_at(
         s1 = grib2_section(msg, 1)
         msg[s1 + 16] = reference_hour
     return bytes(msg)
+
+
+def grib2_param_at(
+    source: bytes,
+    category: int,
+    number: int,
+    surface: tuple[int, int | None, int | None],
+    forecast_hours: int,
+) -> bytes:
+    """`source` as discipline-0 parameter `category`-`number`, at `surface`
+    and `forecast_hours`, as `grib2_at` writes them."""
+    msg = bytearray(grib2_as(source, category, number))
+    s4 = grib2_section(msg, 4)
+    assert int.from_bytes(msg[s4 + 7 : s4 + 9], "big") == 0, "template 4.0"
+    assert msg[s4 + 17] == 1, "forecast time in hours"
+    msg[s4 + 18 : s4 + 22] = forecast_hours.to_bytes(4, "big")
+    write_surface(msg, s4 + 22, surface)
+    write_surface(msg, s4 + 28, MISSING)
+    return bytes(msg)
+
+
+def grib2_window(source: bytes, start: int, hours: int, process: int) -> bytes:
+    """The template 4.0 `source` rewritten as template 4.8, a statistic
+    (`process`, Code Table 4.10: 0 the average, 2 the maximum) over the
+    `hours` from `start` hours after its reference time. §4 gains the
+    overall interval's end (octets 35-41), one time range (42), none missing
+    (43-46) and the range (47-58): successive times with the same start
+    (Code Table 4.11, 2), `hours` long in hours, no increment."""
+    msg = bytearray(source)
+    s4 = grib2_section(msg, 4)
+    length = int.from_bytes(msg[s4 : s4 + 4], "big")
+    assert length == 34 and int.from_bytes(msg[s4 + 7 : s4 + 9], "big") == 0, "template 4.0"
+    assert msg[s4 + 17] == 1, "forecast time in hours"
+    head = bytearray(msg[s4 : s4 + 34])
+    head[0:4] = (58).to_bytes(4, "big")
+    head[7:9] = (8).to_bytes(2, "big")
+    head[18:22] = start.to_bytes(4, "big")
+    s1 = grib2_section(msg, 1)
+    reference = datetime.datetime(
+        int.from_bytes(msg[s1 + 12 : s1 + 14], "big"), *msg[s1 + 14 : s1 + 19]
+    )
+    end = reference + datetime.timedelta(hours=start + hours)
+    tail = (
+        end.year.to_bytes(2, "big")
+        + bytes([end.month, end.day, end.hour, end.minute, end.second, 1])
+        + (0).to_bytes(4, "big")
+        + bytes([process, 2, 1])
+        + hours.to_bytes(4, "big")
+        + bytes([1])
+        + (0).to_bytes(4, "big")
+    )
+    out = bytearray(msg[:s4] + head + tail + msg[s4 + length :])
+    out[8:16] = len(out).to_bytes(8, "big")
+    return bytes(out)
 
 
 def grib1_at(source: bytes, parameter: int, level: tuple[int, int], p1: int) -> bytes:
@@ -385,6 +463,28 @@ def main() -> None:
         + grib2_at(gfs, 2, ten_m, 204, second=(1, 0, 5))
         + grib2_at(gfs, 3, ten_m, 204, second=(1, 0, 9))
     )
+    # Code Table 4.5: 220 is the planetary boundary layer, 1 the ground or
+    # water surface, 213 the low cloud top level. WMO Code Table 4.2: 0-0-0
+    # TMP, 0-0-4 TMAX, 0-1-7 PRATE, 0-2-2 UGRD, 0-2-3 VGRD, 0-2-17 UFLX,
+    # 0-2-18 VFLX.
+    pbl, ground, two_m, low_cloud_top = (220, 0, 0), (1, 0, 0), (103, 0, 2), (213, 0, 0)
+    steps = []
+    for hours in (0, 24):
+        steps += [
+            grib2_param_at(gfs, 2, 2, pbl, hours),
+            grib2_param_at(gfs, 2, 3, pbl, hours),
+            grib2_param_at(gfs, 0, 0, two_m, hours),
+        ]
+        if hours == 24:
+            steps += [
+                grib2_window(grib2_param_at(gfs, 0, 4, two_m, 0), 18, 6, 2),
+                grib2_window(grib2_param_at(gfs, 2, 17, ground, 0), 18, 6, 0),
+                grib2_window(grib2_param_at(gfs, 2, 18, ground, 0), 18, 6, 0),
+                grib2_window(grib2_param_at(gfs, 0, 0, low_cloud_top, 0), 18, 6, 0),
+                grib2_window(grib2_param_at(gfs, 1, 7, ground, 0), 18, 6, 0),
+            ]
+        steps += [grib2_param_at(gfs, 2, 2, ten_m, hours), grib2_param_at(gfs, 2, 3, ten_m, hours)]
+    (OUT / "uv_steps.grib2").write_bytes(b"".join(steps))
     # The source is ensemble type 3, member 7 of 20.
     member = MEMBER.read_bytes()
     (OUT / "uv_members.grib2").write_bytes(
