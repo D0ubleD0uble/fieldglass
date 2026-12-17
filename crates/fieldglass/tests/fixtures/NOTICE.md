@@ -996,3 +996,24 @@ names a real message. The PNGs are a 2×2 RGB image; `with_view.png` carries
 
 Written for this project; no third-party data beyond the identities above,
 which are numbers read from the two GRIB files.
+
+## BUFR files with bytes before their message (#2245)
+
+Two files of the ECMWF eccodes test data, kept byte for byte, for detection's
+repair of the bytes in front of a message. Fetched on 2026-12-17 from
+<https://sites.ecmwf.int/repository/eccodes/test-data/data/bufr/>, where
+eccodes' own tests read them. eccodes 2.48.0 lists each as one edition 4
+message.
+
+| File | Bytes | SHA-256 | What is before `BUFR` |
+|---|---|---|---|
+| `goes16_nm.bufr` | 17339 | `c059beb463a8cb5bd27da06a5e9167b777fec5c51a829b5cb829ce58915e3490` | A starting line, the heading `INRX17 KNES 090846`, then the octets `00 00 43 90`. The message, at byte 35, is 17,295 bytes: NESDIS (center 160) satellite winds of 2018-05-09, 461 subsets. |
+| `srals3_eumetsat.bufr` | 5312 | `04174f0b3c5036a92cce09a67aede19511162833a926cf5e61b3057963a1dc7c` | An FTP length field, a starting line and the heading `ISZX02 EUMS 552121`, whose day 55 is out of range. The message, at byte 41, is 5,257 bytes: EUMETSAT (center 254) Sentinel-3 SRAL altimetry of 2017-04-14, 5 subsets, under local table version 1. |
+
+`goes16_nm.bufr` is NOAA NESDIS data, a work of the U.S. Government and in
+the public domain (17 U.S.C. § 105). `srals3_eumetsat.bufr` contains
+Copernicus Sentinel data 2017, processed by EUMETSAT; Copernicus Sentinel
+data are free and open under the Copernicus data policy (Commission Delegated
+Regulation (EU) No 1159/2013), which allows redistribution with that
+attribution. Both are redistributed in the eccodes test data, as the other
+eccodes test files in this repository are.

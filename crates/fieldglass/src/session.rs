@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use fieldglass_core::cf::SlicePlacement;
-use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex, detect_from_bytes};
+use fieldglass_core::{Format as CoreFormat, GridGeometry, GridIndex};
 #[cfg(feature = "render")]
 use fieldglass_core::{LonLatBox, Resampling, SourceGrid, TargetRaster, colormap::Palette, warp};
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
@@ -516,6 +516,10 @@ pub struct Session {
     /// placement built over each (ADR-0019, #420).
     #[cfg(feature = "grib2")]
     grids: unstructured::UnstructuredGrids,
+    /// What detection read past to find the container (#2245): a GRIB or
+    /// BUFR message after bytes that are not bulletin framing. Listed first
+    /// in [`Session::findings`].
+    detected: Vec<fieldglass_core::Finding>,
 }
 
 /// The nearest-point index of one reduced grid, kept between probes (#1796).
@@ -1111,20 +1115,21 @@ fn build_field(
     }
 }
 
-/// Enough for [`detect_from_bytes`] to tell a GRIB edition (`"GRIB"` plus
-/// the edition octet): what [`Session::open_message_at`] reads at its offset,
+/// Enough for [`detect_from_bytes`](fieldglass_core::detect_from_bytes) to
+/// tell a GRIB edition (`"GRIB"` plus the edition octet): what [`Session::open_message_at`] reads at its offset,
 /// and not the file (#709).
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 const DETECT_PREFIX: usize = 8;
 
-/// The container `source` holds, from its first bytes: what
-/// [`Session::open_source`] and `Session::attach_grid_source` open by.
+/// The container `source` holds, from its first bytes, and what detection
+/// read past to find it: what [`Session::open_source`] and
+/// `Session::attach_grid_source` open by.
 ///
-/// `fieldglass_core::detect_from_source`: the answer `detect_from_bytes`
-/// gives on the first `DETECT_WINDOW` bytes, read as eight bytes, the HDF5
-/// signature's few offsets (#936), and the whole window only when those eight
-/// bytes may start WMO bulletin framing (#1998). A source shorter than eight
-/// bytes says "no container" instead of "short read".
+/// `fieldglass_core::detection_from_source`: the answer `detect_from_bytes`
+/// gives on the whole source, read as eight bytes, the HDF5 signature's few
+/// offsets (#936), and then the window when neither matched (#1998, #2245).
+/// A source shorter than eight bytes says "no container" instead of "short
+/// read".
 #[cfg(any(
     feature = "grib1",
     feature = "grib2",
@@ -1132,8 +1137,8 @@ const DETECT_PREFIX: usize = 8;
     feature = "geotiff",
     feature = "bufr"
 ))]
-fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
-    Ok(fieldglass_core::detect_from_source(source)?)
+fn detect_source(source: &Bytes) -> Result<fieldglass_core::Detection, Error> {
+    Ok(fieldglass_core::detection_from_source(source)?)
 }
 
 /// One slice's placement: the grid, its storage order, and its raster shape.
@@ -3169,8 +3174,15 @@ impl Session {
     /// [`SourceFormat::Zarr`], addressed by variables. The store may sit at
     /// the archive's root, as zarr-python's `ZipStore` writes it, or in one
     /// folder, as zipping a `.zarr` folder leaves it.
+    ///
+    /// A GRIB or BUFR message found after bytes that are not bulletin
+    /// framing is opened as a repair, and [`Session::findings`] names it
+    /// (#2245).
     pub fn open(bytes: Vec<u8>) -> Result<Self, Error> {
-        Self::from_detected(detect_from_bytes(&bytes), Box::new(bytes))
+        let detection = fieldglass_core::detection_from_bytes(&bytes);
+        let mut session = Self::from_detected(detection.format(), Box::new(bytes))?;
+        session.detected = detection.into_findings();
+        Ok(session)
     }
 
     /// The reader a detected format asks for, over a source.
@@ -3297,6 +3309,7 @@ impl Session {
             reduced_hover: ReducedHover::default(),
             #[cfg(feature = "grib2")]
             grids: unstructured::UnstructuredGrids::default(),
+            detected: Vec::new(),
         })
     }
 
@@ -3312,13 +3325,15 @@ impl Session {
     /// [ADR-0006] exists to prevent.
     ///
     /// The format is detected from the first eight bytes, which is all
-    /// [`detect_from_bytes`] needs to tell a GRIB edition or a classic NetCDF
-    /// file; an HDF5 signature after a userblock is looked for at the few
-    /// offsets it may sit at. Only when none of those match, and the eight
-    /// bytes may start WMO bulletin framing, are the first
+    /// [`detect_from_bytes`](fieldglass_core::detect_from_bytes) needs to
+    /// tell a GRIB edition or a classic NetCDF file; an HDF5 signature after a userblock is looked for at the few
+    /// offsets it may sit at. Only when none of those match are the first
     /// [`DETECT_WINDOW`](fieldglass_core::DETECT_WINDOW) bytes read, for a
-    /// GRIB or BUFR message behind a bulletin heading. Opening costs those
-    /// small reads and not the file.
+    /// GRIB or BUFR message behind a bulletin heading or other bytes, and then
+    /// four bytes where each message found after other bytes says it ends. The
+    /// first that ends on `7777` opens as a repair, which
+    /// [`Session::findings`] names (#2245). Opening costs those small reads
+    /// and not the file.
     ///
     /// # Files, not stores
     ///
@@ -3362,8 +3377,10 @@ impl Session {
     ))]
     pub fn open_source<S: ByteSource + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         let source: Bytes = Box::new(source);
-        let format = detect_source(&source)?;
-        Self::from_detected(format, source)
+        let detection = detect_source(&source)?;
+        let mut session = Self::from_detected(detection.format(), source)?;
+        session.detected = detection.into_findings();
+        Ok(session)
     }
 
     /// Open the single message at `offset` in `source`, without scanning for it.
@@ -3395,7 +3412,7 @@ impl Session {
         // index points into an archive whose first bytes may be another
         // message, another edition, or not a message at all.
         let head = read_head(&source, offset, DETECT_PREFIX)?;
-        let format = detect_from_bytes(&head);
+        let format = fieldglass_core::detect_from_bytes(&head);
         drop(head);
         let reader = match format {
             #[cfg(feature = "grib1")]
@@ -3413,6 +3430,7 @@ impl Session {
             reduced_hover: ReducedHover::default(),
             #[cfg(feature = "grib2")]
             grids: unstructured::UnstructuredGrids::default(),
+            detected: Vec::new(),
         })
     }
 
@@ -3457,6 +3475,7 @@ impl Session {
             reduced_hover: ReducedHover::default(),
             #[cfg(feature = "grib2")]
             grids: unstructured::UnstructuredGrids::default(),
+            detected: Vec::new(),
         })
     }
 
@@ -4350,15 +4369,18 @@ impl Session {
     /// [`Finding`](crate::Finding) with the rule it broke, where, and what the
     /// reader did (ADR-0022, #2003).
     ///
-    /// Today that is a GeoTIFF's problems (`fieldglass_geotiff::Problem`):
-    /// a tag ignored or repaired, an IFD chain ended, byte counts computed,
-    /// entries or GeoKeys out of order; and a GRIB2 file's repairs: bytes
-    /// outside any message, a stale count of values, a template number its
-    /// code table reserves (#2004), including those met decoding a field so
-    /// far. Every other format returns an empty list until its reader reports
-    /// findings, which ADR-0022 schedules format by format; an empty list
-    /// does not yet mean the file broke no rule. A GRIB2 file's refusals are
-    /// `validate_grib2`'s (not linked: it is behind the `grib2` feature).
+    /// Today that is, first, what detection read past to find the
+    /// container: a GRIB or BUFR message after bytes that are not bulletin
+    /// framing, opened as a repair (`gts.message.start`, #2245). Then a
+    /// GeoTIFF's problems (`fieldglass_geotiff::Problem`): a tag ignored or
+    /// repaired, an IFD chain ended, byte counts computed, entries or
+    /// GeoKeys out of order; and a GRIB2 file's repairs: bytes outside any
+    /// message, a stale count of values, a template number its code table
+    /// reserves (#2004), including those met decoding a field so far. Every
+    /// other reader adds nothing until it reports findings, which ADR-0022
+    /// schedules format by format; an empty list does not yet mean the file
+    /// broke no rule. A GRIB2 file's refusals are `validate_grib2`'s (not
+    /// linked: it is behind the `grib2` feature).
     ///
     /// In the order the reader met them, and at most
     /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of one rule's
@@ -4367,7 +4389,7 @@ impl Session {
     /// [`Finding::unlisted`](crate::Finding::unlisted). Built when asked,
     /// from what the reader kept on open. **Never an error.**
     pub fn findings(&self) -> Vec<crate::Finding> {
-        match &self.reader {
+        let read: Vec<crate::Finding> = match &self.reader {
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => Vec::new(),
             #[cfg(feature = "grib2")]
@@ -4379,7 +4401,12 @@ impl Session {
             Reader::Arrays(a) => findings_of(a.source.as_ref()),
             #[cfg(feature = "bufr")]
             Reader::Bufr(_) => Vec::new(),
-        }
+        };
+        self.detected
+            .iter()
+            .map(crate::Finding::from)
+            .chain(read)
+            .collect()
     }
 
     /// The variables a caller can decode a slice of.
@@ -7446,6 +7473,7 @@ mod tests {
             reduced_hover: ReducedHover::default(),
             #[cfg(feature = "grib2")]
             grids: unstructured::UnstructuredGrids::default(),
+            detected: Vec::new(),
         }
     }
 

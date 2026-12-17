@@ -844,7 +844,18 @@ impl Session {
             );
         }
         let source: Bytes = Box::new(source);
-        let staged = match detect_source(&source)? {
+        let detection = detect_source(&source)?;
+        // A coordinate file has no findings of its own to show a repair in,
+        // so one found only after bytes that are not bulletin framing is
+        // refused, in the words of that repair (#2245).
+        if let Some(repair) = detection.findings().first() {
+            return Err(Error::unsupported(format!(
+                "grid coordinates are read only from a file that starts with its message or with \
+                 bulletin framing, and in these bytes {}",
+                repair.message()
+            )));
+        }
+        let staged = match detection.format() {
             CoreFormat::Grib2 => {
                 let theirs = fieldglass_grib2::Grib2Reader::from_source(source)?;
                 self.stage_messages(&theirs, decoded_limit)?
