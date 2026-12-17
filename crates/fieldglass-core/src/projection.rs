@@ -3006,9 +3006,10 @@ impl Scan {
 /// The order a raster's rows are painted in: as the values give them, first
 /// row at the top, or reversed, last row at the top (#1075).
 ///
-/// What [`colormap::Palette::paint`](crate::colormap::Palette::paint) and
-/// [`project_polylines`](crate::overlay::project_polylines) take where they
-/// took a `flip_y: bool`, `true` being [`Reversed`](Self::Reversed). It says
+/// What `colormap::Palette::paint` and `overlay::project_polylines` take
+/// where they took a `flip_y: bool`, `true` being [`Reversed`](Self::Reversed)
+/// (named, not linked: both are behind the `render` feature and this type is
+/// not). It says
 /// nothing about north: [`Scan::source_rows`] turns a request about the
 /// picture into this, from the grid's own scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
