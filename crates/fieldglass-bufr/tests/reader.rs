@@ -109,8 +109,8 @@ fn check_header(name: &str, message: &Message, oracle: &Value) {
     let id = message.identification().expect("section 1");
     let pairs: [(&str, u64); 8] = [
         ("masterTableNumber", u64::from(id.master_table())),
-        ("bufrHeaderCentre", u64::from(id.center())),
-        ("bufrHeaderSubCentre", u64::from(id.sub_center())),
+        ("bufrHeaderCentre", u64::from(id.centre())),
+        ("bufrHeaderSubCentre", u64::from(id.sub_centre())),
         ("updateSequenceNumber", u64::from(id.update_sequence())),
         ("dataCategory", u64::from(id.data_category())),
         ("dataSubCategory", u64::from(id.local_subcategory())),
@@ -279,7 +279,7 @@ fn the_dwd_synops_list_with_dwds_local_table() {
     for message in plain.messages() {
         assert_eq!(message.refusal(), None);
         let id = message.identification().unwrap();
-        assert_eq!((id.center(), id.local_table_version()), (78, 8));
+        assert_eq!((id.centre(), id.local_table_version()), (78, 8));
         // Edition 4: section 1's octet 15 is the local table version.
         bytes[usize::try_from(message.offset()).unwrap() + 8 + 14] = 9;
     }

@@ -660,8 +660,8 @@ impl Scan {
             }
         };
         let named = Origin::text(
-            identification.center,
-            identification.sub_center,
+            identification.centre,
+            identification.sub_centre,
             identification.local_table_version,
         );
         message.refusal = refusal.map(|mut refusal| {
@@ -677,9 +677,9 @@ impl Scan {
 /// tables it reads with. `None` for a master table other than 0.
 fn lookup<'t>(identification: &Identification, file: Option<&'t FileTables>) -> Option<Lookup<'t>> {
     let version = identification.master_table_version_used()?;
-    let (center, sub_center, local_version) = (
-        identification.center,
-        identification.sub_center,
+    let (centre, sub_centre, local_version) = (
+        identification.centre,
+        identification.sub_centre,
         identification.local_table_version,
     );
     Some(Lookup {
@@ -687,11 +687,11 @@ fn lookup<'t>(identification: &Identification, file: Option<&'t FileTables>) -> 
         local: tables::local_table(
             identification.master_table_version,
             local_version,
-            center,
-            sub_center,
+            centre,
+            sub_centre,
         ),
         file,
-        origin: Origin::Named(center, sub_center, local_version),
+        origin: Origin::Named(centre, sub_centre, local_version),
     })
 }
 
@@ -1021,8 +1021,8 @@ fn identification(s: &[u8], edition: u8) -> Identification {
     if edition == 3 {
         Identification {
             master_table: s[3],
-            sub_center: u16::from(s[4]),
-            center: u16::from(s[5]),
+            sub_centre: u16::from(s[4]),
+            centre: u16::from(s[5]),
             update_sequence: s[6],
             has_local_section: s[7] & 0x80 != 0,
             data_category: s[8],
@@ -1042,8 +1042,8 @@ fn identification(s: &[u8], edition: u8) -> Identification {
     } else {
         Identification {
             master_table: s[3],
-            center: u16::from_be_bytes([s[4], s[5]]),
-            sub_center: u16::from_be_bytes([s[6], s[7]]),
+            centre: u16::from_be_bytes([s[4], s[5]]),
+            sub_centre: u16::from_be_bytes([s[6], s[7]]),
             update_sequence: s[8],
             has_local_section: s[9] & 0x80 != 0,
             data_category: s[10],
