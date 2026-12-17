@@ -734,12 +734,16 @@ impl FractalHeap {
         let id = id
             .get(..self.heap_id_len)
             .ok_or_else(|| FieldglassError::Parse("truncated heap ID".into()))?;
-        // Bits 6-7 are the ID's version, and version 0 is the only one.
+        // Bits 6-7 are the ID's version. HDF5 file format specification 4.0,
+        // III.G "Fractal Heap": version 0 is the only one defined, so a
+        // higher one may be a newer edition.
         if id[0] >> 6 != 0 {
-            return Err(FieldglassError::Parse(format!(
-                "fractal-heap ID version {} is not 0",
-                id[0] >> 6
-            )));
+            return Err(super::version_out_of_range(
+                "fractal heap ID",
+                id[0] >> 6,
+                0,
+                0,
+            ));
         }
         match (id[0] >> 4) & 0x03 {
             0 => self.managed_object(source, id, reads),
@@ -1783,6 +1787,31 @@ mod tests {
             .filter(|r| r.start + r.len > BLOCK1_ADDR + 64)
             .count();
         assert_eq!(past, 0, "nothing past the block is read");
+    }
+
+    /// A fractal-heap ID's version is two bits, and only 0 is defined (III.G),
+    /// so 1 to 3 may be a newer edition: `unsupported`, not damage (#1061).
+    #[test]
+    fn a_heap_id_version_above_zero_is_unsupported() {
+        let buf = frhp_indirect();
+        let heap =
+            FractalHeap::parse(&buf, HEAP_ADDR, 8, 8, &mut ClaimedRanges::default()).unwrap();
+        for version in 1u8..=3 {
+            let mut id = vec![version << 6];
+            id.extend_from_slice(&(64u16 + 15).to_le_bytes());
+            id.extend_from_slice(&4u16.to_le_bytes());
+            let err = heap
+                .object(
+                    &buf,
+                    &id,
+                    &mut HeapReads::new(&mut ClaimedRanges::default()),
+                )
+                .unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("newer edition")),
+                "version {version}: {err:?}"
+            );
+        }
     }
 
     /// One listing reads each object once: a second ID for the same managed

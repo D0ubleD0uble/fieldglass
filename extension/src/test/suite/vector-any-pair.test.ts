@@ -34,7 +34,7 @@ import {
   type RealPanel,
   waitUntil,
 } from "./real-panel";
-import { composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
+import { composeVectorMapNote, composeVectorMismatchNote, composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
 
 /** What a pair on another grid than the map's is refused with: the words a
  *  u and a v on two grids were already refused in (#793). */
@@ -820,7 +820,299 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       fs.rmSync(path.dirname(nc), { recursive: true, force: true });
     }
   });
+
+  // The default pair is at the map's time and level (#2198). Parameters as
+  // `as` writes them: 0-0 TMP, 2-2 UGRD, 2-3 VGRD.
+  /** The first two controls of the Vectors row, once the map has drawn. */
+  async function startedOn(bytes: Buffer, map: number) {
+    const f = file("starts.grib2", bytes);
+    const p = await provider();
+    const editor = await openEditor(p, f);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: map }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, `message ${map}`);
+      const controls = await panel.controls();
+      return { u: controls["vector-field-u"], v: controls["vector-field-v"], panel, editor, f };
+    } catch (err) {
+      panel.dispose();
+      editor.close();
+      throw err;
+    }
+  }
+
+  test("a map on the later forecast step starts on that step's winds, not the first winds in the file", async () => {
+    // #0 UGRD +0h, #1 VGRD +0h, #2 TMP +0h, #3 UGRD +24h, #4 VGRD +24h, #5 TMP +24h.
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      forecast(as(GFS(), 2, 3), 0),
+      forecast(as(GFS(), 0, 0, 40), 0),
+      forecast(as(GFS(), 2, 2, 5), 24),
+      forecast(as(GFS(), 2, 3, 5), 24),
+      forecast(as(GFS(), 0, 0, 45), 24),
+    ]);
+    for (const [map, u, v] of [[5, "3", "4"], [2, "0", "1"]] as const) {
+      const on = await startedOn(bytes, map);
+      try {
+        assert.deepStrictEqual([on.u, on.v], [u, v], `TMP #${map}`);
+        const { request, result } = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
+        assert.deepStrictEqual(result.pair, [Number(u), Number(v)]);
+        assert.deepStrictEqual(Array.from(result.xy), Array.from(projected(bytes, null, { u: Number(u), v: Number(v) }, request).xy));
+        assert.strictEqual((await on.panel.drive([])).vectorPairNote, "", "arrows at the map's time say nothing");
+      } finally {
+        on.panel.dispose();
+        on.editor.close();
+        fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("a map starts on the winds at its own level when the file has them, else at its time", async () => {
+    // #0-#5 winds at 10 m, 850 hPa and 500 hPa; #6 TMP at 850 hPa; #7 TMP at 2 m.
+    const wind = (pa: number | null, shift: number) =>
+      [2, 3].map((n) => (pa === null ? aboveGround(as(GFS(), 2, n, shift), 10) : atLevel(as(GFS(), 2, n, shift), pa)));
+    const bytes = Buffer.concat([
+      ...wind(null, 0),
+      ...wind(85000, 5),
+      ...wind(50000, 10),
+      atLevel(as(GFS(), 0, 0, 40), 85000),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]);
+    const at850 = await startedOn(bytes, 6);
+    try {
+      assert.deepStrictEqual([at850.u, at850.v], ["2", "3"], "850 hPa temperature on 850 hPa wind");
+    } finally {
+      at850.panel.dispose();
+      at850.editor.close();
+      fs.rmSync(path.dirname(at850.f), { recursive: true, force: true });
+    }
+    const at2m = await startedOn(bytes, 7);
+    try {
+      assert.deepStrictEqual([at2m.u, at2m.v], ["0", "1"], "2 m temperature has no 2 m wind: the file's first, at its time");
+      // A level apart is the usual map, and the row says nothing of it.
+      const { result } = await driveArrows(at2m.panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
+      assert.strictEqual((await at2m.panel.drive([])).vectorPairNote, "");
+      assert.strictEqual(result.mapMismatch.level, null);
+    } finally {
+      at2m.panel.dispose();
+      at2m.editor.close();
+      fs.rmSync(path.dirname(at2m.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map with winds only at another time starts on them, and the row says where they are", async () => {
+    // #0 UGRD +0h, #1 VGRD +0h, #2 TMP +24h.
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      forecast(as(GFS(), 2, 3), 0),
+      forecast(as(GFS(), 0, 0, 40), 24),
+    ]);
+    const on = await startedOn(bytes, 2);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "1"], "the last resort: the winds there are");
+      const drawn = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the +0h winds");
+      assert.ok(!drawn.result.error, drawn.result.error);
+      assert.deepStrictEqual(drawn.result.pair, [0, 1]);
+      assert.strictEqual(drawn.result.mismatch.time, null, "u and v agree");
+      const said = composeVectorMapNote(drawn.result.mapMismatch);
+      assert.strictEqual(said, "The arrows are for +0h and the map for +24h.");
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map of a maximum over 0-3h starts on the +3h winds, and the row says the arrows are at another time", async () => {
+    // #0 UGRD +3h, #1 VGRD +3h, #2 TMP, the maximum over 0-3h (template 4.8).
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 3),
+      forecast(as(GFS(), 2, 3), 3),
+      overWindow(as(GFS(), 0, 0, 40), 3, 2),
+    ]);
+    const on = await startedOn(bytes, 2);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "1"], "a window has no wind at its time: the winds at its end");
+      const drawn = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the +3h winds");
+      assert.ok(!drawn.result.error, drawn.result.error);
+      assert.strictEqual(drawn.result.mismatch.time, null, "u and v agree");
+      assert.ok(drawn.result.mapMismatch.time, "the arrows' time is not the map's");
+      const said = composeVectorMapNote(drawn.result.mapMismatch);
+      assert.match(said, /^The arrows are for \+3h and the map for .*3h/);
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map at a level no wind is at starts on the winds at its time, not the first winds", async () => {
+    // #0-#1 10 m winds +0h, #2-#3 10 m winds +24h, #4 TMP at 2 m +24h.
+    const bytes = Buffer.concat([
+      forecast(aboveGround(as(GFS(), 2, 2), 10), 0),
+      forecast(aboveGround(as(GFS(), 2, 3), 10), 0),
+      forecast(aboveGround(as(GFS(), 2, 2, 5), 10), 24),
+      forecast(aboveGround(as(GFS(), 2, 3, 5), 10), 24),
+      forecast(aboveGround(as(GFS(), 0, 0, 40), 2), 24),
+    ]);
+    const on = await startedOn(bytes, 4);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["2", "3"]);
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, "");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a pair at the map's time that is not adjacent beats an adjacent pair at another time", async () => {
+    // #0 UGRD +0h, #1 VGRD +0h, #2-#7 TMP +6h, #8 UGRD +6h, #9-#13 TMP +6h,
+    // #14 VGRD +6h, #15 the map: TMP +6h. The +6h pair is further apart than
+    // the neighbors the search first asks.
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => forecast(as(GFS(), 0, 0, i), 6));
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      forecast(as(GFS(), 2, 3), 0),
+      ...filler(6),
+      forecast(as(GFS(), 2, 2, 5), 6),
+      ...filler(5),
+      forecast(as(GFS(), 2, 3, 5), 6),
+      forecast(as(GFS(), 0, 0, 40), 6),
+    ]);
+    const on = await startedOn(bytes, 15);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["8", "14"], "the winds at the map's time");
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, "");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("70 fields at the map's time and no wind there still reach the winds at another time", async () => {
+    // #0 UGRD +0h, #1-#5 TMP +0h, #6 VGRD +0h (not adjacent), #7-#76 TMP +6h,
+    // #77 the map: TMP +6h. Every pair of the 71 fields at the map's time is
+    // more than half of the search's budget.
+    const temps = (n: number, hours: number) => Array.from({ length: n }, (_, i) => forecast(as(GFS(), 0, 0, i), hours));
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      ...temps(5, 0),
+      forecast(as(GFS(), 2, 3), 0),
+      ...temps(70, 6),
+      forecast(as(GFS(), 0, 0, 40), 6),
+    ]);
+    const on = await startedOn(bytes, 77);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "6"], "the last resort is reached");
+      assert.strictEqual((await on.panel.drive([])).vectorSearchNote, "", "and the search did not stop");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("70 fields at the map's level and time do not stop the search short of the 10 m pair", async () => {
+    // #0-#69 TMP at 2 m, #70 UGRD and #71 VGRD at 10 m, #72 the map at 2 m.
+    const same = Array.from({ length: 70 }, (_, i) => aboveGround(as(GFS(), 0, 0, i), 2));
+    const bytes = Buffer.concat([
+      ...same,
+      aboveGround(as(GFS(), 2, 2), 10),
+      aboveGround(as(GFS(), 2, 3), 10),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]);
+    const on = await startedOn(bytes, 72);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["70", "71"], "the 10 m pair, found");
+      assert.strictEqual((await on.panel.drive([])).vectorSearchNote, "", "and the search did not stop");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map picked as V is not said to be at another time twice", async () => {
+    // #0 UGRD at 10 m +0h, #1 VGRD at 850 hPa +6h: the map, and the pair's v.
+    const bytes = Buffer.concat([
+      forecast(aboveGround(as(GFS(), 2, 2), 10), 0),
+      forecast(atLevel(as(GFS(), 2, 3), 85000), 6),
+    ]);
+    const on = await startedOn(bytes, 1);
+    try {
+      const drawn = await driveArrows(
+        on.panel,
+        [{ id: "vector-field-u", value: 0 }, { id: "vector-field-v", value: 1 }, { id: "overlay-vectors", checked: true }],
+        "u with the map as v",
+      );
+      assert.ok(!drawn.result.error, drawn.result.error);
+      assert.deepStrictEqual(drawn.result.pair, [0, 1]);
+      assert.ok(drawn.result.mismatch.time, "u and v are at two times");
+      assert.ok(!drawn.result.mapMismatch, "which says it already");
+      const said = composeVectorMismatchNote(drawn.result.mismatch);
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
 });
+
+/** A GRIB2 message as a statistic over the `hours` up to its reference time
+ *  plus `hours` (product template 4.8, `process` of Code Table 4.10: 2 is the
+ *  maximum): §4 rebuilt with the overall time interval after the template 4.0
+ *  octets, starting at the reference time. */
+function overWindow(msg: Buffer, hours: number, process: number): Buffer {
+  const s4 = section(msg, 4);
+  const len4 = msg.readUInt32BE(s4);
+  const head = Buffer.from(msg.subarray(s4, s4 + 34));
+  head.writeUInt32BE(58, 0);
+  head.writeUInt16BE(8, 7);
+  head.writeUInt32BE(0, 18);
+  const s1 = section(msg, 1);
+  const end = new Date(Date.UTC(
+    msg.readUInt16BE(s1 + 12), msg[s1 + 14] - 1, msg[s1 + 15], msg[s1 + 16] + hours, msg[s1 + 17], msg[s1 + 18],
+  ));
+  const tail = Buffer.alloc(24);
+  tail.writeUInt16BE(end.getUTCFullYear(), 0);
+  tail[2] = end.getUTCMonth() + 1;
+  tail[3] = end.getUTCDate();
+  tail[4] = end.getUTCHours();
+  tail[5] = end.getUTCMinutes();
+  tail[6] = end.getUTCSeconds();
+  tail[7] = 1; // one time range
+  tail.writeUInt32BE(0, 8); // none missing
+  tail[12] = process;
+  tail[13] = 2; // successive times with the same start (Code Table 4.11)
+  tail[14] = 1; // hours
+  tail.writeUInt32BE(hours, 15);
+  tail[19] = 1; // hours
+  tail.writeUInt32BE(0, 20);
+  const out = Buffer.concat([msg.subarray(0, s4), head, tail, msg.subarray(s4 + len4)]);
+  out.writeBigUInt64BE(BigInt(out.length), 8);
+  return out;
+}
+
+/** A GRIB2 message `hours` ahead (§4 octets 19-22). */
+function forecast(msg: Buffer, hours: number): Buffer {
+  const out = Buffer.from(msg);
+  out.writeUInt32BE(hours, section(out, 4) + 18);
+  return out;
+}
+
+/** A GRIB2 message `metres` above ground (surface 103). */
+function aboveGround(msg: Buffer, metres: number): Buffer {
+  const out = Buffer.from(msg);
+  const s4 = section(out, 4);
+  out[s4 + 22] = 103;
+  out[s4 + 23] = 0;
+  out.writeUInt32BE(metres, s4 + 24);
+  return out;
+}
 
 /** A GRIB2 message at isobaric level `pa` (§4 octets 23-28). */
 function atLevel(msg: Buffer, pa: number): Buffer {
