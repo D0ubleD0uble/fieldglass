@@ -967,6 +967,54 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
   });
 
+  test("a pair at the map's time that is not adjacent beats an adjacent pair at another time", async () => {
+    // #0 UGRD +0h, #1 VGRD +0h, #2-#7 TMP +6h, #8 UGRD +6h, #9-#13 TMP +6h,
+    // #14 VGRD +6h, #15 the map: TMP +6h. The +6h pair is further apart than
+    // the neighbors the search first asks.
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => forecast(as(GFS(), 0, 0, i), 6));
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      forecast(as(GFS(), 2, 3), 0),
+      ...filler(6),
+      forecast(as(GFS(), 2, 2, 5), 6),
+      ...filler(5),
+      forecast(as(GFS(), 2, 3, 5), 6),
+      forecast(as(GFS(), 0, 0, 40), 6),
+    ]);
+    const on = await startedOn(bytes, 15);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["8", "14"], "the winds at the map's time");
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, "");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("70 fields at the map's time and no wind there still reach the winds at another time", async () => {
+    // #0 UGRD +0h, #1-#5 TMP +0h, #6 VGRD +0h (not adjacent), #7-#76 TMP +6h,
+    // #77 the map: TMP +6h. Every pair of the 71 fields at the map's time is
+    // more than half of the search's budget.
+    const temps = (n: number, hours: number) => Array.from({ length: n }, (_, i) => forecast(as(GFS(), 0, 0, i), hours));
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      ...temps(5, 0),
+      forecast(as(GFS(), 2, 3), 0),
+      ...temps(70, 6),
+      forecast(as(GFS(), 0, 0, 40), 6),
+    ]);
+    const on = await startedOn(bytes, 77);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "6"], "the last resort is reached");
+      assert.strictEqual((await on.panel.drive([])).vectorSearchNote, "", "and the search did not stop");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
   test("70 fields at the map's level and time do not stop the search short of the 10 m pair", async () => {
     // #0-#69 TMP at 2 m, #70 UGRD and #71 VGRD at 10 m, #72 the map at 2 m.
     const same = Array.from({ length: 70 }, (_, i) => aboveGround(as(GFS(), 0, 0, i), 2));

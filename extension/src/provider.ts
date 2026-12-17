@@ -5330,15 +5330,16 @@ export interface VectorPairSearch {
  *  u was always the map's own before it could be picked. When `shown` is
  *  neither (#2198), each field against the {@link VECTOR_PAIR_NEIGHBORS}
  *  after it in file order, which is where a GRIB file puts a v, among the
- *  fields at the map's time, run and member and level; then among those at its
- *  time, run and member; then among all of them. Only then every other ordered
- *  pair, among the fields at the map's time and then among all of them, which
- *  stops after `budget` asks and says so in `capped`. A pair at another time
- *  than the map's is the last resort, and the Vectors row says so beside it
- *  (a map of a statistic over a window, such as a 0-3h maximum, has no wind
- *  at its time). No pair (`pair` left out) when there is none, when the
- *  search stopped, or when the handle cannot say; the row then starts on
- *  `shown` and another field. */
+ *  fields at the map's time, run and member and level, then among those at
+ *  its time, run and member; then every ordered pair of those (the level's
+ *  first), which asks at most half of `budget`, so that a large file's search
+ *  still reaches the last step. A pair at another time than the map's is that
+ *  last step, and the Vectors row says so beside it (a map of a statistic over
+ *  a window, such as a 0-3h maximum, has no wind at its time): the neighbors
+ *  among all the fields, then every other ordered pair, which stops after
+ *  the rest of `budget` asks and says so in `capped`. No pair (`pair` left
+ *  out) when there is none, when the search stopped, or when the handle
+ *  cannot say; the row then starts on `shown` and another field. */
 export function defaultVectorPair<F extends { index: number }>(
   handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
   shown: F,
@@ -5379,29 +5380,41 @@ export function defaultVectorPair<F extends { index: number }>(
       moment.push(f);
       if (apart == null) level.push(f);
     }
-    // Each field against the few after it, in file order, for the map's level
-    // and time, then its time, then any: the first tier with a pair wins. Every
-    // tier's neighbor pass runs before any all-pairs scan, so one tier's scan
-    // cannot spend the budget a later tier's neighbors need.
-    const tiers = [level, moment, onGrid];
-    for (const tier of tiers) {
+    // Each field against the few after it, in file order, among the fields at
+    // the map's level and time, then at its time. Then every ordered pair of
+    // those, the level's first, which is at most half the budget so that a
+    // large file's search still reaches the last resort. The pair at another
+    // time than the map's comes only after those: its neighbors, then every
+    // pair, which asks what is left of the budget and says so in `capped`.
+    const neighbors = (tier: F[]): VectorPairSearch | undefined => {
       for (const [i, a] of tier.entries()) {
         for (const b of tier.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
           if (pairs(a, b)) return found(a, b);
           if (pairs(b, a)) return found(b, a);
         }
       }
-    }
+      return undefined;
+    };
     let asked = 0;
-    for (const tier of [moment, onGrid]) {
+    const scan = (tier: F[], limit: number): VectorPairSearch | undefined => {
       for (const u of tier) {
         for (const v of tier) {
           if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
-          if (++asked > budget) return { capped: true };
+          if (asked >= limit) return { capped: true };
+          asked++;
           if (pairs(u, v)) return found(u, v);
         }
       }
-    }
+      return undefined;
+    };
+    const early = neighbors(level) ?? neighbors(moment);
+    if (early) return early;
+    const half = Math.floor(budget / 2);
+    const inTime = scan(level, half) ?? scan(moment, half);
+    if (inTime && !inTime.capped) return inTime;
+    const last = neighbors(onGrid);
+    if (last) return last;
+    return scan(onGrid, budget) ?? { capped: false };
   } catch {
     // A handle that no longer holds the field: no pair from it.
     return { capped: false };
