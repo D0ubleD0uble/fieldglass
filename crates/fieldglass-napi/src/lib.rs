@@ -45,6 +45,7 @@ mod across;
 // (#1073).
 mod handle;
 mod off_thread;
+pub use off_thread::{points_map_async, project_points_overlay_async};
 // The station map of a BUFR file's points (#1998).
 mod points_map;
 pub use handle::{

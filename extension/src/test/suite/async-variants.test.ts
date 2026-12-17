@@ -21,6 +21,11 @@ import { nativeModulePath } from "../../native-path";
 
 const EXTENSION = path.join(__dirname, "..", "..", "..");
 const fixture = (name: string) => fs.readFileSync(path.join(EXTENSION, "src", "test", "fixtures", name));
+const BUFR = (name: string) =>
+  fs.readFileSync(path.join(EXTENSION, "..", "crates", "fieldglass-bufr", "tests", "fixtures", name));
+/** 104,000 station reports: the compressed SYNOP fixture 8,000 times over. */
+const MANY_STATIONS = () => Buffer.concat(Array.from({ length: 8000 }, () => BUFR("synop_compressed.bufr")));
+const TEMPERATURE = { descriptor: 12101, rank: 1 };
 const NBM = () =>
   fs.readFileSync(path.join(EXTENSION, "..", "crates", "fieldglass", "tests", "fixtures", "nbm_core_co_apcp.grib2"));
 
@@ -186,6 +191,111 @@ suite("The *Async methods on the real addon (#1085)", function () {
     } finally {
       grib.close();
       netcdf.close();
+    }
+  });
+
+  test("the BUFR reads and the station map answer as their synchronous calls do", async () => {
+    const native = addon();
+    const bufr = native.open(BUFR("synop_compressed.bufr"));
+    try {
+      const points = bufr.points({ element: TEMPERATURE });
+      const at = {
+        lat: Float64Array.from(points.lat),
+        lon: Float64Array.from(points.lon),
+        values: Float64Array.from(points.values.data as ArrayLike<number>),
+      };
+      const lines = { latlon: Float64Array.of(40, -100, 45, -90, 50, -80), ringLengths: Uint32Array.of(3) };
+      const pairs: [string, () => unknown, () => Promise<unknown>][] = [
+        ["reportMessages", () => bufr.reportMessages(), () => bufr.reportMessagesAsync()],
+        ["report", () => bufr.report(0, 2), () => bufr.reportAsync(0, 2)],
+        ["reportElements", () => bufr.reportElements(), () => bufr.reportElementsAsync()],
+        ["featureTypes", () => bufr.featureTypes(), () => bufr.featureTypesAsync()],
+        ["points", () => bufr.points({ element: TEMPERATURE }), () => bufr.pointsAsync({ element: TEMPERATURE })],
+        ["pointsMap", () => native.pointsMap(at, QUICK), () => native.pointsMapAsync(at, QUICK)],
+        [
+          "projectPointsOverlay",
+          () => native.projectPointsOverlay(at, SLOW, lines),
+          () => native.projectPointsOverlayAsync(at, SLOW, lines),
+        ],
+      ];
+      for (const [name, sync, async] of pairs) {
+        const want = sync();
+        const got = await async();
+        assert.deepStrictEqual(got, want, name);
+      }
+      // The points are copied when the call is made.
+      const before = native.pointsMap(at, QUICK);
+      const running = native.pointsMapAsync(at, QUICK);
+      at.values.fill(NaN);
+      assert.deepStrictEqual(await running, before, "drawn from the copy");
+      // Refusals reject with what the synchronous call throws.
+      const past = thrown(() => bufr.report(99, 0));
+      await assert.rejects(bufr.reportAsync(99, 0), (e: unknown) => {
+        assert.deepStrictEqual({ ...(e as object), message: (e as Error).message }, { ...past, message: past.message });
+        return true;
+      });
+      const uneven = thrown(() => native.pointsMap({ ...at, lat: at.lat.subarray(1) }, QUICK));
+      await assert.rejects(native.pointsMapAsync({ ...at, lat: at.lat.subarray(1) }, QUICK), coded(String(uneven.code)));
+      // A signal already aborted starts nothing, the module functions too.
+      const stop = AbortSignal.abort("gone");
+      for (const call of [
+        () => bufr.reportElementsAsync({ signal: stop }),
+        () => bufr.pointsAsync({ element: TEMPERATURE }, { signal: stop }),
+        () => native.pointsMapAsync(at, QUICK, { signal: stop }),
+        () => native.projectPointsOverlayAsync(at, QUICK, lines, { signal: stop }),
+      ]) {
+        await assert.rejects(call(), (e: unknown) => e === "gone");
+      }
+    } finally {
+      bufr.close();
+    }
+  });
+
+  test("104,000 reports: the host's thread keeps running, and an abort stops the read at its next message", async () => {
+    const native = addon();
+    const bufr = native.open(MANY_STATIONS());
+    try {
+      const sync = performance.now();
+      const want = bufr.reportElements();
+      const syncMs = performance.now() - sync;
+      let got: unknown;
+      const read = await hostGaps(async () => {
+        got = await bufr.reportElementsAsync();
+      });
+      assert.deepStrictEqual(got, want);
+      console.log(
+        `      reportElements on 104k reports: sync ${syncMs.toFixed(0)} ms; ` +
+          `async ${read.tookMs.toFixed(0)} ms, longest host gap ${read.longestGapMs.toFixed(0)} ms`,
+      );
+      assert.ok(read.longestGapMs < Math.max(250, syncMs / 4), `the host ran every ${read.longestGapMs} ms`);
+
+      const controller = new AbortController();
+      const start = performance.now();
+      const running = outcome(bufr.reportElementsAsync({ signal: controller.signal }));
+      setTimeout(() => controller.abort("closed the page"), 20);
+      const { err } = await running;
+      const stoppedMs = performance.now() - start;
+      assert.strictEqual(err, "closed the page");
+      // The promise settles once the work on the pool thread has returned,
+      // so an early rejection is the read stopping at its next message
+      // rather than running through the whole file.
+      console.log(`      aborted after 20 ms: rejected at ${stoppedMs.toFixed(0)} ms`);
+      assert.ok(stoppedMs < read.tookMs / 2, `the read stopped: rejected at ${stoppedMs} ms of ${read.tookMs}`);
+
+      // `points` stops the same way.
+      const whole = performance.now();
+      await bufr.pointsAsync({ element: TEMPERATURE });
+      const wholeMs = performance.now() - whole;
+      const stop = new AbortController();
+      const at = performance.now();
+      const reading = outcome(bufr.pointsAsync({ element: TEMPERATURE }, { signal: stop.signal }));
+      setTimeout(() => stop.abort("closed the page"), 20);
+      assert.strictEqual((await reading).err, "closed the page");
+      const pointsMs = performance.now() - at;
+      console.log(`      points: whole ${wholeMs.toFixed(0)} ms; aborted after 20 ms, rejected at ${pointsMs.toFixed(0)} ms`);
+      assert.ok(pointsMs < wholeMs / 2, `the points read stopped: rejected at ${pointsMs} ms of ${wholeMs}`);
+    } finally {
+      bufr.close();
     }
   });
 

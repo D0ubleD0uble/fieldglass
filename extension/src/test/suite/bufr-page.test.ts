@@ -175,6 +175,9 @@ async function openBufr(name: string, bytes: Uint8Array): Promise<BufrPage> {
     if (!made) {
       made = panel;
       interceptHtml(panel.webview, (html) => {
+        // The page shown while the file's messages are read off the host's
+        // thread (#1085) has no script to drive.
+        if (/role="status">Reading /.test(html)) return html;
         const nonce = /<script nonce="([^"]+)"/.exec(html);
         assert.ok(nonce, "the page's script carries a nonce");
         return html.replace("</head>", `<script nonce="${nonce[1]}">${DRIVER}</script>\n</head>`);
@@ -386,7 +389,7 @@ suite("A BUFR file in the editor (#1998)", function () {
     const page = await openBufr("synop_compressed.bufr", fixture("synop_compressed.bufr"));
     try {
       await page.next("drawn", 0);
-      const reads = page.count("points");
+      const reads = page.count("pointsAsync");
       const { drawn: first } = await draw(page, "12101:1");
       let from = page.sent.length;
       await page.act({ type: "test:check", id: "layer-graticule", checked: true });

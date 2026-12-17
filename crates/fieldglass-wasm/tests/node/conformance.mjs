@@ -1214,6 +1214,32 @@ let combinedCount = 0;
       if (err !== undefined) lines.push(`${name}Async rejected: ${err?.message ?? err}`);
       else if (!isDeepStrictEqual(fieldOf(value), want)) lines.push(`${name}Async answered differently from ${name}`);
     }
+    // A BUFR file's reads, on a build that reads BUFR.
+    if (READS_BUFR) {
+      const bufr = wasm.open(read('crates/fieldglass-bufr/tests/fixtures/synop_compressed.bufr'));
+      try {
+        const element = { descriptor: 12101, rank: 1 };
+        for (const [name, sync, twin] of [
+          ['reportMessages', () => bufr.reportMessages(), () => bufr.reportMessagesAsync()],
+          ['report', () => bufr.report(0, 2), () => bufr.reportAsync(0, 2)],
+          ['reportElements', () => bufr.reportElements(), () => bufr.reportElementsAsync()],
+          ['featureTypes', () => bufr.featureTypes(), () => bufr.featureTypesAsync()],
+          ['points', () => bufr.points({ element }), () => bufr.pointsAsync({ element })],
+        ]) {
+          const want = sync();
+          const { value, err } = await settled(twin());
+          if (err !== undefined) lines.push(`${name}Async rejected: ${err?.message ?? err}`);
+          else if (!isDeepStrictEqual(value, want)) lines.push(`${name}Async answered differently from ${name}`);
+        }
+        const past = thrownBy(() => bufr.report(99, 0));
+        const { err } = await settled(bufr.reportAsync(99, 0));
+        if (err?.code === undefined || err.code !== past?.code) lines.push(`reportAsync(99, 0) rejected with ${err?.code}, not ${past?.code}`);
+        const gone = await settled(bufr.pointsAsync({ element }, { signal: AbortSignal.abort('gone') }));
+        if (gone.err !== 'gone') lines.push(`pointsAsync on an aborted signal: ${gone.err}`);
+      } finally {
+        bufr.free();
+      }
+    }
     {
       const want = grib.decodeDisplay(0);
       const got = await grib.decodeDisplayAsync(0);

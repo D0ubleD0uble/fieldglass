@@ -2293,7 +2293,9 @@ sounding (it starts with a bulletin heading, so copy it from its first
   free, parity with each synchronous call, refusals, an aborted signal, an
   abort mid-draw, `close()` during a call), the extension's use of them by
   `off-thread.test.ts`, and the browser module's by the `*Async` block of
-  `tests/node/conformance.mjs` and by `tests/node/zarr.mjs`.
+  `tests/node/conformance.mjs` and by `tests/node/zarr.mjs`. The BUFR page
+  reads and draws through the twins too, and section 39 runs it by eye;
+  `bufr-page-async.test.ts` covers a page closed while it reads.
 
 - **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
   extension never shows this error's text, since it asks `addressing` first.

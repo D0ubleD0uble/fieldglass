@@ -783,6 +783,18 @@ export interface Handle {
   ): Promise<ProbeResult | null>;
   zonalMeanAsync(target: GridTarget, asyncOptions?: AsyncOptions | null): Promise<LineResult>;
   exportCsvAsync(field: GridField, format: "matrix" | "long", asyncOptions?: AsyncOptions | null): Promise<Uint8Array>;
+  /** `reportMessages` on a libuv pool thread (#1085). */
+  reportMessagesAsync(asyncOptions?: AsyncOptions | null): Promise<ReportMessage[]>;
+  /** `report` on a libuv pool thread (#1085). */
+  reportAsync(message: number, subset: number, asyncOptions?: AsyncOptions | null): Promise<Report>;
+  /** `reportElements` on a libuv pool thread: it reads every message, and
+   *  an abort stops it at the next one (#1085). */
+  reportElementsAsync(asyncOptions?: AsyncOptions | null): Promise<ReportElements>;
+  /** `featureTypes` on a libuv pool thread (#1085). */
+  featureTypesAsync(asyncOptions?: AsyncOptions | null): Promise<FeatureType[]>;
+  /** `points` on a libuv pool thread; an abort stops it at the next message
+   *  (#1085). */
+  pointsAsync(request: PointsRequest, asyncOptions?: AsyncOptions | null): Promise<PointFeatures>;
 }
 
 /** The last argument of every `*Async` method (#1085). A `signal` already
@@ -871,6 +883,16 @@ export interface FieldglassNative {
   /** Polylines projected onto the raster `pointsMap` draws the same points
    *  on with the same options (#1998). */
   projectPointsOverlay(points: MapPoints, options: RenderOptions, lines: Polylines): ProjectedOverlay;
+  /** `pointsMap` on a libuv pool thread; the points are copied when it is
+   *  called (#1085). */
+  pointsMapAsync(points: MapPoints, options: RenderOptions, asyncOptions?: AsyncOptions | null): Promise<PointsMap>;
+  /** `projectPointsOverlay` on a libuv pool thread (#1085). */
+  projectPointsOverlayAsync(
+    points: MapPoints,
+    options: RenderOptions,
+    lines: Polylines,
+    asyncOptions?: AsyncOptions | null,
+  ): Promise<ProjectedOverlay>;
 }
 
 /** The points a station map draws (#1998): one latitude, longitude and
