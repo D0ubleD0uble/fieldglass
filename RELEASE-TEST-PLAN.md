@@ -2264,6 +2264,31 @@ sounding (it starts with a bulletin heading, so copy it from its first
 
 ---
 
+## 40. A WRF or projected grid stored south to north faces north up in the source view (#2222)
+
+`crates/fieldglass/tests/source_view_row_order.rs` probes the top row of the
+source view of every NetCDF, GeoTIFF and Zarr fixture, and checks that it
+lands on the northern end row and that overlays agree. What it can't see is
+the panel itself.
+
+**`F: crates/fieldglass-netcdf/tests/fixtures/wrf_lambert.nc`**, a 6 x 5 WRF
+Lambert domain over Texas whose first row is its southernmost (32.0° N, the
+last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
+
+- [ ] **priority** **WRF faces north up.** Open `wrf_lambert.nc`, pick `T2`,
+      and stay on the source view. Probe the top row: its latitude is about
+      33.1° N, and the bottom row about 32.0° N. Switch to the
+      equirectangular map and back: the picture is the same way up on both.
+      Failure looks like the top row probing at 32.0° N, the field drawn
+      upside down as in 0.6.2.
+- [ ] **CF projected grids both ways round.** In `cf_projected_mappings.nc`,
+      `lcc` (stored south to north) and `lcc_1sp` (north to south) both show
+      their northern row at the top of the source view; probe the top and
+      bottom rows to compare latitudes. Failure looks like `lcc` with its
+      southern row on top.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.

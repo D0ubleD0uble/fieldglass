@@ -162,8 +162,9 @@ pub struct SlicePlacement {
     /// corner pinning, and a cell list has no axis to read an order from — for
     /// those this is `None`, which is a different answer from "north-down" and
     /// the reason it is an `Option`. `slice_placement` reads no order from a
-    /// cell list; the `fieldglass` session reads a lookup grid's row order
-    /// from its cell centers and states it there.
+    /// cell list or a signed spacing; the `fieldglass` session reads a lookup
+    /// grid's row order from its cell centers, and a planar grid's from the
+    /// sign of its `dy`, and states it there.
     pub scan: Option<Scan>,
 }
 
