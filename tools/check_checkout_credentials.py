@@ -12,7 +12,7 @@ the stored token. This checks every `actions/checkout` step under
 `false`).
 
 A step that does need the token says why, in a comment inside the step or in the
-comment block directly above it:
+comment block directly above it, at the step's own indentation:
 
     # checkout-token: <why this step needs the stored token>
 
@@ -66,10 +66,22 @@ def last_line(node: yaml.Node) -> int:
     return end
 
 
+def indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
 def has_reason(lines: list[str], step: yaml.MappingNode) -> bool:
+    """Whether a `# checkout-token:` reason belongs to this step.
+
+    Inside the step it can sit on any line. Above it, the comment block must
+    start at the step's own list-item column, so a marker that ends the previous
+    step (a trailing comment, or a line inside its `run: |` block) is indented
+    deeper and does not count.
+    """
     first, last = step.start_mark.line, last_line(step)
+    column = indent(lines[first])
     above = first - 1
-    while above >= 0 and lines[above].lstrip().startswith("#"):
+    while above >= 0 and lines[above].lstrip().startswith("#") and indent(lines[above]) == column:
         above -= 1
     span = lines[above + 1 : last + 1]
     return any(REASON.search(line) for line in span)

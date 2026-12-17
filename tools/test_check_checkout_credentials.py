@@ -135,6 +135,25 @@ class CheckoutCredentials(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertIn("t.yml:7", out[0])
 
+    def test_marker_ending_a_run_block_does_not_cover_the_next_step(self):
+        steps = (
+            "      - run: |\n          echo hi\n"
+            "          # checkout-token: this other step pushes the docs branch\n",
+            f"      - uses: {SHA}\n",
+        )
+        out = problems(*steps)
+        self.assertEqual(len(out), 1)
+        self.assertIn("t.yml:10", out[0])
+
+    def test_trailing_comment_of_the_previous_step_does_not_cover_the_next(self):
+        steps = (
+            "      - run: echo hi\n"
+            "        # checkout-token: this other step pushes the docs branch\n",
+            f"      - uses: {SHA}\n",
+        )
+        out = problems(*steps)
+        self.assertEqual(len(out), 1)
+
     def test_action_name_is_case_insensitive(self):
         self.assertEqual(len(problems("      - uses: Actions/Checkout@v4\n")), 1)
 
