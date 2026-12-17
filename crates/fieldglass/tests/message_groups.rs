@@ -1,0 +1,746 @@
+//! A GRIB file's messages grouped into hypercubes, through
+//! `Session::message_groups` (#2292).
+//!
+//! The GFS fixture is real NCEP output (`tools/build_message_groups_fixtures.py`,
+//! `tests/fixtures/NOTICE.md`); the rest patch one code at a time into a real
+//! message, so each code the rule compares has a case that tells two messages
+//! apart by it alone. cfgrib 0.9.15.1 over eccodes 2.50.2 splits the GFS
+//! fixture the same way except where eccodes' names differ from the WMO codes,
+//! which the module documentation of `session/groups.rs` and the PR record.
+//!
+//! An integration test because it reads files under `tests/fixtures`, which
+//! the published crate leaves out.
+#![cfg(all(feature = "grib1", feature = "grib2", feature = "netcdf"))]
+
+use std::collections::BTreeSet;
+
+use fieldglass::{GroupDimensionKind, MessageGroup, Session};
+
+const GFS: &[u8] = include_bytes!("fixtures/gfs_1p00_groups.grib2");
+const TWO_GRIDS: &[u8] = include_bytes!("fixtures/two_grids_groups.grib2");
+const NBM_PROBABILITY: &[u8] = include_bytes!("fixtures/nbm_core_co_apcp_prob.grib2");
+const NBM_ACCUMULATION: &[u8] = include_bytes!("fixtures/nbm_core_co_apcp.grib2");
+const GEFS_MEMBER: &[u8] = include_bytes!("fixtures/gefs_p01_0p50_icetk.grib2");
+const ECMWF_MEAN: &[u8] = include_bytes!("fixtures/ecmwf_ifs_0p25_em_ws250.grib2");
+const ECMWF_SPREAD: &[u8] = include_bytes!("fixtures/ecmwf_ifs_0p25_es_ws250.grib2");
+const ECMWF_MEMBERS: &[u8] =
+    include_bytes!("../../fieldglass-grib1/tests/fixtures/ensemble_member_ecmwf.grib1");
+const NCEP_MEMBERS: &[u8] =
+    include_bytes!("../../fieldglass-grib1/tests/fixtures/ensemble_member_ncep.grib1");
+const GRIB1_BASE: &[u8] =
+    include_bytes!("../../fieldglass-grib1/tests/fixtures/j_consecutive_latlon.grib1");
+const NETCDF: &[u8] =
+    include_bytes!("../../fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc");
+
+// ---- helpers ---------------------------------------------------------------
+
+fn grouped(bytes: Vec<u8>) -> Vec<MessageGroup> {
+    Session::open(bytes)
+        .expect("the file opens")
+        .message_groups()
+        .expect("a file of messages")
+}
+
+/// Each group's messages, in the order of its cells.
+fn members(groups: &[MessageGroup]) -> Vec<Vec<u32>> {
+    groups
+        .iter()
+        .map(|g| g.cells.iter().map(|c| c.message).collect())
+        .collect()
+}
+
+/// The messages of a file, each as its bytes.
+fn split(mut bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    while bytes.len() >= 8 {
+        assert_eq!(&bytes[..4], b"GRIB");
+        let length = match bytes[7] {
+            1 => usize::from(bytes[4]) << 16 | usize::from(bytes[5]) << 8 | usize::from(bytes[6]),
+            _ => usize::try_from(u64::from_be_bytes(
+                bytes[8..16].try_into().expect("8 bytes"),
+            ))
+            .expect("a length"),
+        };
+        out.push(bytes[..length].to_vec());
+        bytes = &bytes[length..];
+    }
+    out
+}
+
+/// Where GRIB2 section `number` of `message` starts (section 0 at 0).
+fn section(message: &[u8], number: u8) -> usize {
+    if number == 0 {
+        return 0;
+    }
+    let mut at = 16;
+    while &message[at..at + 4] != b"7777" {
+        if message[at + 4] == number {
+            return at;
+        }
+        at += usize::try_from(u32::from_be_bytes(
+            message[at..at + 4].try_into().expect("4 bytes"),
+        ))
+        .expect("a section length");
+    }
+    panic!("no section {number}");
+}
+
+/// Writes `value` big-endian over `width` bytes at GRIB2 section `number`'s
+/// octet `octet` (counted from 1, as the WMO tables count).
+fn set2(message: &mut [u8], number: u8, octet: usize, width: usize, value: u64) {
+    let at = section(message, number) + octet - 1;
+    message[at..at + width].copy_from_slice(&value.to_be_bytes()[8 - width..]);
+}
+
+/// Writes `value` big-endian over `width` bytes at GRIB1 PDS octet `octet`.
+fn set1(message: &mut [u8], octet: usize, width: usize, value: u64) {
+    let at = 8 + octet - 1;
+    message[at..at + width].copy_from_slice(&value.to_be_bytes()[8 - width..]);
+}
+
+/// Writes `value` at GRIB1 GDS octet `octet`; the GDS follows the PDS.
+fn set1_gds(message: &mut [u8], octet: usize, value: u8) {
+    let pds =
+        usize::from(message[8]) << 16 | usize::from(message[9]) << 8 | usize::from(message[10]);
+    message[8 + pds + octet - 1] = value;
+}
+
+fn file(messages: &[Vec<u8>]) -> Vec<u8> {
+    messages.concat()
+}
+
+fn dimension_kinds(group: &MessageGroup) -> Vec<GroupDimensionKind> {
+    group.dimensions.iter().map(|d| d.kind).collect()
+}
+
+fn labels(group: &MessageGroup, kind: GroupDimensionKind) -> Vec<String> {
+    group
+        .dimensions
+        .iter()
+        .chain(&group.fixed)
+        .find(|d| d.kind == kind)
+        .map(|d| d.values.iter().map(|v| v.label.clone()).collect())
+        .unwrap_or_default()
+}
+
+fn numbers(group: &MessageGroup, kind: GroupDimensionKind) -> Vec<Option<f64>> {
+    group
+        .dimensions
+        .iter()
+        .chain(&group.fixed)
+        .find(|d| d.kind == kind)
+        .map(|d| d.values.iter().map(|v| v.number).collect())
+        .unwrap_or_default()
+}
+
+/// Every message is in exactly one group, and no two groups share an id.
+fn assert_partition(groups: &[MessageGroup], count: u32) {
+    let mut seen = BTreeSet::new();
+    for group in groups {
+        assert!(!group.cells.is_empty(), "{group:?}");
+        for cell in &group.cells {
+            assert!(seen.insert(cell.message), "message {} twice", cell.message);
+            assert_eq!(cell.at.len(), group.dimensions.len(), "{group:?}");
+            for (at, dimension) in cell.at.iter().zip(&group.dimensions) {
+                assert!((*at as usize) < dimension.values.len(), "{group:?}");
+            }
+        }
+        for dimension in &group.dimensions {
+            assert!(dimension.values.len() > 1, "{group:?}");
+        }
+        for dimension in &group.fixed {
+            assert_eq!(dimension.values.len(), 1, "{group:?}");
+        }
+        let cells: Vec<_> = group.cells.iter().map(|c| c.at.clone()).collect();
+        let mut sorted = cells.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(cells, sorted, "cells in order, none twice: {group:?}");
+    }
+    assert_eq!(seen, (0..count).collect());
+    let ids: BTreeSet<_> = groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(ids.len(), groups.len(), "ids are unique");
+}
+
+// ---- the GFS fixture ---------------------------------------------------------
+
+/// The GFS cut splits as the WMO codes say: one group per parameter, level
+/// type, statistic and period length.
+#[test]
+fn gfs_groups_by_parameter_level_type_and_statistic() {
+    let groups = grouped(GFS.to_vec());
+    assert_partition(&groups, 35);
+    assert_eq!(
+        members(&groups),
+        vec![
+            vec![0, 1, 2, 3],                                         // TMP isobaric
+            vec![4, 5, 6],                                            // TMP above ground
+            vec![7],                                                  // TMP surface
+            vec![8],                                                  // UGRD 10 m
+            vec![9],                                                  // VGRD 10 m
+            vec![10, 30],                                             // APCP over 6 h
+            vec![11],                                                 // APCP 0-24 h
+            vec![18, 17, 16, 15, 14, 13, 12, 23, 22, 21, 27, 32, 31], // RH
+            vec![19, 24, 28, 33],                                     // CICEP
+            vec![20, 29, 34],                                         // CICEP 6 h average
+            vec![25],                                                 // CICEP 3 h average
+            vec![26],                                                 // APCP 3 h
+        ]
+    );
+    for group in &groups {
+        assert_eq!(group.not_grouped, None, "{group:?}");
+        assert_eq!(group.id.len(), 16, "{}", group.id);
+        assert!(group.id.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+    let labels_: Vec<&str> = groups.iter().map(|g| g.label.as_str()).collect();
+    assert_eq!(
+        labels_,
+        [
+            "Temperature · Isobaric surface (Pa)",
+            "Temperature · Specified height above ground (m)",
+            "Temperature · Ground or water surface",
+            "U-component of wind · 10 m above ground",
+            "V-component of wind · 10 m above ground",
+            "Total precipitation · Ground or water surface · accumulation over 6h",
+            "Total precipitation · Ground or water surface · 0–24h accum",
+            "Relative humidity · Isobaric surface (Pa)",
+            "Categorical Ice Pellets · Ground or water surface",
+            "Categorical Ice Pellets · Ground or water surface · average over 6h",
+            "Categorical Ice Pellets · Ground or water surface · 24–27h average",
+            "Total precipitation · Ground or water surface · 24–27h accum",
+        ]
+    );
+    assert_eq!(groups[0].abbreviation.as_deref(), Some("TMP"));
+    assert_eq!(groups[0].units.as_deref(), Some("K"));
+}
+
+/// Pressure levels run from the highest pressure, heights from the lowest,
+/// and a level's number is in the unit its label states.
+#[test]
+fn levels_are_ordered_and_numbered() {
+    use GroupDimensionKind::{Forecast, Level, ReferenceTime};
+    let groups = grouped(GFS.to_vec());
+    let isobaric = &groups[0];
+    assert_eq!(dimension_kinds(isobaric), [Level]);
+    assert_eq!(
+        labels(isobaric, Level),
+        ["1000 hPa", "850 hPa", "500 hPa", "250 hPa"]
+    );
+    assert_eq!(
+        numbers(isobaric, Level),
+        [Some(1000.0), Some(850.0), Some(500.0), Some(250.0)]
+    );
+    assert_eq!(labels(isobaric, ReferenceTime), ["2026-12-16 00:00 UTC"]);
+    assert_eq!(labels(isobaric, Forecast), ["+24h"]);
+    assert_eq!(numbers(isobaric, Forecast), [Some(24.0)]);
+
+    let height = &groups[1];
+    assert_eq!(
+        labels(height, Level),
+        [
+            "2 m above ground",
+            "80 m above ground",
+            "100 m above ground"
+        ]
+    );
+    assert_eq!(numbers(height, Level), [Some(2.0), Some(80.0), Some(100.0)]);
+
+    // RH below 1 hPa is written in pascals; it is still one surface type.
+    assert_eq!(
+        numbers(&groups[7], Level),
+        [1.0, 0.7, 0.4, 0.2, 0.1, 0.07, 0.04].map(Some)
+    );
+
+    // A surface states no level, and a fixed level is in `fixed`.
+    assert!(labels(&groups[2], Level).is_empty());
+    assert_eq!(labels(&groups[3], Level), ["10 m above ground"]);
+}
+
+/// A group need not be full: RH holds 13 of 2 × 4 × 7 cells, each where its
+/// reference time, step and level put it, with its valid time.
+#[test]
+fn a_sparse_cube_lists_only_the_cells_it_has() {
+    use GroupDimensionKind::{Forecast, Level, ReferenceTime};
+    let groups = grouped(GFS.to_vec());
+    let rh = &groups[7];
+    assert_eq!(dimension_kinds(rh), [ReferenceTime, Forecast, Level]);
+    assert_eq!(
+        labels(rh, ReferenceTime),
+        ["2026-12-16 00:00 UTC", "2026-12-16 06:00 UTC"]
+    );
+    let times: Vec<_> = rh.dimensions[0]
+        .values
+        .iter()
+        .map(|v| v.time.clone())
+        .collect();
+    assert_eq!(
+        times,
+        [
+            Some("2026-12-16T00:00:00Z".to_string()),
+            Some("2026-12-16T06:00:00Z".to_string())
+        ]
+    );
+    assert_eq!(labels(rh, Forecast), ["+18h", "+24h", "+27h", "+30h"]);
+    assert_eq!(rh.cells.len(), 13);
+    let cell = |message: u32| {
+        rh.cells
+            .iter()
+            .find(|c| c.message == message)
+            .expect("the message is a cell")
+    };
+    // 06Z +18h at 0.1 hPa, and 00Z +30h at 0.1 hPa: both valid at 00Z and
+    // 06Z on the 17th.
+    assert_eq!(cell(31).at, [1, 0, 4]);
+    assert_eq!(cell(31).valid_time.as_deref(), Some("2026-12-17T00:00:00Z"));
+    assert_eq!(cell(27).at, [0, 3, 4]);
+    assert_eq!(cell(27).valid_time.as_deref(), Some("2026-12-17T06:00:00Z"));
+    assert_eq!(cell(12).at, [0, 1, 6]);
+}
+
+/// A statistic is grouped with the same statistic over the same length, and
+/// its forecast value is the period, numbered by where it ends.
+#[test]
+fn a_statistic_groups_by_its_length() {
+    use GroupDimensionKind::Forecast;
+    let groups = grouped(GFS.to_vec());
+    let apcp = &groups[5];
+    assert_eq!(dimension_kinds(apcp), [Forecast]);
+    assert_eq!(labels(apcp, Forecast), ["18–24h accum", "24–30h accum"]);
+    assert_eq!(numbers(apcp, Forecast), [Some(24.0), Some(30.0)]);
+    let valid: Vec<_> = apcp.cells.iter().map(|c| c.valid_time.clone()).collect();
+    assert_eq!(
+        valid,
+        [
+            Some("2026-12-17T00:00:00Z".to_string()),
+            Some("2026-12-17T06:00:00Z".to_string())
+        ]
+    );
+    // An instant and an average of the same parameter are two groups.
+    assert_ne!(groups[8].id, groups[9].id);
+    assert_eq!(
+        labels(&groups[9], Forecast),
+        ["12–18h average", "18–24h average", "24–30h average"]
+    );
+}
+
+/// The same file gives the same ids in every session, and a file that holds
+/// a group's messages in another order gives the group the same id.
+#[test]
+fn ids_are_stable() {
+    let first = grouped(GFS.to_vec());
+    let again = grouped(GFS.to_vec());
+    assert_eq!(first, again);
+    let mut messages = split(GFS);
+    messages.reverse();
+    let reversed = grouped(file(&messages));
+    let ids: BTreeSet<_> = first.iter().map(|g| g.id.clone()).collect();
+    let reversed_ids: BTreeSet<_> = reversed.iter().map(|g| g.id.clone()).collect();
+    assert_eq!(ids, reversed_ids);
+}
+
+// ---- grids, products, ensembles ----------------------------------------------
+
+/// The same parameter on two grids is two groups, each labeled with its grid.
+#[test]
+fn two_grids_are_two_groups() {
+    let groups = grouped(TWO_GRIDS.to_vec());
+    assert_partition(&groups, 4);
+    assert_eq!(members(&groups), [vec![1, 0], vec![3, 2]]);
+    assert_eq!(
+        groups[0].label,
+        "Relative humidity · Isobaric surface (Pa) · grid 1"
+    );
+    assert_eq!(
+        groups[1].label,
+        "Relative humidity · Isobaric surface (Pa) · grid 2"
+    );
+}
+
+/// NBM's probability of precipitation and its accumulation are two groups;
+/// the probability's label names its threshold; the same probability at
+/// another threshold is a third, and at another step it joins the first.
+#[test]
+fn a_probability_is_kept_apart_by_its_threshold() {
+    let probability = NBM_PROBABILITY.to_vec();
+    let mut other_threshold = probability.clone();
+    // Template 4.9 octets 44-47: the upper limit, 254 at scale 3.
+    set2(&mut other_threshold, 4, 44, 4, 2540);
+    let mut later = probability.clone();
+    // Octets 19-22: the forecast time, 0 hours.
+    set2(&mut later, 4, 19, 4, 1);
+    let groups = grouped(file(&[
+        probability,
+        NBM_ACCUMULATION.to_vec(),
+        other_threshold,
+        later,
+    ]));
+    assert_partition(&groups, 4);
+    assert_eq!(members(&groups), [vec![0, 3], vec![1], vec![2]]);
+    assert!(
+        groups[0].label.contains("probability above 0.254"),
+        "{}",
+        groups[0].label
+    );
+    assert!(
+        groups[2].label.contains("probability above 2.54"),
+        "{}",
+        groups[2].label
+    );
+    assert!(!groups[1].label.contains("probability"));
+    assert!(groups.iter().all(|g| g.not_grouped.is_none()));
+}
+
+/// GRIB2 members of one ensemble type are one group with a member dimension;
+/// another ensemble type is another group.
+#[test]
+fn grib2_members_are_a_dimension() {
+    use GroupDimensionKind::Member;
+    let member1 = GEFS_MEMBER.to_vec();
+    let mut member4 = member1.clone();
+    // Template 4.1 octet 36: the perturbation number.
+    set2(&mut member4, 4, 36, 1, 4);
+    let mut negative = member1.clone();
+    // Octet 35: the type of ensemble forecast, 3 (positive) to 2 (negative).
+    set2(&mut negative, 4, 35, 1, 2);
+    let groups = grouped(file(&[member4, member1, negative]));
+    assert_partition(&groups, 3);
+    assert_eq!(members(&groups), [vec![1, 0], vec![2]]);
+    // Apart by its type, not as a second member 1 for a taken cell.
+    assert!(groups.iter().all(|g| g.not_grouped.is_none()), "{groups:?}");
+    assert_eq!(dimension_kinds(&groups[0]), [Member]);
+    assert_eq!(labels(&groups[0], Member), ["member 1", "member 4"]);
+    assert_eq!(numbers(&groups[0], Member), [Some(1.0), Some(4.0)]);
+    assert!(
+        groups[0].label.contains("Positively perturbed"),
+        "{}",
+        groups[0].label
+    );
+    assert!(
+        groups[1].label.contains("Negatively perturbed"),
+        "{}",
+        groups[1].label
+    );
+    assert!(groups[1].label.contains("member 1"), "{}", groups[1].label);
+}
+
+/// An ensemble mean and spread of one parameter are two groups.
+#[test]
+fn a_derived_forecast_is_kept_apart() {
+    let groups = grouped(file(&[ECMWF_MEAN.to_vec(), ECMWF_SPREAD.to_vec()]));
+    assert_partition(&groups, 2);
+    assert_eq!(members(&groups), [vec![0], vec![1]]);
+    assert!(groups.iter().all(|g| g.not_grouped.is_none()), "{groups:?}");
+    assert_ne!(groups[0].label, groups[1].label);
+}
+
+/// GRIB1 members read from ECMWF's local definition join one group; the
+/// committed edge cases, each a different extension, stay apart.
+#[test]
+fn grib1_ecmwf_members_are_a_dimension() {
+    use GroupDimensionKind::Member;
+    let all = grouped(ECMWF_MEMBERS.to_vec());
+    assert_partition(&all, 31);
+    assert_eq!(
+        all.len(),
+        31,
+        "every committed case differs in its extension"
+    );
+    assert!(all.iter().all(|g| g.not_grouped.is_none()), "{all:?}");
+
+    // Message 0 is `pf` 7 of 50 under local definition 1; the number is
+    // octet 50, the ensemble size 51.
+    let messages = split(ECMWF_MEMBERS);
+    let mut eight = messages[0].clone();
+    set1(&mut eight, 50, 1, 8);
+    let mut nine = messages[0].clone();
+    set1(&mut nine, 50, 1, 9);
+    let mut other_size = messages[0].clone();
+    set1(&mut other_size, 50, 1, 9);
+    set1(&mut other_size, 51, 1, 51);
+    let groups = grouped(file(&[nine, messages[0].clone(), eight, other_size]));
+    assert_partition(&groups, 4);
+    assert_eq!(members(&groups), [vec![1, 2, 0], vec![3]]);
+    assert_eq!(dimension_kinds(&groups[0]), [Member]);
+    assert_eq!(
+        labels(&groups[0], Member),
+        ["member 7", "member 8", "member 9"]
+    );
+}
+
+/// NCEP's p1 and p5 share a group; its n1, which also numbers 1, does not,
+/// and neither control is merged with a perturbation.
+#[test]
+fn grib1_ncep_members_keep_their_type() {
+    let groups = grouped(NCEP_MEMBERS.to_vec());
+    assert_partition(&groups, 8);
+    assert_eq!(
+        members(&groups),
+        [
+            vec![0],
+            vec![1],
+            vec![2],
+            vec![3, 4],
+            vec![5],
+            vec![6],
+            vec![7]
+        ]
+    );
+}
+
+// ---- every code keeps two messages apart -------------------------------------
+
+/// GFS RH at 0.1 hPa and 0.2 hPa, f024: one group of two levels until one
+/// code of the first is changed, which makes two groups.
+#[test]
+fn every_grib2_code_keeps_messages_apart() {
+    let messages = split(GFS);
+    let (a, b) = (messages[14].clone(), messages[15].clone());
+    assert_eq!(
+        members(&grouped(file(&[a.clone(), b.clone()]))),
+        [vec![1, 0]]
+    );
+    // (what, section, octet, width, value)
+    let cases: &[(&str, u8, usize, usize, u64)] = &[
+        ("discipline", 0, 7, 1, 10),
+        ("center", 1, 6, 2, 8),
+        ("sub-center", 1, 8, 2, 3),
+        ("significance of the reference time", 1, 12, 1, 0),
+        ("production status", 1, 20, 1, 1),
+        ("type of data", 1, 21, 1, 0),
+        ("parameter category", 4, 10, 1, 0),
+        ("parameter number", 4, 11, 1, 0),
+        ("generating process type", 4, 12, 1, 0),
+        ("generating process", 4, 14, 1, 81),
+        ("forecast time unit", 4, 18, 1, 0),
+        ("first surface type", 4, 23, 1, 108),
+        ("second surface type", 4, 29, 1, 1),
+    ];
+    for &(what, number, octet, width, value) in cases {
+        let mut changed = a.clone();
+        set2(&mut changed, number, octet, width, value);
+        let groups = grouped(file(&[changed, b.clone()]));
+        assert_eq!(members(&groups), [vec![0], vec![1]], "{what}");
+        assert!(
+            groups.iter().all(|g| g.not_grouped.is_none()),
+            "{what}: {groups:?}"
+        );
+    }
+
+    // A local parameter's meaning is in the local tables its version names.
+    let local = |message: &[u8], version: u64| {
+        let mut message = message.to_vec();
+        set2(&mut message, 4, 10, 1, 192);
+        set2(&mut message, 1, 11, 1, version);
+        message
+    };
+    assert_eq!(
+        members(&grouped(file(&[local(&a, 1), local(&b, 1)]))),
+        [vec![1, 0]]
+    );
+    assert_eq!(
+        members(&grouped(file(&[local(&a, 2), local(&b, 1)]))),
+        [vec![0], vec![1]],
+        "local tables version"
+    );
+}
+
+/// The same for GRIB1: ECMWF 2 m temperature at two isobaric levels.
+#[test]
+fn every_grib1_code_keeps_messages_apart() {
+    let at = |level: u64| {
+        let mut message = GRIB1_BASE.to_vec();
+        set1(&mut message, 10, 1, 100);
+        set1(&mut message, 11, 2, level);
+        message
+    };
+    let (a, b) = (at(850), at(500));
+    assert_eq!(
+        members(&grouped(file(&[a.clone(), b.clone()]))),
+        [vec![0, 1]]
+    );
+    // (what, PDS octet, width, value)
+    let cases: &[(&str, usize, usize, u64)] = &[
+        ("table version", 4, 1, 129),
+        ("center", 5, 1, 34),
+        ("generating process", 6, 1, 7),
+        ("parameter", 9, 1, 168),
+        ("level type", 10, 1, 103),
+        ("time unit", 18, 1, 0),
+        ("time range indicator", 21, 1, 1),
+        ("sub-center", 26, 1, 1),
+        ("PDS extension", 42, 1, 2),
+    ];
+    for &(what, octet, width, value) in cases {
+        let mut changed = a.clone();
+        set1(&mut changed, octet, width, value);
+        let groups = grouped(file(&[changed, b.clone()]));
+        assert_eq!(members(&groups), [vec![0], vec![1]], "{what}");
+        assert!(
+            groups.iter().all(|g| g.not_grouped.is_none()),
+            "{what}: {groups:?}"
+        );
+    }
+
+    // A statistic over P1 to P2 is kept apart by its length.
+    let statistic = |message: &[u8], p2: u64| {
+        let mut message = message.to_vec();
+        set1(&mut message, 19, 1, 0);
+        set1(&mut message, 20, 1, p2);
+        set1(&mut message, 21, 1, 4);
+        message
+    };
+    assert_eq!(
+        members(&grouped(file(&[statistic(&a, 6), statistic(&b, 6)]))),
+        [vec![0, 1]]
+    );
+    assert_eq!(
+        members(&grouped(file(&[statistic(&a, 12), statistic(&b, 6)]))),
+        [vec![0], vec![1]],
+        "the statistic's length"
+    );
+
+    // N, the number of products in an average (octets 22-23).
+    let mut counted = statistic(&a, 6);
+    set1(&mut counted, 22, 2, 5);
+    assert_eq!(
+        members(&grouped(file(&[counted, statistic(&b, 6)]))),
+        [vec![0], vec![1]],
+        "N"
+    );
+
+    // Another grid: the GDS's first latitude (octets 11-13).
+    let mut moved = a.clone();
+    set1_gds(&mut moved, 13, 1);
+    assert_eq!(
+        members(&grouped(file(&[moved, b]))),
+        [vec![0], vec![1]],
+        "grid"
+    );
+}
+
+// ---- nothing is merged on a guess -------------------------------------------
+
+/// A message with a code the rule reads coded missing is a group of its own
+/// and says why; so is a second message for a cell that is already taken.
+#[test]
+fn a_message_that_cannot_be_placed_is_alone() {
+    let messages = split(GFS);
+    let (a, b) = (messages[14].clone(), messages[15].clone());
+    let cases: &[(&str, u8, usize, usize, u64, &str)] = &[
+        ("category", 4, 10, 1, 255, "parameter is coded missing"),
+        ("number", 4, 11, 1, 255, "parameter is coded missing"),
+        (
+            "first surface",
+            4,
+            23,
+            1,
+            255,
+            "level type is coded missing",
+        ),
+        (
+            "level value",
+            4,
+            25,
+            4,
+            0xFFFF_FFFF,
+            "level is coded missing",
+        ),
+        (
+            "time unit",
+            4,
+            18,
+            1,
+            255,
+            "forecast time unit is coded missing",
+        ),
+    ];
+    for &(what, number, octet, width, value, why) in cases {
+        let mut changed = a.clone();
+        set2(&mut changed, number, octet, width, value);
+        let groups = grouped(file(&[b.clone(), changed.clone(), changed]));
+        assert_partition(&groups, 3);
+        assert_eq!(members(&groups), [vec![0], vec![1], vec![2]], "{what}");
+        assert_eq!(groups[0].not_grouped, None, "{what}");
+        for group in &groups[1..] {
+            let reason = group.not_grouped.as_deref().expect("not grouped");
+            assert!(reason.contains(why), "{what}: {reason}");
+            assert!(group.dimensions.is_empty());
+        }
+    }
+
+    // A statistic whose process is coded missing (APCP, template 4.8 octet 47).
+    let mut process = messages[10].clone();
+    set2(&mut process, 4, 47, 1, 255);
+    let groups = grouped(file(&[process, messages[30].clone()]));
+    assert_eq!(members(&groups), [vec![0], vec![1]]);
+    assert!(
+        groups[0]
+            .not_grouped
+            .as_deref()
+            .unwrap_or("")
+            .contains("statistical process")
+    );
+
+    // A derived forecast coded missing (template 4.2 octet 35).
+    let mut derived = ECMWF_MEAN.to_vec();
+    set2(&mut derived, 4, 35, 1, 255);
+    let groups = grouped(derived);
+    assert!(
+        groups[0]
+            .not_grouped
+            .as_deref()
+            .unwrap_or("")
+            .contains("derived forecast")
+    );
+
+    // The same message twice: the second is not hidden behind the first.
+    let groups = grouped(file(&[a.clone(), b.clone(), a]));
+    assert_partition(&groups, 3);
+    assert_eq!(members(&groups), [vec![1, 0], vec![2]]);
+    let reason = groups[1].not_grouped.as_deref().expect("not grouped");
+    assert!(reason.contains("message 0"), "{reason}");
+    assert_eq!(groups[1].id, format!("{}-2", groups[0].id));
+}
+
+/// The same for GRIB1's codes.
+#[test]
+fn a_grib1_message_that_cannot_be_placed_is_alone() {
+    let at = |level: u64| {
+        let mut message = GRIB1_BASE.to_vec();
+        set1(&mut message, 10, 1, 100);
+        set1(&mut message, 11, 2, level);
+        message
+    };
+    let cases: &[(&str, usize, usize, u64, &str)] = &[
+        ("parameter", 9, 1, 255, "parameter is coded missing"),
+        ("level type", 10, 1, 255, "level type is coded missing"),
+        ("level", 11, 2, 0xFFFF, "level is coded missing"),
+        ("time unit", 18, 1, 255, "time unit is coded missing"),
+    ];
+    for &(what, octet, width, value, why) in cases {
+        let mut changed = at(850);
+        set1(&mut changed, octet, width, value);
+        let groups = grouped(file(&[at(500), changed.clone(), changed]));
+        assert_partition(&groups, 3);
+        assert_eq!(members(&groups), [vec![0], vec![1], vec![2]], "{what}");
+        for group in &groups[1..] {
+            let reason = group.not_grouped.as_deref().expect("not grouped");
+            assert!(reason.contains(why), "{what}: {reason}");
+        }
+    }
+}
+
+/// A container of variables holds no messages to group.
+#[test]
+fn a_netcdf_file_is_refused() {
+    let session = Session::open(NETCDF.to_vec()).expect("the file opens");
+    match session.message_groups() {
+        Err(fieldglass::Error::WrongAddressing {
+            called, instead, ..
+        }) => {
+            assert_eq!(called, "message_groups");
+            assert_eq!(instead.as_deref(), Some("variables"));
+        }
+        other => panic!("expected a wrong_addressing refusal, got {other:?}"),
+    }
+}

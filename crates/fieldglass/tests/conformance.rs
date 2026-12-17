@@ -368,6 +368,7 @@ const CASES_THAT_RECORD_A_FAILURE: &[&str] = &[
     "error/find_messages/unknown_type_of_level",
     "error/find_messages/wrong_addressing",
     "error/invalid_option",
+    "error/message_groups/wrong_addressing",
     // A decode options object with a key it does not read (#1075): refused,
     // where it used to decode at the file's own width.
     "error/invalid_option_decode_key",
