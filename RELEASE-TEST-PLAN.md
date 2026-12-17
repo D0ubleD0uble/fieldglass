@@ -2271,8 +2271,10 @@ WMO bulletin headings before its first `BUFR`.
 
 `crates/fieldglass/tests/source_view_row_order.rs` probes the top row of the
 source view of every NetCDF, GeoTIFF and Zarr fixture, and checks that it
-lands on the northern end row and that overlays agree. What it can't see is
-the panel itself.
+lands on the northern end row and that overlays agree. `wrf_row_order.rs`
+places, draws and arrows a WRF domain stored with its rows turned over, which
+no committed file is, against its own `XLAT` and `XLONG`. What neither can see
+is the panel itself.
 
 **`F: crates/fieldglass-netcdf/tests/fixtures/wrf_lambert.nc`**, a 6 x 5 WRF
 Lambert domain over Texas whose first row is its southernmost (32.0° N, the
