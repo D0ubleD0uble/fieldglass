@@ -2431,9 +2431,9 @@ const BUFR: &str = "fieldglass-bufr/tests/fixtures/";
 /// (`tests/bufr_session.rs` holds the session to each `.values.json`), and
 /// the points are what a host draws.
 ///
-/// DWD's SYNOP file starts with a WMO abbreviated heading before its first
-/// `BUFR`, and, as GRIB is, BUFR is recognized by its first bytes, so its
-/// one case records the refusal the heading gets.
+/// DWD's SYNOP file starts with WMO bulletin headings before its first
+/// `BUFR`, and opens as it is (#1998): its cases hold every host to reading
+/// past them.
 fn bufr_cases() -> Vec<Case> {
     let mut out = Vec::new();
     let mut push = |id: &str, file: &str, op: Op, args: Args| {
@@ -2662,8 +2662,15 @@ fn bufr_cases() -> Vec<Case> {
             ..Args::default()
         },
     );
-    // The SYNOP file starts with a WMO heading, before its first `BUFR`.
+    // The SYNOP file starts with WMO bulletin headings, before its first
+    // `BUFR`, and opens as it is (#1998).
     push("synop_heading/open", "dwd_synop", Op::Open, Args::default());
+    push(
+        "synop_heading/report_messages",
+        "dwd_synop",
+        Op::ReportMessages,
+        Args::default(),
+    );
     out.push(Case {
         id: "bufr/error/report_messages_on_messages".to_string(),
         fixture: format!("{G2}{}", SUBJECTS[0].1),

@@ -2228,8 +2228,8 @@ reader.
 **`F: crates/fieldglass-bufr/tests/fixtures/synop_compressed.bufr`**, one
 compressed message of 13 SYNOP stations;
 **`ecmwf_tc_tracks.bufr`**, 11 cyclone tracks; **`dwd_temp.bufr`**, a DWD
-sounding (it starts with a bulletin heading, so copy it from its first
-`BUFR`, for example with `tail -c +NN`).
+sounding; **`dwd_synop.bufr`**, DWD's SYNOP bulletin file, which starts with
+WMO bulletin headings before its first `BUFR`.
 
 - [ ] **priority** **It opens by double-click.** Open
       `synop_compressed.bufr` from the Explorer. It opens without *Open
@@ -2239,9 +2239,12 @@ sounding (it starts with a bulletin heading, so copy it from its first
       or an `Unknown` page.
 - [ ] **The table.** Press *Subset 5*. The table shows descriptor, name,
       value, unit and meaning, and a code figure such as station type shows
-      its meaning. Open `dwd_temp.bufr` (from its first message): the
-      sounding's levels show as a replication row with numbered repetitions
-      under it, indented.
+      its meaning. Open `dwd_temp.bufr`: the sounding's levels show as a
+      replication row with numbered repetitions under it, indented.
+- [ ] **A file with bulletin headings.** Open `dwd_synop.bufr` as it is,
+      without cutting the headings off (#1998). It opens on the `BUFR` page
+      with 7 messages, *Message 0* first, and no refusal. Failure looks like
+      an `Unknown` page or VS Code's binary-file warning.
 - [ ] **The map.** Pick *Temperature/air temperature (K) · 0 12 101 #1*.
       The dots sit over Germany and its neighbors with coastlines and
       borders drawn, colored over 269.85 K to 282.65 K on the color bar.
@@ -2267,6 +2270,20 @@ sounding (it starts with a bulletin heading, so copy it from its first
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
+
+- **#2197 and #2200, grid-relative arrows on a CF projected or WRF grid, and
+  the frame of a pair that draws nothing.** No sample in this plan has an
+  `x_wind`/`y_wind` pair on a projected grid, and the panel cannot ask for a
+  grid-relative frame on a pair that does not state one (#2199). By eye a
+  reversed arrow is all a reader could catch, and the tests check the angle.
+  `crates/fieldglass/tests/grid_relative_arrows.rs` draws every placed
+  mapping of `cf_projected_mappings.nc` (both `y` orders), `wrf_lambert.nc`,
+  `wrf_polar.nc`, and GRIB Lambert and polar stereographic fixtures in both
+  scan orders, and holds each arrow within 1° of the same wind turned to
+  east and north by the test itself. The same file checks that each of the
+  four ways nothing is drawn keeps the grid-relative frame, and the napi test
+  `x_and_y_winds_are_drawn_along_a_lambert_grid` checks a calm pair's
+  `componentFrame` through the addon.
 
 - **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
   the extension does not call `findings()` or `validate_grib2` yet, and a

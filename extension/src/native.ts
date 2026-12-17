@@ -582,7 +582,8 @@ export interface Handle {
   format(): SourceFormat;
   addressing(): Addressing;
   /** How many messages the file holds; `message(i)` answers for each `i` below
-   *  it. Zero for a variable container. */
+   *  it. Zero for a variable container, and zero for a BUFR file, whose
+   *  messages are reports: the number of them is `reportMessages().length`. */
   count(): number;
   /** One message's metadata as the fieldglass API states it, the same
    *  `MessageInfo` the browser package returns. Every key is present; a field

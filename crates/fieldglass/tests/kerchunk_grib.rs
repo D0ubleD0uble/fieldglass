@@ -725,6 +725,19 @@ fn a_malformed_message_in_a_chunk_is_refused() {
         "{said}"
     );
 
+    // A message behind a WMO bulletin heading, which detection reads past
+    // for a whole file (#1998): a chunk is one message, so it is refused
+    // the same way.
+    let mut framed = b"HTXA50 KWBC 110000\r\r\n".to_vec();
+    framed.extend_from_slice(REGULAR.grib);
+    let mut framed_doc = document(&REGULAR);
+    framed_doc["refs"]["t2m/0.0"][2] = framed.len().into();
+    let (said, _) = refusal(&framed_doc, &framed, "t2m");
+    assert!(
+        said.contains("does not begin with a GRIB message"),
+        "{said}"
+    );
+
     // A section whose length runs past the message: section 1, after the
     // 16-byte indicator, states its length in its first four octets.
     let mut overrun = REGULAR.grib.to_vec();
