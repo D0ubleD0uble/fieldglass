@@ -221,6 +221,38 @@ mod tests {
         unlimited.expect("no limit");
     }
 
+    /// `attachGridFile`'s read limit also bounds what the grid's coordinates
+    /// are read into (#2206). ICON-D2's CLAT is a 586 kB file, which an 8 MiB
+    /// read limit lets through, but its 542,040 points read into 8.7 MB
+    /// with the CLON's: refused from its headers under that limit, and taken
+    /// under the extension's 64 MiB or with none.
+    #[test]
+    fn a_read_limit_also_bounds_what_the_coordinates_are_read_into() {
+        let field = || {
+            crate::Handle::from_vec(std::fs::read(fixture("icon_d2_t_2m.grib2")).expect("fixture"))
+                .expect("opens")
+        };
+        let clat = fixture("icon_d2_clat.grib2");
+        match field().attach_grid_file(&clat, Some(8 << 20)) {
+            Err(crate::RenderError::Api(e)) => {
+                assert_eq!(e.code(), "decode", "{}", e.message());
+                assert!(
+                    e.message()
+                        .contains("would be read into 8672640 bytes, 8 for each value of its"),
+                    "{}",
+                    e.message()
+                );
+            }
+            other => panic!("expected the engine's refusal, got {other:?}"),
+        }
+        field()
+            .attach_grid_file(&clat, Some(64 << 20))
+            .expect("under the extension's limit");
+        field()
+            .attach_grid_file(&clat, None)
+            .expect("with no limit");
+    }
+
     /// A folder, a missing file and a read past the end are errors, not
     /// panics.
     #[test]

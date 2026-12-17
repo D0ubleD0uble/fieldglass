@@ -40,6 +40,16 @@ export interface CombinedLines {
   readB: "along" | "held"
 }
 
+/** The last argument of every `*Async` method (#1085). An `AbortSignal`
+ *  already aborted rejects at once with `signal.reason`, and nothing starts.
+ *  An abort while the call waits or runs stops the work at its next row or
+ *  chunk, and the call rejects with `signal.reason`; it settles once the work
+ *  has stopped. Any other key, or a `signal` that is not an `AbortSignal`,
+ *  rejects with `code: "invalid_option"`. */
+export interface AsyncOptions {
+  signal?: AbortSignal
+}
+
 /** `close()`, under the name `using` calls. */
 export interface Handle {
   [Symbol.dispose](): void

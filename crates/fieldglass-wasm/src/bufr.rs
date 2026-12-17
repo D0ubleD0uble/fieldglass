@@ -12,7 +12,9 @@
 use fieldglass::PointsRequest;
 use wasm_bindgen::prelude::*;
 
+use crate::async_calls::{Signal, later};
 use crate::{Handle, strict, throw, to_js};
+use js_sys::Promise;
 
 #[wasm_bindgen]
 impl Handle {
@@ -57,5 +59,104 @@ impl Handle {
     ) -> Result<JsValue, JsValue> {
         let request: PointsRequest = strict(request, "points request")?;
         to_js(&self.session()?.points(&request).map_err(throw)?)
+    }
+}
+
+/// The `*Async` twins of the calls above (#1085). Each reads its arguments
+/// and `asyncOptions` when it is called, waits a turn of the event loop, and
+/// then reads the file; see `AsyncOptions`. A read runs on the page's thread,
+/// so an abort while it runs is heard only when it ends.
+#[wasm_bindgen]
+impl Handle {
+    /// `reportMessages`, a turn of the event loop later, as a promise.
+    #[wasm_bindgen(js_name = reportMessagesAsync, unchecked_return_type = "Promise<ReportMessage[]>")]
+    pub fn report_messages_async(
+        &self,
+        #[wasm_bindgen(
+            js_name = "asyncOptions",
+            unchecked_optional_param_type = "AsyncOptions | null"
+        )]
+        async_options: JsValue,
+    ) -> Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            Ok((signal, move || handle.report_messages()))
+        })
+    }
+
+    /// `report`, a turn of the event loop later, as a promise.
+    #[wasm_bindgen(js_name = reportAsync, unchecked_return_type = "Promise<Report>")]
+    pub fn report_async(
+        &self,
+        message: u32,
+        subset: u32,
+        #[wasm_bindgen(
+            js_name = "asyncOptions",
+            unchecked_optional_param_type = "AsyncOptions | null"
+        )]
+        async_options: JsValue,
+    ) -> Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            Ok((signal, move || handle.report(message, subset)))
+        })
+    }
+
+    /// `reportElements`, a turn of the event loop later, as a promise.
+    #[wasm_bindgen(js_name = reportElementsAsync, unchecked_return_type = "Promise<ReportElements>")]
+    pub fn report_elements_async(
+        &self,
+        #[wasm_bindgen(
+            js_name = "asyncOptions",
+            unchecked_optional_param_type = "AsyncOptions | null"
+        )]
+        async_options: JsValue,
+    ) -> Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            Ok((signal, move || handle.report_elements()))
+        })
+    }
+
+    /// `featureTypes`, a turn of the event loop later, as a promise.
+    #[wasm_bindgen(js_name = featureTypesAsync, unchecked_return_type = "Promise<FeatureType[]>")]
+    pub fn feature_types_async(
+        &self,
+        #[wasm_bindgen(
+            js_name = "asyncOptions",
+            unchecked_optional_param_type = "AsyncOptions | null"
+        )]
+        async_options: JsValue,
+    ) -> Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            Ok((signal, move || handle.feature_types()))
+        })
+    }
+
+    /// `points`, a turn of the event loop later, as a promise. The request
+    /// is read when it is called.
+    #[wasm_bindgen(js_name = pointsAsync, unchecked_return_type = "Promise<PointFeatures>")]
+    pub fn points_async(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "PointsRequest")] request: JsValue,
+        #[wasm_bindgen(
+            js_name = "asyncOptions",
+            unchecked_optional_param_type = "AsyncOptions | null"
+        )]
+        async_options: JsValue,
+    ) -> Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            let request: PointsRequest = strict(request, "points request")?;
+            Ok((signal, move || {
+                to_js(&handle.session()?.points(&request).map_err(throw)?)
+            }))
+        })
     }
 }

@@ -65,7 +65,11 @@ use fieldglass::{
     WarpOptions,
 };
 use serde::Serialize;
+use std::cell::{Ref, RefCell};
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
+
+mod async_calls;
 
 #[cfg(feature = "fetchplan")]
 mod fetchplan;
@@ -474,14 +478,159 @@ pub fn default_palette(
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct Handle {
-    /// `None` once closed.
-    session: Option<Session>,
+    /// `None` once closed. Shared, so an `*Async` call keeps its own
+    /// reference while it waits (#1085) and wasm-bindgen holds no borrow of
+    /// the handle meanwhile; `close` empties the cell for every holder, so
+    /// the call then rejects with `closed`. No borrow of the cell is held
+    /// across an `await`.
+    session: Rc<RefCell<Option<Session>>>,
 }
 
 impl Handle {
+    /// A handle over `session`.
+    fn new(session: Session) -> Self {
+        Self {
+            session: Rc::new(RefCell::new(Some(session))),
+        }
+    }
+
+    /// Another reference to this handle's session, for an `*Async` call to
+    /// run on once it is past its turn of the event loop.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            session: Rc::clone(&self.session),
+        }
+    }
+
     /// The session, or the refusal a closed handle gives.
-    fn session(&self) -> Result<&Session, JsValue> {
-        self.session.as_ref().ok_or_else(|| closed("handle"))
+    fn session(&self) -> Result<Ref<'_, Session>, JsValue> {
+        Ref::filter_map(self.session.borrow(), Option::as_ref).map_err(|_| closed("handle"))
+    }
+}
+
+// The work of each long call, over arguments already read: the method of the
+// same name without `_with` reads them and calls it, and so does its `*Async`
+// twin (#1085), which reads them when it is called and runs this a turn of the
+// event loop later.
+impl Handle {
+    fn decode_with(&self, index: u32, options: &DecodeOptions) -> Result<WasmField, JsValue> {
+        let field = self.session()?.decode(index, options).map_err(throw)?;
+        Ok(WasmField::new(field))
+    }
+
+    fn decode_slice_with(
+        &self,
+        slice: &SliceRequest,
+        options: &DecodeOptions,
+    ) -> Result<WasmField, JsValue> {
+        let field = self
+            .session()?
+            .decode_slice(
+                slice.variable,
+                slice.y_dim,
+                slice.x_dim,
+                &slice.selection,
+                options,
+            )
+            .map_err(throw)?;
+        Ok(WasmField::new(field))
+    }
+
+    fn decode_line_with(
+        &self,
+        line: &LineRequest,
+        options: &DecodeOptions,
+    ) -> Result<JsValue, JsValue> {
+        let line = self
+            .session()?
+            .decode_line(line.variable, line.along_dim, &line.selection, options)
+            .map_err(throw)?;
+        to_js(&line)
+    }
+
+    fn decode_display_with(
+        &self,
+        index: u32,
+        options: &DisplayDecodeOptions,
+    ) -> Result<WasmDisplayField, JsValue> {
+        let field = self
+            .session()?
+            .decode_display(index, options)
+            .map_err(throw)?;
+        Ok(WasmDisplayField::new(field))
+    }
+
+    fn warp_with(&self, field: &WasmField, options: &WarpOptions) -> Result<JsValue, JsValue> {
+        let out = self
+            .session()?
+            .warp(&*field.field()?, options)
+            .map_err(throw)?;
+        warped_object(&out)
+    }
+
+    fn warp_display_with(
+        &self,
+        field: &WasmDisplayField,
+        options: &WarpOptions,
+    ) -> Result<JsValue, JsValue> {
+        let out = self
+            .session()?
+            .warp_display(&*field.field()?, options)
+            .map_err(throw)?;
+        warped_object(&out)
+    }
+
+    fn render_with(
+        &self,
+        field: &WasmField,
+        options: &PaletteOptions,
+        orientation: fieldglass::Orientation,
+    ) -> Result<JsValue, JsValue> {
+        let raster = self
+            .session()?
+            .render(&*field.field()?, options, orientation)
+            .map_err(throw)?;
+        raster_object(&raster)
+    }
+
+    fn render_display_with(
+        &self,
+        field: &WasmDisplayField,
+        full: Option<&Stats>,
+        options: &PaletteOptions,
+        orientation: fieldglass::Orientation,
+    ) -> Result<JsValue, JsValue> {
+        let raster = self
+            .session()?
+            .render_display(&*field.field()?, full, options, orientation)
+            .map_err(throw)?;
+        raster_object(&raster)
+    }
+
+    fn contours_with(
+        &self,
+        field: &WasmField,
+        levels: &[f64],
+        options: &ContourOptions,
+    ) -> Result<JsValue, JsValue> {
+        let out: Vec<Isoline> = self
+            .session()?
+            .contours(&*field.field()?, levels, options)
+            .map_err(throw)?;
+        to_js(&out)
+    }
+
+    fn contours_lon_lat_with(
+        &self,
+        field: &WasmField,
+        levels: &[f64],
+        options: &ContourOptions,
+    ) -> Result<JsValue, JsValue> {
+        let out: Vec<LonLatIsoline> = self
+            .session()?
+            .contours_lonlat(&*field.field()?, levels, options)
+            .map_err(throw)?;
+        to_js(&out)
     }
 }
 
@@ -501,9 +650,7 @@ pub fn open(
     #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
 ) -> Result<Handle, JsValue> {
     let session = Session::open(bytes.to_vec()).map_err(throw)?;
-    Ok(Handle {
-        session: Some(session),
-    })
+    Ok(Handle::new(session))
 }
 
 /// Decode a GRIB2 message to **draw** from the start of it: `bytes` hold
@@ -538,7 +685,7 @@ pub fn decode_display_prefix(
 ) -> Result<WasmDisplayField, JsValue> {
     let options: DisplayDecodeOptions = strict_options(options)?;
     let field = Session::decode_display_prefix(bytes.to_vec(), &options).map_err(throw)?;
-    Ok(WasmDisplayField { field: Some(field) })
+    Ok(WasmDisplayField::new(field))
 }
 
 #[wasm_bindgen]
@@ -546,8 +693,10 @@ impl Handle {
     /// Release the file and its parsed index now: the same as `free()`, and as `[Symbol.dispose]`, so
     /// `using` releases it at the end of its block (#1073). Any call on it
     /// afterwards throws, except `close()` itself, which is harmless twice.
-    pub fn close(&mut self) {
-        self.session = None;
+    pub fn close(&self) {
+        // Taken out first and dropped after the borrow ends.
+        let session = self.session.borrow_mut().take();
+        drop(session);
     }
 
     /// `"grib1"`, `"grib2"`, `"netcdf"`, `"geotiff"`, `"bufr"` from the full
@@ -673,19 +822,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "SliceRequest")] slice: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<WasmField, JsValue> {
-        let slice: SliceRequest = request(slice, "slice")?;
-        let options: DecodeOptions = strict_options(options)?;
-        let field = self
-            .session()?
-            .decode_slice(
-                slice.variable,
-                slice.y_dim,
-                slice.x_dim,
-                &slice.selection,
-                &options,
-            )
-            .map_err(throw)?;
-        Ok(WasmField { field: Some(field) })
+        self.decode_slice_with(&request(slice, "slice")?, &strict_options(options)?)
     }
 
     /// One line through a variable: its values along `line.alongDim`, every
@@ -713,13 +850,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "LineRequest")] line: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let line: LineRequest = request(line, "line")?;
-        let options: DecodeOptions = strict_options(options)?;
-        let line = self
-            .session()?
-            .decode_line(line.variable, line.along_dim, &line.selection, &options)
-            .map_err(throw)?;
-        to_js(&line)
+        self.decode_line_with(&request(line, "line")?, &strict_options(options)?)
     }
 
     /// One message's metadata, built on demand.
@@ -765,10 +896,11 @@ impl Handle {
     /// values, changes nothing and does not throw.
     #[wasm_bindgen(js_name = attachGrid)]
     pub fn attach_grid(
-        &mut self,
+        &self,
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
     ) -> Result<(), JsValue> {
-        let session = self.session.as_mut().ok_or_else(|| closed("handle"))?;
+        let mut session = self.session.borrow_mut();
+        let session = session.as_mut().ok_or_else(|| closed("handle"))?;
         session.attach_grid(bytes.to_vec()).map_err(throw)
     }
 
@@ -849,9 +981,7 @@ impl Handle {
         index: u32,
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
     ) -> Result<WasmField, JsValue> {
-        let options: DecodeOptions = strict_options(options)?;
-        let field = self.session()?.decode(index, &options).map_err(throw)?;
-        Ok(WasmField { field: Some(field) })
+        self.decode_with(index, &strict_options(options)?)
     }
 
     /// Decode one message to **draw**, at a reduced resolution: `options` is
@@ -877,12 +1007,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_optional_param_type = "DisplayDecodeOptions | null")]
         options: JsValue,
     ) -> Result<WasmDisplayField, JsValue> {
-        let options: DisplayDecodeOptions = strict_options(options)?;
-        let field = self
-            .session()?
-            .decode_display(index, &options)
-            .map_err(throw)?;
-        Ok(WasmDisplayField { field: Some(field) })
+        self.decode_display_with(index, &strict_options(options)?)
     }
 
     /// Resample a field onto a geographic box without painting it.
@@ -907,12 +1032,7 @@ impl Handle {
         field: &WasmField,
         #[wasm_bindgen(unchecked_optional_param_type = "WarpOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: WarpOptions = strict_options(options)?;
-        let out = self
-            .session()?
-            .warp(field.field()?, &options)
-            .map_err(throw)?;
-        warped_object(&out)
+        self.warp_with(field, &strict_options(options)?)
     }
 
     /// `Handle.warp` for a field from `Handle.decodeDisplay`, on the grid
@@ -927,12 +1047,7 @@ impl Handle {
         field: &WasmDisplayField,
         #[wasm_bindgen(unchecked_optional_param_type = "WarpOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: WarpOptions = strict_options(options)?;
-        let out = self
-            .session()?
-            .warp_display(field.field()?, &options)
-            .map_err(throw)?;
-        warped_object(&out)
+        self.warp_display_with(field, &strict_options(options)?)
     }
 
     /// The color decision as data: `{ lut, t0, t1, span, scale, maskedRgba,
@@ -966,7 +1081,7 @@ impl Handle {
         let options: PaletteOptions = strict_options(options)?;
         let (palette, range) = self
             .session()?
-            .palette_with_range(field.field()?, &options)
+            .palette_with_range(&*field.field()?, &options)
             .map_err(throw)?;
         palette_object(&palette, &range)
     }
@@ -997,7 +1112,7 @@ impl Handle {
         let options: PaletteOptions = strict_options(options)?;
         let (palette, range) = self
             .session()?
-            .palette_display_with_range(field.field()?, full.as_ref(), &options)
+            .palette_display_with_range(&*field.field()?, full.as_ref(), &options)
             .map_err(throw)?;
         palette_object(&palette, &range)
     }
@@ -1041,12 +1156,11 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Orientation | null | undefined")]
         orientation: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: PaletteOptions = strict_options(options)?;
-        let raster = self
-            .session()?
-            .render(field.field()?, &options, read_orientation(&orientation)?)
-            .map_err(throw)?;
-        raster_object(&raster)
+        self.render_with(
+            field,
+            &strict_options(options)?,
+            read_orientation(&orientation)?,
+        )
     }
 
     /// `Handle.render` for a field from `Handle.decodeDisplay`: its own
@@ -1067,16 +1181,12 @@ impl Handle {
     ) -> Result<JsValue, JsValue> {
         let full = full_stats_from_js(full_stats)?;
         let options: PaletteOptions = strict_options(options)?;
-        let raster = self
-            .session()?
-            .render_display(
-                field.field()?,
-                full.as_ref(),
-                &options,
-                read_orientation(&orientation)?,
-            )
-            .map_err(throw)?;
-        raster_object(&raster)
+        self.render_display_with(
+            field,
+            full.as_ref(),
+            &options,
+            read_orientation(&orientation)?,
+        )
     }
 
     /// Sample one geographic point. `null` when the point is off the grid or
@@ -1084,7 +1194,7 @@ impl Handle {
     /// reason every absent value on this surface is (#574).
     #[wasm_bindgen(unchecked_return_type = "Probe | null")]
     pub fn probe(&self, field: &WasmField, lat: f64, lon: f64) -> Result<JsValue, JsValue> {
-        match self.session()?.probe(field.field()?, lat, lon) {
+        match self.session()?.probe(&*field.field()?, lat, lon) {
             Some(p) => to_js(&p),
             None => Ok(JsValue::NULL),
         }
@@ -1180,9 +1290,9 @@ impl Handle {
         let op = fieldglass::op_from_wire(op).map_err(throw)?;
         let field = self
             .session()?
-            .combine(a.field()?, b.field()?, op)
+            .combine(&*a.field()?, &*b.field()?, op)
             .map_err(throw)?;
-        Ok(WasmField { field: Some(field) })
+        Ok(WasmField::new(field))
     }
 
     /// Isolines in fractional grid coordinates, which are not canvas pixels:
@@ -1201,12 +1311,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: ContourOptions = strict_options(options)?;
-        let out: Vec<Isoline> = self
-            .session()?
-            .contours(field.field()?, levels, &options)
-            .map_err(throw)?;
-        to_js(&out)
+        self.contours_with(field, levels, &strict_options(options)?)
     }
 
     /// The isolines `contours` traces, at the same levels and for the same
@@ -1235,12 +1340,7 @@ impl Handle {
         #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let options: ContourOptions = strict_options(options)?;
-        let out: Vec<LonLatIsoline> = self
-            .session()?
-            .contours_lonlat(field.field()?, levels, &options)
-            .map_err(throw)?;
-        to_js(&out)
+        self.contours_lon_lat_with(field, levels, &strict_options(options)?)
     }
 
     /// The field as an `R32F` texture wants it: transformed by the palette's
@@ -1259,9 +1359,9 @@ impl Handle {
         let options: PaletteOptions = strict_options(options)?;
         let palette = self
             .session()?
-            .palette(field.field()?, &options)
+            .palette(&*field.field()?, &options)
             .map_err(throw)?;
-        let values = fieldglass::shader_values(field.field()?, &palette);
+        let values = fieldglass::shader_values(&*field.field()?, &palette);
         Ok(js_sys::Float32Array::from(&values[..]))
     }
 
@@ -1278,9 +1378,9 @@ impl Handle {
         let options: PaletteOptions = strict_options(options)?;
         let palette = self
             .session()?
-            .palette(field.field()?, &options)
+            .palette(&*field.field()?, &options)
             .map_err(throw)?;
-        let mask = fieldglass::shader_mask(field.field()?, &palette);
+        let mask = fieldglass::shader_mask(&*field.field()?, &palette);
         Ok(js_sys::Uint8Array::from(&mask[..]))
     }
 }
@@ -1364,14 +1464,30 @@ fn full_stats_from_js(value: JsValue) -> Result<Option<Stats>, JsValue> {
 #[wasm_bindgen(js_name = FieldHandle)]
 #[derive(Debug)]
 pub struct WasmField {
-    /// `None` once closed.
-    field: Option<Field>,
+    /// `None` once closed. Shared, as the handle's session is, so an
+    /// `*Async` call that was handed the field keeps its own reference while
+    /// it waits, and a `close` meanwhile is seen by the call (#1085).
+    field: Rc<RefCell<Option<Field>>>,
 }
 
 impl WasmField {
+    /// A handle over `field`.
+    fn new(field: Field) -> Self {
+        Self {
+            field: Rc::new(RefCell::new(Some(field))),
+        }
+    }
+
+    /// Another reference to this field, for an `*Async` call.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            field: Rc::clone(&self.field),
+        }
+    }
+
     /// The field, or the refusal a closed one gives.
-    fn field(&self) -> Result<&Field, JsValue> {
-        self.field.as_ref().ok_or_else(|| closed("field"))
+    fn field(&self) -> Result<Ref<'_, Field>, JsValue> {
+        Ref::filter_map(self.field.borrow(), Option::as_ref).map_err(|_| closed("field"))
     }
 }
 
@@ -1380,8 +1496,9 @@ impl WasmField {
     /// Release the field's memory now: the same as `free()`, and as `[Symbol.dispose]`, so
     /// `using` releases it at the end of its block (#1073). Any call on it
     /// afterwards throws, except `close()` itself, which is harmless twice.
-    pub fn close(&mut self) {
-        self.field = None;
+    pub fn close(&self) {
+        let field = self.field.borrow_mut().take();
+        drop(field);
     }
 
     /// The values, as a `Float32Array` or a `Float64Array` depending on what
@@ -1484,14 +1601,28 @@ impl WasmField {
 #[wasm_bindgen(js_name = DisplayFieldHandle)]
 #[derive(Debug)]
 pub struct WasmDisplayField {
-    /// `None` once closed.
-    field: Option<DisplayField>,
+    /// `None` once closed. Shared, as `FieldHandle`'s is (#1085).
+    field: Rc<RefCell<Option<DisplayField>>>,
 }
 
 impl WasmDisplayField {
+    /// A handle over `field`.
+    fn new(field: DisplayField) -> Self {
+        Self {
+            field: Rc::new(RefCell::new(Some(field))),
+        }
+    }
+
+    /// Another reference to this field, for an `*Async` call.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            field: Rc::clone(&self.field),
+        }
+    }
+
     /// The field, or the refusal a closed one gives.
-    fn field(&self) -> Result<&DisplayField, JsValue> {
-        self.field.as_ref().ok_or_else(|| closed("display field"))
+    fn field(&self) -> Result<Ref<'_, DisplayField>, JsValue> {
+        Ref::filter_map(self.field.borrow(), Option::as_ref).map_err(|_| closed("display field"))
     }
 }
 
@@ -1500,8 +1631,9 @@ impl WasmDisplayField {
     /// Release the field's memory now: the same as `free()`, and as `[Symbol.dispose]`, so
     /// `using` releases it at the end of its block (#1073). Any call on it
     /// afterwards throws, except `close()` itself, which is harmless twice.
-    pub fn close(&mut self) {
-        self.field = None;
+    pub fn close(&self) {
+        let field = self.field.borrow_mut().take();
+        drop(field);
     }
 
     /// How many wavelet levels were discarded: `0` is the message's own field.

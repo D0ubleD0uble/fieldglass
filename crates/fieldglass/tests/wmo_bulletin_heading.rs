@@ -115,3 +115,68 @@ fn a_planted_bufr_does_not_change_another_format() {
         }
     }
 }
+
+/// Products stored from NOAAPORT carry one space after the three-digit
+/// sequence number (#2221). A GRIB2 and a BUFR file open as they do without
+/// it; two spaces, or a text bulletin that holds a message later, don't.
+#[test]
+fn noaaport_framing_opens_grib_and_bufr() {
+    let noaaport = |heading: &str, message: &[u8]| {
+        let mut out = format!("\x01\r\r\n123 \r\r\n{heading}\r\r\n").into_bytes();
+        out.extend_from_slice(message);
+        out.extend_from_slice(b"\r\r\n\x03");
+        out
+    };
+    let options = DecodeOptions::new(Dtype::Auto);
+    let bare = Session::open(GRIB2.to_vec()).unwrap();
+    let want = format!("{:?}", bare.decode(0, &options).unwrap().values);
+    let grib = noaaport("YTXA50 KWBC 110000", GRIB2);
+    assert_eq!(detect_from_bytes(&grib), Format::Grib2);
+    for session in [
+        Session::open(grib.clone()).unwrap(),
+        Session::open_source(grib.clone()).unwrap(),
+    ] {
+        assert_eq!(session.format(), SourceFormat::Grib2);
+        assert_eq!(session.count(), bare.count());
+        let got = format!("{:?}", session.decode(0, &options).unwrap().values);
+        assert_eq!(got, want);
+    }
+
+    let first = DWD_SYNOP.windows(4).position(|w| w == b"BUFR").unwrap();
+    let length = u32::from_be_bytes([
+        0,
+        DWD_SYNOP[first + 4],
+        DWD_SYNOP[first + 5],
+        DWD_SYNOP[first + 6],
+    ]) as usize;
+    let bufr_message = &DWD_SYNOP[first..first + length];
+    let bufr = noaaport("ISMD01 EDZW 110000", bufr_message);
+    assert_eq!(detect_from_bytes(&bufr), Format::Bufr);
+    let bare = Session::open(bufr_message.to_vec()).unwrap();
+    for session in [
+        Session::open(bufr.clone()).unwrap(),
+        Session::open_source(bufr.clone()).unwrap(),
+    ] {
+        assert_eq!(session.format(), SourceFormat::Bufr);
+        assert_eq!(
+            session.report_messages().unwrap().len(),
+            bare.report_messages().unwrap().len()
+        );
+    }
+
+    // Two spaces, and a space after a five-digit number, stay Unknown.
+    for number in ["123  ", "00123 "] {
+        let mut bytes = grib.clone();
+        let at = bytes.windows(5).position(|w| w == b"123 \r").unwrap();
+        bytes.splice(at..at + 4, number.bytes());
+        assert_eq!(detect_from_bytes(&bytes), Format::Unknown, "{number:?}");
+        assert!(Session::open(bytes).is_err(), "{number:?}");
+    }
+    // A text bulletin with this framing and a GRIB message in its text.
+    let text = noaaport(
+        "SMDL01 EDZW 110000",
+        &[b"AAXX 11001 ".as_slice(), GRIB2].concat(),
+    );
+    assert_eq!(detect_from_bytes(&text), Format::Unknown);
+    assert!(Session::open(text).is_err());
+}

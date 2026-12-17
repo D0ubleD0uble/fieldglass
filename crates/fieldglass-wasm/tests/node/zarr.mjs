@@ -204,6 +204,16 @@ for (const store of ['window_v2', 'window_v3', 'window_s2n_v2', 'window_s2n_v3']
       true,
     );
     same(`${name}: values`, Array.from(field.values()), window.values);
+    // Its async twin decodes the same window, and an aborted signal rejects
+    // with its reason (#1085).
+    const twin = await windowed.decodeWindowAsync(request, null);
+    same(`${name}: decodeWindowAsync values`, Array.from(twin.values()), window.values);
+    twin.free();
+    same(
+      `${name}: decodeWindowAsync under an aborted signal`,
+      await windowed.decodeWindowAsync(request, null, { signal: AbortSignal.abort('stop') }).then(() => 'answered', (e) => e),
+      'stop',
+    );
     same(`${name}: nothing masked`, Array.from(field.mask()).every((m) => m === 1), true);
     same(`${name}: shape`, [field.ni(), field.nj()], [window.longitude.length, window.latitude.length]);
     same(`${name}: parameter`, field.parameter(), 't2m');
