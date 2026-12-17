@@ -329,7 +329,8 @@ export type VectorResultReply =
     componentFrame: ComponentFrame;
     mismatch: VectorMismatch | null;
     /** The arrows' u against the map's message (#2198): u's labels, then the
-     *  map's, for what differs. Never `level`. `null` when it was not asked. */
+     *  map's, for what differs, the level too (#2251). `null` when it was
+     *  not asked. */
     mapMismatch?: VectorMismatch | null;
   }
   | ({ type: "vectorResult"; seq?: number; messageIndex: number; error: string } & MaybeHandleGone & MaybeCanceled);
