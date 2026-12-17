@@ -132,7 +132,19 @@ suite("an ICON grid in the file page's words (#1987)", () => {
     });
     assert.strictEqual(gridPublishedAt("ICON-EU")?.clat, "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/CLAT/");
     assert.strictEqual(gridPublishedAt("ICON")?.clon, "https://opendata.dwd.de/weather/nwp/v1/m/icon/p/CLON/");
+    assert.strictEqual(gridPublishedAt("ICON-ART-EU")?.clat, "https://opendata.dwd.de/weather/nwp/v1/m/icon-art-eu/p/CLAT/");
+    assert.strictEqual(gridPublishedAt("ICON-EU-EPS")?.clon, "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu-eps/p/CLON/");
     assert.strictEqual(gridPublishedAt(null), null);
     assert.strictEqual(gridPublishedAt("../x"), null);
+    assert.strictEqual(gridPublishedAt(""), null);
+  });
+
+  test("grid 39 is named ICON-EPS and found in its folder (#2209)", () => {
+    const eps = { numberOfGridUsed: 39, model: "ICON-EPS" };
+    assert.strictEqual(unstructuredGridName(eps), "grid 39 (ICON-EPS)");
+    assert.deepStrictEqual(gridPublishedAt(eps.model), {
+      clat: "https://opendata.dwd.de/weather/nwp/v1/m/icon-eps/p/CLAT/",
+      clon: "https://opendata.dwd.de/weather/nwp/v1/m/icon-eps/p/CLON/",
+    });
   });
 });

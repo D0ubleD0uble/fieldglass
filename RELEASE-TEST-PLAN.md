@@ -2703,6 +2703,14 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `icon-grid-files.test.ts` checks that a grid file over the limit is passed
   over beside a field, and placed when chosen or remembered.
 
+- **#2209, ICON grids 39, 61 and 63 named.** No fixture is on those grids,
+  and section 34's checks cover how a grid's name and DWD's folders read on
+  the page. `unstructured_attach.rs`
+  `each_icon_grid_dwd_publishes_is_named_by_its_number_and_cell_count` checks
+  the name of each of DWD's six grids at its cell count, and none on the
+  cell centers at another count, or from another center. `grid-files.test.ts`
+  checks the folders the page names, grid 39's under `icon-eps`.
+
 - **#2207, an ICON field's grid files read once on open.** Speed, which a
   manual pass can't judge. Section 34's checks cover what is drawn. The
   Electron test `icon-grid-files.test.ts` checks that each file beside the
