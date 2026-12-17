@@ -2879,10 +2879,11 @@ fn plane_key(variable: usize, y_dim: usize, x_dim: usize, slice_indices: &[u32])
 #[derive(Debug)]
 pub struct ZarrStore {
     session: fieldglass::Session,
-    /// Each variable's index, name and `units`, from `Session::variables`:
-    /// what a kept slice is labeled with. Listed once, when the first slice
-    /// is read, since a store's listing asks which coordinate chunks exist.
-    names: std::sync::OnceLock<Vec<(u32, String, Option<String>)>>,
+    /// Each variable's index, name, `units` and axes, from
+    /// `Session::variables`: what a kept slice is labeled with, and the axes
+    /// its steps are named on (#1075). Listed once, when the first slice is
+    /// read, since a store's listing asks which coordinate chunks exist.
+    names: std::sync::OnceLock<Vec<Listed>>,
     /// The last warp's pixel-to-cell map (#1233), as the other handles keep.
     warps: fieldglass::WarpMemo,
     /// The last few slices decoded (#1273), as a GRIB handle keeps its
@@ -2894,6 +2895,9 @@ pub struct ZarrStore {
     #[cfg(test)]
     decodes: std::sync::atomic::AtomicU64,
 }
+
+/// A variable as a store handle keeps it: its index, name, `units` and axes.
+type Listed = (u32, String, Option<String>, Vec<fieldglass::DimensionInfo>);
 
 /// One decoded slice, kept whole: its values in the shape every display
 /// reads, and the placement with its geometry shared, so the warp memo
@@ -3203,8 +3207,9 @@ impl ZarrStore {
         component_frame: Option<fieldglass::ComponentFrame>,
     ) -> Result<ProjectedVectors, RenderError> {
         let read = |s: &fieldglass::SliceRequest| {
-            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &s.slice_indices);
-            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &s.slice_indices)
+            let at = self.held(s)?;
+            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &at);
+            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &at)
         };
         let (su, sv) = (read(u)?, read(v)?);
         // Two grids are the more basic mismatch, so they are named first, as
@@ -3377,19 +3382,47 @@ impl ZarrStore {
     }
 
     /// One line through a variable, its values along `along_dim` with every
-    /// other axis held at `slice_indices`, read through this handle's
-    /// session (#172).
+    /// other axis held where `selection` says, read through this handle's
+    /// session (#172, #1075).
     pub(crate) fn line(
         &self,
         variable_index: u32,
         along_dim: u32,
-        slice_indices: Vec<u32>,
+        selection: &fieldglass::Selection,
         options: &fieldglass::DecodeOptions,
     ) -> Result<LineResult, RenderError> {
         Ok(self
             .session
-            .decode_line(variable_index, along_dim, &slice_indices, options)?
+            .decode_line(variable_index, along_dim, selection, options)?
             .into())
+    }
+
+    /// The steps a slice request's selection holds its variable at: one index
+    /// per axis, the two drawn ones `0`, as the slice calls below take them
+    /// and key their memo by (#1075). A step picked by its index and the same
+    /// step picked by its coordinate value are one slice.
+    pub(crate) fn held(&self, s: &fieldglass::SliceRequest) -> Result<Vec<u32>, RenderError> {
+        self.session
+            .resolve_selection(s.variable, &[s.y_dim, s.x_dim], &s.selection)
+            .into_refusal()
+    }
+
+    /// `indices` as the selection the session reads a slice at: the inverse
+    /// of [`Self::held`], over the variable's axes as the listing names
+    /// them.
+    fn selection_at(
+        &self,
+        variable_index: u32,
+        y_dim: u32,
+        x_dim: u32,
+        indices: &[u32],
+    ) -> Result<fieldglass::Selection, RenderError> {
+        // A variable the listing lacks is the session's to refuse, in its
+        // words, so it is handed an empty selection.
+        let Some(listed) = self.listed().iter().find(|v| v.0 == variable_index) else {
+            return Ok(fieldglass::Selection::new());
+        };
+        fieldglass::Selection::from_indices(&listed.3, &[y_dim, x_dim], indices).into_refusal()
     }
 
     /// One line through a combined map — `Session::decode_line_combined`,
@@ -3420,7 +3453,7 @@ impl ZarrStore {
             request.variable,
             request.y_dim,
             request.x_dim,
-            &request.slice_indices,
+            &request.selection,
             options,
         )?;
         decoded_from_field(field)
@@ -3494,9 +3527,9 @@ impl ZarrStore {
             a.variable,
             a.y_dim,
             a.x_dim,
-            &a.slice_indices,
+            &self.held(a)?,
             b.variable,
-            &b.slice_indices,
+            &self.held(b)?,
             op,
         )?;
         fieldglass::render::zonal_mean(
@@ -3565,9 +3598,10 @@ impl ZarrStore {
         if let Some(hit) = PinnedLru::locked(&self.slices).get(&key) {
             return Ok(hit);
         }
+        let at = self.selection_at(variable_index, y_dim, x_dim, slice_indices)?;
         let values = self
             .session
-            .decode_slice_cells(variable_index, y_dim, x_dim, slice_indices)
+            .decode_slice_cells(variable_index, y_dim, x_dim, &at)
             .into_refusal()?;
         // A memo hit by now: the read above placed the slice.
         let placement = self.place(variable_index, y_dim, x_dim)?;
@@ -3670,19 +3704,23 @@ impl ZarrStore {
     /// `Session::decode_slice` would state them on its field. `None` for an
     /// index past the list, which the read before this has already refused.
     fn named(&self, variable_index: u32) -> (Option<String>, Option<String>) {
-        self.names
-            .get_or_init(|| {
-                self.session
-                    .variables()
-                    .into_iter()
-                    .map(|v| (v.index, v.name, v.units))
-                    .collect()
-            })
+        self.listed()
             .iter()
             .find(|(index, ..)| *index == variable_index)
-            .map_or((None, None), |(_, name, units)| {
+            .map_or((None, None), |(_, name, units, _)| {
                 (Some(name.clone()), units.clone())
             })
+    }
+
+    /// Each variable's index, name, `units` and axes, listed once.
+    fn listed(&self) -> &[Listed] {
+        self.names.get_or_init(|| {
+            self.session
+                .variables()
+                .into_iter()
+                .map(|v| (v.index, v.name, v.units, v.dims))
+                .collect()
+        })
     }
 
     /// Where one slice sits, without decoding it.
@@ -5910,8 +5948,8 @@ mod zarr_handle_tests {
                 .unwrap_or_else(|e| panic!("{folder} draws: {e}"));
             // And an error quotes it, rather than an empty pair of quotes.
             let e = handle
-                .render_slice(0, 0, 1, vec![], opts())
-                .expect_err("too few indices");
+                .render_slice(0, 0, 0, vec![0, 0], opts())
+                .expect_err("one axis twice");
             assert!(
                 e.to_string().contains(&fieldglass::quoted(name)),
                 "{folder}: {e}"
@@ -9614,7 +9652,18 @@ mod curvilinear_render_tests {
         // which numbers the variables as this handle does (#1807).
         let session = fieldglass::Session::open(SWATH.to_vec()).expect("opens");
         let field = session
-            .decode_slice(index, y, x, &indices, &fieldglass::DecodeOptions::default())
+            .decode_slice(
+                index,
+                y,
+                x,
+                &fieldglass::Selection::from_indices(
+                    &session.variables()[index as usize].dims,
+                    &[y, x],
+                    &indices,
+                )
+                .expect("one index per axis"),
+                &fieldglass::DecodeOptions::default(),
+            )
             .expect("decodes");
         let placed = session.place_slice(index, y, x).expect("places");
         let values = field_values(&field);
@@ -9893,7 +9942,13 @@ mod curvilinear_render_tests {
         let decoded = |store: &ZarrStore, v: u32, y: u32, x: u32, idx: &[u32]| {
             store
                 .session
-                .decode_slice(v, y, x, idx, &fieldglass::DecodeOptions::default())
+                .decode_slice(
+                    v,
+                    y,
+                    x,
+                    &store.selection_at(v, y, x, idx).expect("named"),
+                    &fieldglass::DecodeOptions::default(),
+                )
                 .expect("decodes")
                 .georef
                 .scan

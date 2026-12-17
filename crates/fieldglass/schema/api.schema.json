@@ -2163,7 +2163,7 @@
     },
     "LineRequest": {
       "additionalProperties": false,
-      "description": "Which line through a variable a host asks for: the variable, the axis to\nread along, and a position on every axis (#1073).\n\nWhat a JavaScript host's `decodeLine` takes as one object, where\n[`Session::decode_line`] takes the same three as arguments, for the reason\n[`SliceRequest`] gives. `slice_indices` holds one entry per axis, the one\nread along included and ignored. Every key is required and an unknown one\nis refused.",
+      "description": "Which line through a variable a host asks for: the variable, the axis to\nread along, and the step on every other axis (#1073, #1075).\n\nWhat a JavaScript host's `decodeLine` takes as one object, where\n[`Session::decode_line`] takes the same three as arguments, for the reason\n[`SliceRequest`] gives. `selection` holds every axis but the one read\nalong, as [`Selection`] says. Every key is required and an unknown one is\nrefused.",
       "properties": {
         "alongDim": {
           "description": "The axis to read along, as a position in the variable's axes.",
@@ -2171,15 +2171,9 @@
           "minimum": 0,
           "type": "integer"
         },
-        "sliceIndices": {
-          "description": "A position on every axis of the variable, in its declared order, the\none read along ignored. A JavaScript host also takes a `Uint32Array`.",
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array",
-          "x-fieldglass-typed-array": "Uint32Array"
+        "selection": {
+          "$ref": "#/$defs/Selection",
+          "description": "The step on every other axis, by the axis's name (#1075)."
         },
         "variable": {
           "description": "Which variable, as the host's `variables()` numbers it.",
@@ -2191,7 +2185,7 @@
       "required": [
         "variable",
         "alongDim",
-        "sliceIndices"
+        "selection"
       ],
       "type": "object"
     },
@@ -3620,6 +3614,40 @@
         "number"
       ],
       "type": "object"
+    },
+    "Pick": {
+      "description": "The step a [`Selection`] holds one axis at: its index, or the value of\nits coordinate there (#1075).\n\n**On the wire** it is an object with one key, `{ \"index\": 3 }` or\n`{ \"value\": 500 }`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The step at this position on the axis, counted from 0.",
+          "properties": {
+            "index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "index"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The step whose coordinate is this value, in the coordinate's own units\nas `Session::axis_values` gives them (a time is the number the file\nstores, such as hours since its reference, not a date).\n\nThe coordinate is the array named as the axis that runs along it\nalone. A step matches when its coordinate equals the value, or, when\nnone does, when the two are equal at single precision, so `0.1` finds\na coordinate stored as a 32-bit float. A value no step matches is\nrefused naming the nearest step, and a value two steps match is\nrefused naming both: neither is moved onto a step it is not. A step\nwhose coordinate is missing matches nothing, and an axis with no\ncoordinate array can only be picked by index.",
+          "properties": {
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Placement": {
       "description": "Whether a grid can be placed on the Earth, and why not when it cannot\n(#776).\n\nThe reason [`Georef::corners`] alone does not give: a `null` corner pair\ncan mean there is nothing to place, or that there is a raster and the\nprojection cannot place it, and a host acts differently on the two. The\nfirst has nothing to draw. The second still draws in its own grid\ncoordinates and only the map is missing.\n\nA sibling of the value rather than a wrapper around it (#574's decision):\nthe corners stay a plain `[f64; 4] | null`, and this says which absence\na `null` is.",
@@ -5176,6 +5204,13 @@
         }
       ]
     },
+    "Selection": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Pick"
+      },
+      "description": "The step on each held axis of a slice or a line, by the axis's name\n(#1075).\n\nWhat [`crate::Session::decode_slice`], [`crate::Session::decode_line`] and\nthe request objects a JavaScript host takes ([`crate::SliceRequest`],\n[`crate::LineRequest`]) hold a variable's other axes at. A key is a name\nin the variable's [`crate::VariableInfo::dims`]; an axis the variable\nuses twice is named `name#2` for its second use, `name#3` for its third,\nas a saved view names it.\n\nEvery held axis of more than one step is named; one of a single step may\nbe left out, since it has one step to hold. The axes the call reads whole\n(a slice's two, a line's one) are left out. Anything else is\n[`Error::InvalidOption`]: a name the variable does not have (with the\nnearest of its names suggested, in a build with `render` or `analysis`),\na drawn axis, a held axis of more than one step left out, and a\n[`Pick::Value`] no step matches. An index past the end of its axis is\nrefused as before, and so is a slice across an axis with no steps.\n\n**On the wire** it is an object keyed by dimension name:\n`{ \"time\": { \"index\": 3 }, \"level\": { \"value\": 500 } }`.\n\n```\nuse fieldglass::Selection;\n\nlet at = Selection::new().with_index(\"time\", 3).with_value(\"level\", 500.0);\nassert_eq!(at.len(), 2);\n```",
+      "type": "object"
+    },
     "Severity": {
       "description": "How bad a finding is: what the reader's action implies.",
       "oneOf": [
@@ -5265,17 +5300,11 @@
     },
     "SliceRequest": {
       "additionalProperties": false,
-      "description": "Which slice of a variable a host asks for: the variable, its two image axes,\nand a position on every axis (#1073).\n\nWhat a JavaScript host's `decodeSlice` takes as one object, where\n[`Session::decode_slice`] takes the same four as arguments. The object is\nthe JS shape because four positional numbers are four chances to pass them\nin the wrong order, and the hosts take it identically so that code written\nagainst one reads against the other.\n\n`variable` is a position in `variables()` on every host: the list\n[`Session::variables`] returns. `y_dim` and `x_dim` are\npositions in that variable's axes, and `slice_indices` holds **one entry per\naxis** in the same order, the two image axes ignored rather than absent.\n\n**On the wire** it is a camelCase object. Every key is required and an\nunknown one is refused: a misspelt `sliceIndex` dropped silently would\ndecode the first time step and label it the one asked for.",
+      "description": "Which slice of a variable a host asks for: the variable, its two image axes,\nand the step on every other axis (#1073, #1075).\n\nWhat a JavaScript host's `decodeSlice` takes as one object, where\n[`Session::decode_slice`] takes the same four as arguments. The object is\nthe JS shape because four positional numbers are four chances to pass them\nin the wrong order, and the hosts take it identically so that code written\nagainst one reads against the other.\n\n`variable` is a position in `variables()` on every host: the list\n[`Session::variables`] returns. `y_dim` and `x_dim` are\npositions in that variable's axes, and `selection` holds every other axis\nat a step, by its name, as [`Selection`] says.\n\n**On the wire** it is a camelCase object. Every key is required and an\nunknown one is refused: a misspelt `selecton` dropped silently would\ndecode the first time step and label it the one asked for. The\n`sliceIndices` list of 0.6 is refused naming `selection`.",
       "properties": {
-        "sliceIndices": {
-          "description": "A position on every axis of the variable, in its declared order, the two\nimage axes ignored. A JavaScript host also takes a `Uint32Array`.",
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array",
-          "x-fieldglass-typed-array": "Uint32Array"
+        "selection": {
+          "$ref": "#/$defs/Selection",
+          "description": "The step on every other axis, by the axis's name (#1075)."
         },
         "variable": {
           "description": "Which variable, as the host's `variables()` numbers it.",
@@ -5300,7 +5329,7 @@
         "variable",
         "yDim",
         "xDim",
-        "sliceIndices"
+        "selection"
       ],
       "type": "object"
     },
@@ -5900,7 +5929,7 @@
           ]
         },
         "dims": {
-          "description": "Its axes in declared (C) order — the order `y_dim` and `x_dim`\nindex into, and the order `slice_indices` is given in.",
+          "description": "Its axes in declared (C) order — the order `y_dim` and `x_dim`\nindex into. A slice's `selection` names them by `name`.",
           "items": {
             "$ref": "#/$defs/DimensionInfo"
           },
@@ -7064,7 +7093,7 @@
     },
     "WindowRequest": {
       "additionalProperties": false,
-      "description": "A window to plan or decode: a lat/lon box over two axes of a variable, and a\nposition on every other one.\n\nThe arguments [`Session::decode_slice`] takes, with the box added. The two\naxes are positions in the variable's own axes, and the slice indices hold\none entry per axis in the same order, the two horizontal ones ignored\nrather than absent, so a host passes the vector it already holds for the\nslice on screen.\n\n**On the wire** a host sends one as a camelCase object. Every key is\nrequired and an unknown one is refused: a misspelt `sliceIndex` dropped\nsilently would plan the first time step and label it the one asked for.",
+      "description": "A window to plan or decode: a lat/lon box over two axes of a variable, and a\nstep on every other one.\n\nThe arguments [`Session::decode_slice`] takes, with the box added. The two\naxes are positions in the variable's own axes, and the selection holds\nevery other axis at a step, by name, as [`Selection`] says (#1075).\n\n**On the wire** a host sends one as a camelCase object. Every key is\nrequired and an unknown one is refused: a misspelt `selecton` dropped\nsilently would plan the first time step and label it the one asked for.",
       "properties": {
         "bounds": {
           "description": "The box, `[latMin, latMax, lonMin, lonMax]` in degrees, the order a\nwarp's `bounds` uses. A cell is in it when its center is, edges\nincluded. Longitude runs east from `lonMin` to `lonMax`, which may not\nbe smaller: a box over the antimeridian runs past 180 (`[.., 170, 190]`)\nrather than wrapping, and a span of 360 or more holds every column.",
@@ -7076,14 +7105,9 @@
           "minItems": 4,
           "type": "array"
         },
-        "sliceIndices": {
-          "description": "A position on every axis of the variable, the two horizontal ones\nignored: the time step, the level, the member.",
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
+        "selection": {
+          "$ref": "#/$defs/Selection",
+          "description": "The step on every other axis, by the axis's name: the time, the\nlevel, the member (#1075)."
         },
         "variable": {
           "description": "Which variable, as a position in [`Session::variables`].",
@@ -7109,7 +7133,7 @@
         "yDim",
         "xDim",
         "bounds",
-        "sliceIndices"
+        "selection"
       ],
       "type": "object"
     }
@@ -7160,6 +7184,7 @@
       "PaletteOptions",
       "PaletteReason",
       "PaletteSubject",
+      "Pick",
       "Placement",
       "Positive",
       "Probe",
@@ -7176,6 +7201,7 @@
       "Reference",
       "RenderOptions",
       "Rule",
+      "Selection",
       "SliceRequest",
       "SourceFormat",
       "SpectralTruncation",

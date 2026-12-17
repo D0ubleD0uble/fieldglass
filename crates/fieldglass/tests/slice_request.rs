@@ -12,6 +12,7 @@
 //!
 //! Paths are relative for the `wasm32-wasip1` run's sandbox.
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, Error, Session, check_slice_axes, check_slice_request};
 use fieldglass_core::array::Dimension;
 
@@ -143,7 +144,9 @@ fn one_dimension_is_one_dimension() {
     );
 }
 
-/// Through a real file: `decode_slice` refuses with exactly what the check says.
+/// Through a real file: `decode_slice` refuses with exactly what the check
+/// says of the indices its selection names (#1075). The axis pair is checked
+/// first, so a bad pair is refused in its words whatever the selection holds.
 #[test]
 fn decode_slice_refuses_with_the_check() {
     let session = Session::open(std::fs::read(ERSST).expect("the fixture")).expect("opens");
@@ -160,42 +163,198 @@ fn decode_slice_refuses_with_the_check() {
             length: d.length,
         })
         .collect();
-    for (y, x, indices) in [
-        (2, 3, vec![0, 0]),
-        (3, 3, vec![0, 0]),
-        (3, 3, vec![0, 1, 0, 0]),
-        (9, 3, vec![0, 0, 0, 0]),
-        (2, 3, vec![0, 1, 0, 0]),
+    let lev = |i: u32| Selection::new().with_index("lev", i);
+    for (y, x, selection, indices) in [
+        (3, 3, Selection::new(), vec![0, 0, 0, 0]),
+        (3, 3, lev(1), vec![0, 1, 0, 0]),
+        (9, 3, lev(1), vec![0, 1, 0, 0]),
+        (2, 3, lev(1), vec![0, 1, 0, 0]),
     ] {
         let err = session
-            .decode_slice(var.index, y, x, &indices, &DecodeOptions::default())
+            .decode_slice(var.index, y, x, &selection, &DecodeOptions::default())
             .expect_err("refused");
         let want = check_slice_request("sst", &dims, y as usize, x as usize, &indices)
             .expect_err("the check refuses it too");
         assert_eq!(
             (err.code(), err.message()),
             (want.code(), want.message()),
-            "({y}, {x}, {indices:?})"
+            "({y}, {x}, {selection:?})"
         );
     }
 }
 
-/// A line's wrong length is worded as a slice's is, ending in the count given.
+/// `resolve_selection` gives the step a value picks, 0 on the drawn axes, and
+/// refuses a drawn axis past the variable's rank before it reads the
+/// selection (#1075).
 #[test]
-fn a_line_of_the_wrong_length_is_worded_as_a_slice_is() {
+fn a_selection_resolves_to_one_index_per_axis() {
     let session = Session::open(std::fs::read(ERSST).expect("the fixture")).expect("opens");
-    let var = session
+    let sst = session
         .variables()
         .into_iter()
         .find(|v| v.name == "sst")
-        .expect("sst");
-    let err = session
-        .decode_line(var.index, 0, &[0, 0], &DecodeOptions::default())
-        .expect_err("two indices for four dimensions");
-    assert_eq!(err.code(), "invalid_option");
+        .expect("sst")
+        .index;
+    let line = Selection::new()
+        .with_value("lat", 0.0)
+        .with_index("lon", 90);
     assert_eq!(
-        err.message(),
-        "2 indices given for \"sst\", which has 4 dimensions \
-         (one per dimension; the one being read along is ignored)"
+        session
+            .resolve_selection(sst, &[0], &line)
+            .expect("resolves"),
+        vec![0, 0, 44, 90]
     );
+    let refused = session
+        .resolve_selection(sst, &[2, 7], &Selection::new())
+        .expect_err("axis 7 of four");
+    assert_eq!(
+        refused.message(),
+        "\"sst\" has 4 dimensions, so axis 7 is outside them"
+    );
+    assert_eq!(refused.code(), "invalid_option");
+    let grib = Session::open(
+        std::fs::read("../fieldglass-grib2/tests/fixtures/gfs_c255_latlon.grib2")
+            .expect("the fixture"),
+    )
+    .expect("opens");
+    assert_eq!(
+        grib.resolve_selection(0, &[0, 1], &Selection::new())
+            .expect_err("a message stream")
+            .code(),
+        "wrong_addressing"
+    );
+}
+
+/// A selection's own refusals, through a real file, word for word for the
+/// reason `each_refusal_is_worded_once` gives: a name the variable does not
+/// have (with the nearest), a drawn axis, and a value no step's coordinate
+/// is (with the nearest step). `lev` and `time` have one step each, so
+/// leaving them out is no refusal.
+#[test]
+fn a_selection_is_refused_by_name() {
+    let session = Session::open(std::fs::read(ERSST).expect("the fixture")).expect("opens");
+    let sst = session
+        .variables()
+        .into_iter()
+        .find(|v| v.name == "sst")
+        .expect("sst")
+        .index;
+    let refused = |y: u32, x: u32, selection: Selection| {
+        session
+            .decode_slice(sst, y, x, &selection, &DecodeOptions::default())
+            .expect_err("refused")
+            .message()
+    };
+    assert_eq!(
+        refused(2, 3, Selection::new().with_index("Lev", 0)),
+        "\"sst\" has no dimension \"Lev\"; did you mean \"lev\"? (its dimensions are \
+         \"time\", \"lev\", \"lat\", \"lon\")"
+    );
+    assert_eq!(
+        refused(2, 3, Selection::new().with_index("lon", 0)),
+        "dimension \"lon\" of \"sst\" is read whole by this slice, so it takes no step; \
+         leave it out of the selection"
+    );
+    assert_eq!(
+        refused(2, 3, Selection::new().with_value("lev", 5.0)),
+        "no coordinate of dimension \"lev\" of \"sst\" is 5; the nearest is 0 (index 0)"
+    );
+    assert_eq!(
+        refused(2, 3, Selection::new().with_value("lev", f64::NAN)),
+        "NaN is not a coordinate value, for dimension \"lev\" of \"sst\""
+    );
+    // Held at latitude 0 by its value, the line along time is the one held
+    // there by its index, 44.
+    let by_value = Selection::new()
+        .with_value("lat", 0.0)
+        .with_value("lon", 180.0);
+    let by_index = Selection::new().with_index("lat", 44).with_index("lon", 90);
+    let line = |s: &Selection| {
+        session
+            .decode_line(sst, 0, s, &DecodeOptions::default())
+            .expect("the line")
+    };
+    assert_eq!(line(&by_value), line(&by_index));
+}
+
+/// A Zarr v2 store, built in memory: `v(level, y, x)` and `w(a, b, y, x)`,
+/// with `level` a 32-bit float coordinate holding `0.1, 0.5, 0.5`.
+fn picked_store() -> fieldglass::MemoryObjects {
+    let array = |shape: &str, dtype: &str| {
+        format!(
+            r#"{{"zarr_format":2,"shape":{shape},"chunks":{shape},"dtype":"{dtype}","compressor":null,"fill_value":null,"order":"C","filters":null}}"#
+        )
+        .into_bytes()
+    };
+    let attrs = |dims: &str| format!(r#"{{"_ARRAY_DIMENSIONS":{dims}}}"#).into_bytes();
+    let f64s = |n: u32| {
+        (0..n)
+            .flat_map(|i| f64::from(i).to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    let level: Vec<u8> = [0.1f32, 0.5, 0.5]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    fieldglass::MemoryObjects::from_iter(vec![
+        (".zgroup".to_string(), br#"{"zarr_format":2}"#.to_vec()),
+        ("v/.zarray".to_string(), array("[3,2,2]", "<f8")),
+        ("v/.zattrs".to_string(), attrs(r#"["level","y","x"]"#)),
+        ("v/0.0.0".to_string(), f64s(12)),
+        ("level/.zarray".to_string(), array("[3]", "<f4")),
+        ("level/.zattrs".to_string(), attrs(r#"["level"]"#)),
+        ("level/0".to_string(), level),
+        ("w/.zarray".to_string(), array("[2,3,2,2]", "<f8")),
+        ("w/.zattrs".to_string(), attrs(r#"["a","b","y","x"]"#)),
+        ("w/0.0.0.0".to_string(), f64s(24)),
+    ])
+}
+
+/// A value is matched at single precision when no coordinate equals it, and
+/// one that two steps hold is refused rather than either taken (#1075).
+#[test]
+fn a_value_is_matched_exactly_or_at_single_precision_and_never_twice() {
+    let session = Session::open_store(picked_store()).expect("opens");
+    let index = |name: &str| {
+        session
+            .variables()
+            .into_iter()
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .index
+    };
+    let (v, w) = (index("v"), index("w"));
+    let slice = |variable: u32, y: u32, x: u32, selection: Selection| {
+        session.decode_slice(variable, y, x, &selection, &DecodeOptions::default())
+    };
+    let first = |selection: Selection| {
+        let field = slice(v, 1, 2, selection).expect("decodes");
+        field.values.to_f64()[0]
+    };
+    // `0.1` is no `f64` the coordinate holds: its 32-bit float is
+    // 0.10000000149011612. Equal at single precision, it is step 0.
+    assert_eq!(first(Selection::new().with_value("level", 0.1)), 0.0);
+    assert_eq!(first(Selection::new().with_index("level", 1)), 4.0);
+    assert_eq!(
+        slice(v, 1, 2, Selection::new().with_value("level", 0.5))
+            .expect_err("two steps hold it")
+            .message(),
+        "dimension \"level\" of \"v\" has 0.5 at more than one step (indices 1, 2); pick its \
+         step by index"
+    );
+    // Every held axis left out is named, in one refusal.
+    assert_eq!(
+        slice(w, 2, 3, Selection::new())
+            .expect_err("two left out")
+            .message(),
+        "no step chosen for \"a\" (2 steps) and \"b\" (3 steps) of \"w\": name each in the \
+         selection, by index or by coordinate value"
+    );
+    // A name of a megabyte is shown in part.
+    let long = "a".repeat(1 << 20);
+    let text = slice(v, 1, 2, Selection::new().with_index(long, 0))
+        .expect_err("no such dimension")
+        .message();
+    assert!(text.len() < 300, "{} bytes", text.len());
+    assert!(text.contains(&format!("\"{}…\"", "a".repeat(64))), "{text}");
 }

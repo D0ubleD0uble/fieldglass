@@ -551,7 +551,7 @@ function withHandle(caseSpec, handle) {
         variable: args.variable,
         yDim: args.yDim,
         xDim: args.xDim,
-        sliceIndices: args.sliceIndices ?? [],
+        selection: args.selection ?? {},
       },
       decodeOptions(args),
     );
@@ -564,7 +564,7 @@ function withHandle(caseSpec, handle) {
   if (op === 'decodeLine') {
     return lineObservation(
       handle.decodeLine(
-        { variable: args.variable, alongDim: args.alongDim, sliceIndices: args.sliceIndices ?? [] },
+        { variable: args.variable, alongDim: args.alongDim, selection: args.selection ?? {} },
         decodeOptions(args),
       ),
     );

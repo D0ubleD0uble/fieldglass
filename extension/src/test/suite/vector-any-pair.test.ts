@@ -309,7 +309,7 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     assert.strictEqual(first.result.units, "m s⁻¹");
     assert.ok((await panel.drive([])).vectorScale?.includes("m s⁻¹"), "the key in u10's units, not t2m's K");
     assert.deepStrictEqual(first.request.slice?.sliceIndices?.[0], 0);
-    const slice = (name: string, time: number) => ({ variable: names.get(name), yDim: 1, xDim: 2, sliceIndices: [time, 0, 0] });
+    const slice = (name: string, time: number) => ({ variable: names.get(name), yDim: 1, xDim: 2, selection: { time: { index: time } } });
     const at0 = project({ u: slice("u10", 0), v: slice("v10", 0) }, first.request);
     assert.ok(at0.xy.length > 0, "arrows at step 0");
     assert.deepStrictEqual(Array.from(first.result.xy), Array.from(at0.xy), "u10's and v10's at step 0");

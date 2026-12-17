@@ -22,6 +22,7 @@
 
 use std::sync::Arc;
 
+use fieldglass::Selection;
 use fieldglass::render::{VectorOptions, overlay_polylines, vector_polylines};
 use fieldglass::{DecodeOptions, Field, ProjectedPolylines, RenderOptions, Session, WarpMemo};
 
@@ -133,13 +134,7 @@ fn variable(bytes: &[u8], name: &str) -> Field {
         v.detected_x_dim.expect("an x axis"),
     );
     session
-        .decode_slice(
-            v.index,
-            y,
-            x,
-            &vec![0; v.dims.len()],
-            &DecodeOptions::default(),
-        )
+        .decode_slice(v.index, y, x, &Selection::new(), &DecodeOptions::default())
         .expect("the slice decodes")
 }
 

@@ -21,6 +21,7 @@
 //! times `perspective_point_height`. A scan angle of 0.16 rad, past the limb
 //! at about 0.151, gives `inf inf`: PROJ places nothing there either.
 
+use fieldglass::Selection;
 use fieldglass::render::{PixelProbe, Source, probe_pixel};
 use fieldglass::{DecodeOptions, Field, GridGeometry, RenderOptions, Session};
 
@@ -46,7 +47,13 @@ fn cmi() -> Field {
         var.detected_x_dim.expect("x"),
     );
     session
-        .decode_slice(var.index, y, x, &[0, 0], &DecodeOptions::default())
+        .decode_slice(
+            var.index,
+            y,
+            x,
+            &Selection::new(),
+            &DecodeOptions::default(),
+        )
         .expect("decodes")
 }
 

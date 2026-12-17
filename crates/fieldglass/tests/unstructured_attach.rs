@@ -9,6 +9,7 @@
 //! at the same indices, so the CLAT and CLON samples are the positions of the
 //! temperature samples.
 
+use fieldglass::Selection;
 use fieldglass::{CombineOp, DecodeOptions, Placement, Session};
 
 const G2: &str = "../fieldglass-grib2/tests/fixtures/";
@@ -361,7 +362,7 @@ fn a_curvilinear_grid_with_rows_keeps_its_own_shape_by_default() {
             variable.index,
             rank - 2,
             rank - 1,
-            &vec![0; variable.dims.len()],
+            &Selection::new(),
             &DecodeOptions::default(),
         )
         .expect("decodes");

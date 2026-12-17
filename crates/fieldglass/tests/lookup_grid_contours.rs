@@ -15,6 +15,7 @@
 
 #![cfg(all(feature = "netcdf", feature = "render", feature = "analysis"))]
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, RenderOptions, Session};
 
 /// A MiRS swath: 96 fields of view by 100 scanlines.
@@ -36,13 +37,7 @@ fn decoded(session: &Session, name: &str) -> (fieldglass::Field, Vec<Option<f64>
         v.detected_x_dim.expect("an x axis"),
     );
     let field = session
-        .decode_slice(
-            v.index,
-            y,
-            x,
-            &vec![0; v.dims.len()],
-            &DecodeOptions::default(),
-        )
+        .decode_slice(v.index, y, x, &Selection::new(), &DecodeOptions::default())
         .expect("the slice decodes");
     let dense: Vec<f64> = match &field.values {
         fieldglass::Values::F64(v) => v.clone(),

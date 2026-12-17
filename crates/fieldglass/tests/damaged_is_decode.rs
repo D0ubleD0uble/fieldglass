@@ -21,6 +21,7 @@
 
 use std::error::Error as _;
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, Error, FieldglassError, MemoryObjects, Session};
 
 const GRIB2: &str = "../fieldglass-grib2/tests/fixtures";
@@ -173,7 +174,7 @@ fn slice_error(objects: MemoryObjects) -> Error {
     let session = Session::open_store(objects).expect("opens");
     let v = &session.variables()[0];
     session
-        .decode_slice(v.index, 0, 1, &[0, 0], &DecodeOptions::default())
+        .decode_slice(v.index, 0, 1, &Selection::new(), &DecodeOptions::default())
         .expect_err("the patched chunks are refused")
 }
 

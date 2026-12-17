@@ -342,7 +342,7 @@ impl Handle {
     /// Which cells a box holds at one position on the other axes, and which
     /// chunks of the variable hold them.
     ///
-    /// `request` is `{ variable, yDim, xDim, bounds, sliceIndices }`: the
+    /// `request` is `{ variable, yDim, xDim, bounds, selection }`: the
     /// arguments `decodeSlice` takes plus `bounds`, `[latMin, latMax, lonMin,
     /// lonMax]`. A cell is in the box when its center is. A box over the
     /// antimeridian runs past 180 (`[.., 170, 190]`) rather than wrapping. Every

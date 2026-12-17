@@ -251,7 +251,7 @@ api_type! {
         /// The variable's name, path-qualified for a nested group.
         pub name: String,
         /// Its axes in declared (C) order — the order `y_dim` and `x_dim`
-        /// index into, and the order `slice_indices` is given in.
+        /// index into. A slice's `selection` names them by `name`.
         pub dims: Vec<DimensionInfo>,
         /// The element type as the file declares it, named.
         pub dtype: String,

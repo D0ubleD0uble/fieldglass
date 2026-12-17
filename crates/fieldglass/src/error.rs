@@ -428,8 +428,9 @@ impl Error {
     ///
     /// A key an earlier release took and this one replaced is refused naming
     /// its replacement: `flipY` (now `orientation`), `bilinear` (now
-    /// `resampling`), `gridRelative` (now `componentFrame`) and `holdB` (now
-    /// `readB`), and a `MessageFilter`'s `shortName` (now `abbreviation`) and
+    /// `resampling`), `gridRelative` (now `componentFrame`), `holdB` (now
+    /// `readB`) and a slice or line request's `sliceIndices` (now
+    /// `selection`), and a `MessageFilter`'s `shortName` (now `abbreviation`) and
     /// `levelType` (now `typeOfLevel`). Any other key is refused as an unknown name, with the
     /// nearest accepted key when one is near. Both hosts word an unknown key
     /// with this, so a key one refuses the other refuses alike.
@@ -441,6 +442,8 @@ impl Error {
             "bilinear" => Some("resampling"),
             "gridRelative" => Some("componentFrame"),
             "holdB" => Some("readB"),
+            // A slice or line request's list of one index per axis (#1075).
+            "sliceIndices" => Some("selection"),
             // `MessageFilter`'s keys (#2053).
             "shortName" => Some("abbreviation"),
             "levelType" => Some("typeOfLevel"),

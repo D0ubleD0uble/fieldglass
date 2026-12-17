@@ -176,7 +176,7 @@ crate::vocabulary::with_setters!(DisplayDecodeOptions {
 });
 
 /// Which slice of a variable a host asks for: the variable, its two image axes,
-/// and a position on every axis (#1073).
+/// and the step on every other axis (#1073, #1075).
 ///
 /// What a JavaScript host's `decodeSlice` takes as one object, where
 /// [`Session::decode_slice`] takes the same four as arguments. The object is
@@ -186,13 +186,14 @@ crate::vocabulary::with_setters!(DisplayDecodeOptions {
 ///
 /// `variable` is a position in `variables()` on every host: the list
 /// [`Session::variables`] returns. `y_dim` and `x_dim` are
-/// positions in that variable's axes, and `slice_indices` holds **one entry per
-/// axis** in the same order, the two image axes ignored rather than absent.
+/// positions in that variable's axes, and `selection` holds every other axis
+/// at a step, by its name, as [`Selection`] says.
 ///
 /// **On the wire** it is a camelCase object. Every key is required and an
-/// unknown one is refused: a misspelt `sliceIndex` dropped silently would
-/// decode the first time step and label it the one asked for.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// unknown one is refused: a misspelt `selecton` dropped silently would
+/// decode the first time step and label it the one asked for. The
+/// `sliceIndices` list of 0.6 is refused naming `selection`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
@@ -204,35 +205,33 @@ pub struct SliceRequest {
     pub y_dim: u32,
     /// Which of its axes runs across the columns.
     pub x_dim: u32,
-    /// A position on every axis of the variable, in its declared order, the two
-    /// image axes ignored. A JavaScript host also takes a `Uint32Array`.
-    #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-typed-array" = "Uint32Array")))]
-    pub slice_indices: Vec<u32>,
+    /// The step on every other axis, by the axis's name (#1075).
+    pub selection: Selection,
 }
 
 impl SliceRequest {
     /// A request, from its parts. A constructor for the reason
     /// [`DecodeOptions::new`] gives.
     #[must_use]
-    pub fn new(variable: u32, y_dim: u32, x_dim: u32, slice_indices: Vec<u32>) -> Self {
+    pub fn new(variable: u32, y_dim: u32, x_dim: u32, selection: Selection) -> Self {
         Self {
             variable,
             y_dim,
             x_dim,
-            slice_indices,
+            selection,
         }
     }
 }
 
 /// Which line through a variable a host asks for: the variable, the axis to
-/// read along, and a position on every axis (#1073).
+/// read along, and the step on every other axis (#1073, #1075).
 ///
 /// What a JavaScript host's `decodeLine` takes as one object, where
 /// [`Session::decode_line`] takes the same three as arguments, for the reason
-/// [`SliceRequest`] gives. `slice_indices` holds one entry per axis, the one
-/// read along included and ignored. Every key is required and an unknown one
-/// is refused.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// [`SliceRequest`] gives. `selection` holds every axis but the one read
+/// along, as [`Selection`] says. Every key is required and an unknown one is
+/// refused.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "schema", schemars(rename_all = "camelCase"))]
@@ -242,21 +241,19 @@ pub struct LineRequest {
     pub variable: u32,
     /// The axis to read along, as a position in the variable's axes.
     pub along_dim: u32,
-    /// A position on every axis of the variable, in its declared order, the
-    /// one read along ignored. A JavaScript host also takes a `Uint32Array`.
-    #[cfg_attr(feature = "schema", schemars(extend("x-fieldglass-typed-array" = "Uint32Array")))]
-    pub slice_indices: Vec<u32>,
+    /// The step on every other axis, by the axis's name (#1075).
+    pub selection: Selection,
 }
 
 impl LineRequest {
     /// A request, from its parts. A constructor for the reason
     /// [`DecodeOptions::new`] gives.
     #[must_use]
-    pub fn new(variable: u32, along_dim: u32, slice_indices: Vec<u32>) -> Self {
+    pub fn new(variable: u32, along_dim: u32, selection: Selection) -> Self {
         Self {
             variable,
             along_dim,
-            slice_indices,
+            selection,
         }
     }
 }
@@ -796,7 +793,7 @@ impl Arrays {
         variable: u32,
         y_dim: u32,
         x_dim: u32,
-        slice_indices: &[u32],
+        selection: &Selection,
     ) -> Result<SliceCells, Error> {
         let source = self.source.as_ref();
         let vars = renderable_arrays(source.group());
@@ -805,7 +802,10 @@ impl Arrays {
             count: u32::try_from(vars.len()).unwrap_or(u32::MAX),
         })?;
         let (y, x) = (y_dim as usize, x_dim as usize);
-        check_slice_request(&var.name, &var.dims, y, x, slice_indices)?;
+        check_slice_axes(&var.name, &var.dims, y, x)?;
+        let slice_indices =
+            selection::resolve(source, &var.name, &var.dims, &[y, x], selection, "slice")?;
+        check_slice_request(&var.name, &var.dims, y, x, &slice_indices)?;
         let fixed: Vec<usize> = slice_indices.iter().map(|&i| i as usize).collect();
         // The CF mask-and-scale, from the array's own attributes, so a
         // packed `int16` arrives in physical units the way a GRIB field
@@ -1869,6 +1869,30 @@ fn wrong_index_count(array: &str, rank: usize, given: usize, why: &str) -> Error
     ))
 }
 
+/// [`line_region`] for a line held where `selection` says (#1075): the axis
+/// read along is checked first, then the selection is resolved against
+/// `var`'s axes, with the `along` axis drawn when `span` is true and held
+/// like any other when it is false (a held combined line's Field B).
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+fn line_selection_region(
+    source: &dyn ArraySource,
+    var: &RenderableArray,
+    along: usize,
+    selection: &Selection,
+    span: bool,
+) -> Result<Vec<std::ops::Range<u64>>, Error> {
+    let rank = var.dims.len();
+    if span && along >= rank {
+        return Err(Error::invalid_option(format!(
+            "{} has {rank} dimensions, so along_dim {along} is outside them",
+            fieldglass_core::quoted(&var.name)
+        )));
+    }
+    let drawn: &[usize] = if span { &[along] } else { &[] };
+    let indices = selection::resolve(source, &var.name, &var.dims, drawn, selection, "line")?;
+    line_region(var, along, &indices, span)
+}
+
 /// The region of `var` a line through `indices` reads, or the one cell at
 /// `indices` when `span` is false (a held combined line's Field B, #1220).
 ///
@@ -1993,8 +2017,9 @@ pub fn check_slice_indices(
 /// has no held indices, and [`check_slice_axes`] is its check.
 ///
 /// `dims` is the array's axes in declared order, and `y_dim` and `x_dim` are
-/// positions in it. `indices` holds one entry per axis, as `decode_slice`
-/// takes them, with the entries at `y_dim` and `x_dim` ignored.
+/// positions in it. `indices` holds one entry per axis, as
+/// [`Session::resolve_selection`] gives them, with the entries at `y_dim` and
+/// `x_dim` ignored.
 ///
 /// Three checks, in this order, so a request wrong in more than one way is
 /// refused for the first:
@@ -2075,14 +2100,14 @@ fn cell_through(
     source: &dyn ArraySource,
     array: &str,
     along_dim: u32,
-    indices: &[u32],
+    selection: &Selection,
 ) -> Result<Option<f64>, Error> {
     let vars = renderable_arrays(source.group());
     let var = vars
         .iter()
         .find(|v| v.name == array)
         .ok_or_else(|| no_such_array(array, vars.len()))?;
-    let region = line_region(var, along_dim as usize, indices, false)?;
+    let region = line_selection_region(source, var, along_dim as usize, selection, false)?;
     let mut physical = read_physical(source, &var.name, &region)?;
     // A non-finite value is not a value, as `pack_values` treats it on a line.
     Ok(physical.pop().flatten().filter(|v| v.is_finite()))
@@ -2109,7 +2134,7 @@ pub fn line_through(
     source: &dyn ArraySource,
     array: &str,
     along_dim: u32,
-    indices: &[u32],
+    selection: &Selection,
     options: &DecodeOptions,
 ) -> Result<Line, Error> {
     let vars = renderable_arrays(source.group());
@@ -2118,7 +2143,7 @@ pub fn line_through(
         .find(|v| v.name == array)
         .ok_or_else(|| no_such_array(array, vars.len()))?;
     let along = along_dim as usize;
-    let region = line_region(var, along, indices, true)?;
+    let region = line_selection_region(source, var, along, selection, true)?;
     // A region with every axis but one a single index comes back as
     // exactly the points on the line, in index order.
     let physical = read_physical(source, &var.name, &region)?;
@@ -2159,7 +2184,7 @@ pub fn line_through(
 /// [`Session::decode_line_combined`], keyed by name for the reason
 /// [`line_through`] is.
 ///
-/// `a` and `b` each name an array and a position on every axis of it, as
+/// `a` and `b` each name an array and a [`Selection`] of it, as
 /// [`line_through`] takes them. Both lines run along `along_dim`. With
 /// [`ReadB::Along`] it must be the same axis, by name and length, in each
 /// array; with [`ReadB::Held`] `b` is one cell and its axes are its own
@@ -2170,11 +2195,12 @@ pub fn line_through(
 ///
 /// * [`ReadB::Along`], an axis of the map itself: `b` is read along it too,
 ///   point for point, and the line is a row or column of the combined map. A
-///   host writes the clicked cell into both positions. Each entry for
-///   `along_dim` is ignored, as on a single line.
+///   host writes the clicked cell into both selections. Neither names
+///   `along_dim`, as on a single line.
 /// * [`ReadB::Held`], a held axis (a time or a level): `b` is the one value at
-///   its own position, its entry for `along_dim` included, combined with every
-///   step of `a`. That is what the map shows as Field A steps along the axis with
+///   its own position, which `b`'s selection names on every axis of it with
+///   more than one step, `along_dim` included, combined with every step of
+///   `a`. That is what the map shows as Field A steps along the axis with
 ///   Field B where it is drawn, so the point at `a`'s own entry is the map's
 ///   value (#1208).
 ///
@@ -2186,8 +2212,8 @@ pub fn line_through(
 /// # Errors
 ///
 /// Whatever [`line_through`] reports for either line; [`Error::InvalidOption`]
-/// for a held `b` whose entry for any axis, `along_dim` included, is past the
-/// end of that axis of `b`; and [`Error::Unsupported`] when two lines that are
+/// for a held `b` whose selection leaves out an axis of more than one step,
+/// `along_dim` included, or names a step past the end of one; and [`Error::Unsupported`] when two lines that are
 /// both read along an axis do not run along the same one.
 #[cfg(all(
     feature = "analysis",
@@ -2195,8 +2221,8 @@ pub fn line_through(
 ))]
 pub fn line_through_combined(
     source: &dyn ArraySource,
-    a: (&str, &[u32]),
-    b: (&str, &[u32]),
+    a: (&str, &Selection),
+    b: (&str, &Selection),
     along_dim: u32,
     read_b: ReadB,
     op: CombineOp,
@@ -4565,18 +4591,17 @@ impl Session {
     /// [`Self::decode`] returns.
     ///
     /// `y_dim` and `x_dim` index into the variable's own `dims`, and
-    /// `slice_indices` holds **one entry per dimension** in that same declared
-    /// order — so `slice_indices[d]` is always the position on `dims[d]`, and
-    /// the two horizontal entries are ignored rather than absent. A caller
-    /// never has to map a reduced list back onto the file's own axis numbering,
-    /// which is why the length is the rank and not the rank minus two.
+    /// `selection` holds every other axis at a step, by the axis's name
+    /// (#1075). The rules are [`Selection`]'s: each held axis of more than one
+    /// step is named, by index or by coordinate value, and the two drawn axes
+    /// are not.
     ///
-    /// A wrong length is [`Error::InvalidOption`] rather than a guess: silently
-    /// defaulting the unstated axes to zero is how a host renders the first
-    /// time step and labels it the last. A slice across an axis of length 0,
-    /// drawn or held (an unlimited `time` with no records), has no cells and is
-    /// [`Error::Unsupported`] naming that axis, rather than a field with no
-    /// pixels to paint (#1425).
+    /// A held axis left out is [`Error::InvalidOption`] rather than a guess:
+    /// silently defaulting the unstated axes to zero is how a host renders the
+    /// first time step and labels it the last. A slice across an axis of
+    /// length 0, drawn or held (an unlimited `time` with no records), has no
+    /// cells and is [`Error::Unsupported`] naming that axis, rather than a
+    /// field with no pixels to paint (#1425).
     ///
     /// A coordinate that states it is a latitude, by `units` such as
     /// `degrees_north` or by `standard_name = "latitude"`, and holds a value
@@ -4597,10 +4622,10 @@ impl Session {
         variable: u32,
         y_dim: u32,
         x_dim: u32,
-        slice_indices: &[u32],
+        selection: &Selection,
         options: &DecodeOptions,
     ) -> Result<Field, Error> {
-        self.decode_slice_unlocated(variable, y_dim, x_dim, slice_indices, options)
+        self.decode_slice_unlocated(variable, y_dim, x_dim, selection, options)
             .map_err(|e| e.at(self.variable_location(variable)))
     }
 
@@ -4615,7 +4640,7 @@ impl Session {
         variable: u32,
         y_dim: u32,
         x_dim: u32,
-        slice_indices: &[u32],
+        selection: &Selection,
         options: &DecodeOptions,
     ) -> Result<Field, Error> {
         match &self.reader {
@@ -4639,7 +4664,7 @@ impl Session {
             )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
-                let slice = a.slice_cells(variable, y_dim, x_dim, slice_indices)?;
+                let slice = a.slice_cells(variable, y_dim, x_dim, selection)?;
                 let placement = &slice.placement;
                 let declared = placement.geometry.label().to_string();
                 Ok(build_field(
@@ -4677,9 +4702,9 @@ impl Session {
         variable: u32,
         y_dim: u32,
         x_dim: u32,
-        slice_indices: &[u32],
+        selection: &Selection,
     ) -> Result<Vec<Option<f64>>, Error> {
-        self.decode_slice_cells_unlocated(variable, y_dim, x_dim, slice_indices)
+        self.decode_slice_cells_unlocated(variable, y_dim, x_dim, selection)
             .map_err(|e| e.at(self.variable_location(variable)))
     }
 
@@ -4694,7 +4719,7 @@ impl Session {
         variable: u32,
         y_dim: u32,
         x_dim: u32,
-        slice_indices: &[u32],
+        selection: &Selection,
     ) -> Result<Vec<Option<f64>>, Error> {
         match &self.reader {
             #[cfg(feature = "grib1")]
@@ -4717,7 +4742,7 @@ impl Session {
             )),
             #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
             Reader::Arrays(a) => {
-                let mut cells = a.slice_cells(variable, y_dim, x_dim, slice_indices)?.cells;
+                let mut cells = a.slice_cells(variable, y_dim, x_dim, selection)?.cells;
                 // Written only where a cell changes: most cells are values,
                 // and a pass that rewrote all of them would cost as much as
                 // the read beside it on a large slice.
@@ -4731,19 +4756,97 @@ impl Session {
         }
     }
 
+    /// The step a `selection` holds each axis of a variable at, by the rules
+    /// [`Selection`] states, as a list of one index per axis in the variable's
+    /// order (#1075).
+    ///
+    /// `drawn` names the axes read whole, as positions in the variable's
+    /// axes: a slice's `[y_dim, x_dim]`, a line's `[along_dim]`. Their entries
+    /// are `0`. This is how a host shows which step a [`Pick::Value`] found,
+    /// and how it keys a cache of slices by the step rather than by the words
+    /// that chose it. [`Selection::from_indices`] turns the list back.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::WrongAddressing`] for a message stream;
+    /// [`Error::NoSuchMessage`] for a variable index outside
+    /// [`variables`](Self::variables); [`Error::InvalidOption`] for a drawn
+    /// axis outside the variable's rank, or a `selection` the rules of
+    /// [`Selection`] refuse; and a read failure of a coordinate a
+    /// [`Pick::Value`] is looked up in. An index past the end of its axis is
+    /// not refused here: the call that reads the step refuses it.
+    #[cfg_attr(
+        not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")),
+        allow(unused_variables)
+    )]
+    pub fn resolve_selection(
+        &self,
+        variable: u32,
+        drawn: &[u32],
+        selection: &Selection,
+    ) -> Result<Vec<u32>, Error> {
+        let resolved = match &self.reader {
+            #[cfg(feature = "grib1")]
+            Reader::Grib1(_) => Err(wrong_addressing(
+                Addressing::Messages,
+                "resolve_selection",
+                "decode",
+            )),
+            #[cfg(feature = "grib2")]
+            Reader::Grib2(_) => Err(wrong_addressing(
+                Addressing::Messages,
+                "resolve_selection",
+                "decode",
+            )),
+            #[cfg(feature = "bufr")]
+            Reader::Bufr(_) => Err(wrong_addressing(
+                Addressing::Features,
+                "resolve_selection",
+                "report",
+            )),
+            #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+            Reader::Arrays(a) => {
+                let source = a.source.as_ref();
+                let vars = renderable_arrays(source.group());
+                let var = vars.get(variable as usize).ok_or(Error::NoSuchMessage {
+                    index: variable,
+                    count: u32::try_from(vars.len()).unwrap_or(u32::MAX),
+                })?;
+                let rank = var.dims.len();
+                let mut axes = Vec::with_capacity(drawn.len());
+                for &d in drawn {
+                    let d = d as usize;
+                    if d >= rank {
+                        return Err(Error::invalid_option(format!(
+                            "{} has {rank} dimensions, so axis {d} is outside them",
+                            fieldglass_core::quoted(&var.name)
+                        )));
+                    }
+                    axes.push(d);
+                }
+                let what = match axes.len() {
+                    1 => "line",
+                    2 => "slice",
+                    _ => "request",
+                };
+                selection::resolve(source, &var.name, &var.dims, &axes, selection, what)
+            }
+        };
+        resolved.map_err(|e| e.at(self.variable_location(variable)))
+    }
+
     /// One line through a variable: its values along `along_dim`, with every
-    /// other axis held at `indices` (#172).
+    /// other axis held where `selection` says (#172).
     ///
     /// The profile or time series a viewer plots when a user clicks a cell. The
     /// click has already been resolved to a cell by a probe; this reads the
     /// variable through that cell along the axis the user picked, with the
     /// axis's coordinate values to label it against.
     ///
-    /// `indices` names a position on **every** axis, the one being read along
-    /// included — its entry is ignored, the way `decode_slice` ignores the two
-    /// horizontal ones — so a host passes the same vector it already holds for
-    /// the slice on screen, with the clicked cell written into its two
-    /// horizontal positions.
+    /// `selection` holds every axis but `along_dim`, by name, by the rules
+    /// [`Selection`] states (#1075): a host names the held axes of the slice
+    /// on screen and the clicked cell on its two horizontal ones, and leaves
+    /// out the axis the line reads along.
     ///
     /// **One region read**, of exactly the points on the line. On a Zarr store
     /// that fetches only the chunks the line crosses, and on a NetCDF file only
@@ -4754,18 +4857,19 @@ impl Session {
     /// [`Error::WrongAddressing`] for a message stream, which has no axes to read
     /// along; [`Error::NoSuchMessage`] for a variable index outside
     /// [`variables`](Self::variables); [`Error::InvalidOption`] for an axis
-    /// outside the variable's rank, an `indices` of the wrong length, or an index
-    /// past the end of its axis; [`Error::Unsupported`] for a held axis of
+    /// outside the variable's rank, a `selection` the rules of [`Selection`]
+    /// refuse, or an index past the end of its axis; [`Error::Unsupported`]
+    /// for a held axis of
     /// length 0, which has no index to hold (#1425); and a decode failure from
     /// the container.
     pub fn decode_line(
         &self,
         variable: u32,
         along_dim: u32,
-        indices: &[u32],
+        selection: &Selection,
         options: &DecodeOptions,
     ) -> Result<Line, Error> {
-        self.decode_line_unlocated(variable, along_dim, indices, options)
+        self.decode_line_unlocated(variable, along_dim, selection, options)
             .map_err(|e| e.at(self.variable_location(variable)))
     }
 
@@ -4775,11 +4879,11 @@ impl Session {
         &self,
         variable: u32,
         along_dim: u32,
-        indices: &[u32],
+        selection: &Selection,
         options: &DecodeOptions,
     ) -> Result<Line, Error> {
         #[cfg(not(any(feature = "netcdf", feature = "zarr", feature = "geotiff")))]
-        let _ = (variable, along_dim, indices, options);
+        let _ = (variable, along_dim, selection, options);
         match &self.reader {
             #[cfg(feature = "grib1")]
             Reader::Grib1(_) => {
@@ -4809,7 +4913,7 @@ impl Session {
                     index: variable,
                     count: u32::try_from(vars.len()).unwrap_or(u32::MAX),
                 })?;
-                line_through(source, &var.name, along_dim, indices, options)
+                line_through(source, &var.name, along_dim, selection, options)
             }
         }
     }
@@ -4883,8 +4987,8 @@ impl Session {
                 };
                 line_through_combined(
                     source,
-                    (name(a.variable)?, &a.slice_indices),
-                    (name(b.variable)?, &b.slice_indices),
+                    (name(a.variable)?, &a.selection),
+                    (name(b.variable)?, &b.selection),
                     a.along_dim,
                     read_b,
                     op,
@@ -7712,7 +7816,8 @@ mod tests {
                     var.detected_y_dim.expect("a detected Y"),
                     var.detected_x_dim.expect("a detected X"),
                 );
-                let indices = vec![0; var.dims.len()];
+                let indices = Selection::from_indices(&var.dims, &[y, x], &vec![0; var.dims.len()])
+                    .expect("one index per axis");
                 session
                     .decode_slice(index, y, x, &indices, &DecodeOptions::default())
                     .expect("decodes");
@@ -7760,7 +7865,8 @@ mod tests {
                 Scan::north_down()
             };
             assert_eq!(placed.scan(), expected, "{path}");
-            let indices = vec![0; var.dims.len()];
+            let indices = Selection::from_indices(&var.dims, &[y, x], &vec![0; var.dims.len()])
+                .expect("one index per axis");
             let field = session
                 .decode_slice(index, y, x, &indices, &DecodeOptions::default())
                 .expect("decodes");
@@ -7866,7 +7972,8 @@ mod tests {
                     var.detected_y_dim.unwrap_or(rank - 2),
                     var.detected_x_dim.unwrap_or(rank - 1),
                 );
-                let indices = vec![0; var.dims.len()];
+                let indices = Selection::from_indices(&var.dims, &[y, x], &vec![0; var.dims.len()])
+                    .expect("one index per axis");
                 let field = session.decode_slice(index, y, x, &indices, &DecodeOptions::default());
                 let cells = session.decode_slice_cells(index, y, x, &indices);
                 let (field, cells) = match (field, cells) {
@@ -8146,6 +8253,10 @@ mod bufr_compiled_out {
         }
     }
 }
+
+// Which step of each held axis a slice or a line reads, by name (#1075).
+mod selection;
+pub use selection::{Pick, Selection};
 
 // Finding messages and variables by name (#1071). A child module, as `window`
 // is, so the rest of this file is unchanged by it.

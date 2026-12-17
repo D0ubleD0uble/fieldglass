@@ -380,7 +380,8 @@ pub use session::{
     ChunkRef, IndexLocation, InnerChunkRef, ShardIndexRef, WindowPlan, WindowRequest,
 };
 pub use session::{
-    DecodeOptions, DisplayDecodeOptions, LineRequest, Session, SliceRequest, pack_values,
+    DecodeOptions, DisplayDecodeOptions, LineRequest, Pick, Selection, Session, SliceRequest,
+    pack_values,
 };
 /// A BUFR file's reports, and the point feature they describe (#1997,
 /// ADR-0020).

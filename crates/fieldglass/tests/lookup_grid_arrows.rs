@@ -25,6 +25,7 @@
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
+use fieldglass::Selection;
 use fieldglass::render::{VectorArrows, VectorOptions, vector_polylines};
 use fieldglass::{DecodeOptions, Field, GridGeometry, RenderOptions, Session, WarpMemo};
 
@@ -58,7 +59,7 @@ fn decoded(bytes: &[u8], name: &str) -> Field {
             v.index,
             v.detected_y_dim.expect("a y axis"),
             v.detected_x_dim.expect("an x axis"),
-            &vec![0; v.dims.len()],
+            &Selection::new(),
             &DecodeOptions::default(),
         )
         .expect("the slice decodes")

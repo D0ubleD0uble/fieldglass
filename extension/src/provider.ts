@@ -43,6 +43,7 @@ import {
   recordOfView,
   readSelection,
   readViewRecord,
+  dimensionKeys,
   sameFingerprint,
   sliceFromSelection,
   VIEW_RECORD_VERSION,
@@ -72,6 +73,7 @@ import {
   type Handle,
   type Identification,
   type LeftOutCause,
+  type LineRequest as LineAlong,
   type LineResult,
   type MessageInfo,
   type MessageListing,
@@ -81,6 +83,7 @@ import {
   type RangeRefusal,
   type SliceAxes,
   type SliceGrid,
+  type Selection,
   type SliceRequest,
   type RenderedGrid,
   type RenderOptions,
@@ -246,14 +249,42 @@ function listVariablesOf(handle: Handle): VariableInfo[] {
   return native ? listVariables(native, handle) : handle.variables();
 }
 
+/** The steps `indices` holds each axis of `variable` at, by the axis's name,
+ *  the `drawn` axes left out: a request's `selection` (#1075). The panel keeps
+ *  one index per axis, as its sliders are; the handle takes them by name, as
+ *  {@link dimensionKeys} names them. An entry past the end of `indices` is
+ *  left out, for Rust to refuse when its axis has more than one step. */
+export function selectionOf(
+  variable: { index: number; name: string; dims: ReadonlyArray<{ name: string }> } | undefined,
+  drawn: readonly number[],
+  indices: readonly number[],
+): Selection {
+  const selection: Selection = {};
+  if (!variable) return selection;
+  for (const [i, key] of dimensionKeys(variable).entries()) {
+    if (drawn.includes(i)) continue;
+    const index = indices.find((_, k) => k === i);
+    // Defined, not assigned, so a dimension named `__proto__` is a key too.
+    if (index !== undefined) {
+      Object.defineProperty(selection, key, { value: { index }, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return selection;
+}
+
 /** A panel's slice as the handle's `SliceRequest` (#1073): the panel names the
- *  variable `variableIndex`, the handle `variable`. */
-export function sliceOf(spec: SliceSpec): SliceRequest {
+ *  variable `variableIndex`, the handle `variable`, and its held positions are
+ *  named on `variables`' entry for it (#1075). */
+export function sliceOf(spec: SliceSpec, variables: readonly VariableInfo[]): SliceRequest {
   return {
     variable: spec.variableIndex,
     yDim: spec.yDim,
     xDim: spec.xDim,
-    sliceIndices: spec.sliceIndices,
+    selection: selectionOf(
+      variables.find((v) => v.index === spec.variableIndex),
+      [spec.yDim, spec.xDim],
+      spec.sliceIndices,
+    ),
   };
 }
 
@@ -262,18 +293,42 @@ function axesOf(spec: SliceSpec): SliceAxes {
   return { variable: spec.variableIndex, yDim: spec.yDim, xDim: spec.xDim };
 }
 
+/** A line through a panel's slice as the handle's `LineRequest` (#172): along
+ *  `alongDim` of `variable`, every other axis held at its entry in `indices`,
+ *  named on `variables`' entry for it (#1075). A `held` line reads one cell,
+ *  as a held combined line's Field B does, so every axis is named, the one
+ *  read along included. */
+export function lineOf(
+  variables: readonly VariableInfo[],
+  variable: number,
+  alongDim: number,
+  indices: readonly number[],
+  held = false,
+): LineAlong {
+  return {
+    variable,
+    alongDim,
+    selection: selectionOf(
+      variables.find((v) => v.index === variable),
+      held ? [] : [alongDim],
+      indices,
+    ),
+  };
+}
+
 /** What a slice panel draws: its slice, or that slice combined with Field B,
  *  a slice of `variableIndexB` on the same axes at `sliceIndicesB` (#239), or
  *  the field of another open map (#1070). */
 export function sliceTarget(
   spec: SliceSpec,
   compare: { variableIndexB: number; sliceIndicesB: number[]; op: CombineOp } | CrossCompare | null | undefined,
+  variables: readonly VariableInfo[],
 ): GridTarget {
-  if (!compare) return sliceOf(spec);
-  if (isCross(compare)) return { a: sliceOf(spec), b: compare.b, op: compare.op, fileB: compare.fileB };
+  if (!compare) return sliceOf(spec, variables);
+  if (isCross(compare)) return { a: sliceOf(spec, variables), b: compare.b, op: compare.op, fileB: compare.fileB };
   return {
-    a: sliceOf(spec),
-    b: sliceOf({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }),
+    a: sliceOf(spec, variables),
+    b: sliceOf({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }, variables),
     op: compare.op,
   };
 }
@@ -1704,7 +1759,13 @@ export class FieldglassEditorProvider
     if (!format) return;
     if (!current()) return refuseChangedExport();
 
-    const csv = await this.writeCsv(handle, sliceOf(spec), format);
+    let listed: VariableInfo[] = [];
+    try {
+      listed = listVariablesOf(handle);
+    } catch {
+      // The export below reports what is wrong with the slice.
+    }
+    const csv = await this.writeCsv(handle, sliceOf(spec, listed), format);
     if (!csv) return;
 
     // Named as the PNG of this slice is (#1039, #1112).
@@ -3477,7 +3538,7 @@ export class FieldglassEditorProvider
         // A difference map combines this slice (A) with a second slice (B) —
         // the same or another variable at its own indices; otherwise a plain
         // single-slice render. Both return the same paint-ready RGBA.
-        const rendered = await this.renderOnce(lastDrawn, reader, sliceTarget(spec, compare), options, signal);
+        const rendered = await this.renderOnce(lastDrawn, reader, sliceTarget(spec, compare, variables), options, signal);
         // The panel may have closed meanwhile, and its title is then gone.
         signal.throwIfAborted();
         shown = { meta: sliceField(renderedVar(spec), grid), grid };
@@ -3493,7 +3554,7 @@ export class FieldglassEditorProvider
           memoAxisDecimals,
         );
         drawnSlice = {
-          field: sliceOf(spec),
+          field: sliceOf(spec, variables),
           label: [renderedVar(spec).name, composeSliceNote(held ?? [], null)].filter((x) => !!x).join(" · "),
           units: renderedVar(spec).units ?? null,
         };
@@ -3571,7 +3632,7 @@ export class FieldglassEditorProvider
       const none: LineResultReply = { type: "lineResult", seq: req.seq, messageIndex: spec.variableIndex, result: null };
       const indices = lineIndices(spec, req.gridI, req.gridJ);
       if (!indices || !isNonNegativeInt(req.alongDim)) return none;
-      const a = { variable: spec.variableIndex, alongDim: req.alongDim, sliceIndices: indices };
+      const a = lineOf(variables, spec.variableIndex, req.alongDim, indices);
       // On a difference map, the line through the combined field (#1208):
       // Field B's slice with the same cell written in. Along an axis of the
       // map the line is a row or column of it; along a held axis Field B stays
@@ -3585,13 +3646,16 @@ export class FieldglassEditorProvider
         ? lineIndices({ ...spec, variableIndex: compare.variableIndexB, sliceIndices: compare.sliceIndicesB }, req.gridI, req.gridJ)
         : null;
       if (compare && !indicesB) return none;
+      const heldB = req.alongDim !== spec.yDim && req.alongDim !== spec.xDim;
       try {
         const result = compare && indicesB
           ? await this.offThread.run(reader, "decodeLineCombined", [{
             a,
-            b: { variable: compare.variableIndexB, alongDim: req.alongDim, sliceIndices: indicesB },
+            // A held B is one cell, so every axis of it is named, the one A
+            // reads along included (#1075).
+            b: lineOf(variables, compare.variableIndexB, req.alongDim, indicesB, heldB),
             op: compare.op,
-            readB: req.alongDim !== spec.yDim && req.alongDim !== spec.xDim ? "held" : "along",
+            readB: heldB ? "held" : "along",
           }], signal)
           : await this.offThread.run(reader, "decodeLine", [a], signal);
         return { ...none, result: lineNotDated(result) };
@@ -3645,7 +3709,7 @@ export class FieldglassEditorProvider
       return projectPair(this.offThread, reader, req, signal, {
         messageIndex,
         pair,
-        fields: { u, v, over: sliceOf(spec) },
+        fields: { u, v, over: sliceOf(spec, variables) },
         names: () => pair.map((i) => named(i)?.name ?? `#${i}`) as [string, string],
         units: () => [named(pair[0])?.units ?? null, named(pair[1])?.units ?? null],
       });
@@ -3707,8 +3771,8 @@ export class FieldglassEditorProvider
         const compare = typeof rider === "string" ? undefined : rider;
         return {
           index: spec.variableIndex,
-          field: sliceOf(spec),
-          target: sliceTarget(spec, compare),
+          field: sliceOf(spec, variables),
+          target: sliceTarget(spec, compare, variables),
           palette: slicePaletteSubject(renderedVar(spec), compare),
           ...(typeof rider === "string" ? { refused: rider } : {}),
         };
@@ -5398,7 +5462,7 @@ export function heldWith(variables: VariableInfo[], spec: SliceSpec, index: numb
   if (yDim < 0 || xDim < 0) {
     return `${other.name} is not held on the map's slice: it lacks the axis ${yDim < 0 ? y : x}`;
   }
-  return { variable: other.index, yDim, xDim, sliceIndices };
+  return { variable: other.index, yDim, xDim, selection: selectionOf(other, [yDim, xDim], sliceIndices) };
 }
 
 /** A concise picker label for a GRIB message: index, parameter, level,
