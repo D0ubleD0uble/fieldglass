@@ -2166,7 +2166,7 @@ export function composeVectorMismatchNote(
   const parts: string[] = [];
   if (mismatch.level) parts.push("U is at " + mismatch.level[0] + " and V at " + mismatch.level[1] + ".");
   if (mismatch.time) {
-    const runs = mismatch.run ? "U and V are from two runs: " : "";
+    const runs = mismatch.run ? "U and V are from two runs. " : "";
     parts.push(runs + "U is for " + mismatch.time[0] + " and V for " + mismatch.time[1] + ".");
   }
   if (mismatch.ensemble) {
@@ -2174,6 +2174,36 @@ export function composeVectorMismatchNote(
   }
   if (mismatch.derivedForecast) {
     parts.push("U is " + mismatch.derivedForecast[0] + " and V " + mismatch.derivedForecast[1] + ".");
+  }
+  return parts.join(" ");
+}
+
+/** The Vectors row's note when the arrows are not at the map's time, from
+ *  its run, or its ensemble member (#2198). `mismatch` is `vectorMismatch`
+ *  of the arrows' u and the map: the arrows' label first, then the map's.
+ *  The level is not said: 10 m wind over 2 m temperature is the usual map. */
+export function composeVectorMapNote(
+  mismatch:
+    | {
+        time?: [string, string] | null;
+        run?: [string, string] | null;
+        ensemble?: [string, string] | null;
+        derivedForecast?: [string, string] | null;
+      }
+    | null
+    | undefined,
+): string {
+  if (!mismatch) return "";
+  const parts: string[] = [];
+  if (mismatch.time) {
+    const runs = mismatch.run ? "The arrows and the map are from two runs. " : "";
+    parts.push(runs + "The arrows are for " + mismatch.time[0] + " and the map for " + mismatch.time[1] + ".");
+  }
+  if (mismatch.ensemble) {
+    parts.push("The arrows are member " + mismatch.ensemble[0] + " and the map member " + mismatch.ensemble[1] + ".");
+  }
+  if (mismatch.derivedForecast) {
+    parts.push("The arrows are " + mismatch.derivedForecast[0] + " and the map " + mismatch.derivedForecast[1] + ".");
   }
   return parts.join(" ");
 }

@@ -2652,6 +2652,7 @@ export class FieldglassEditorProvider
         messageIndex,
         pair: [u, v],
         fields: { u, v, over: messageIndex },
+        map: messageIndex,
         names: () => [u, v].map((i) => {
           const m = listing(i);
           return m.abbreviation ?? m.parameter ?? `#${i}`;
@@ -4183,6 +4184,10 @@ async function projectPair(
     fields: { u: GridField; v: GridField; over: GridField };
     names: () => [string, string];
     units: () => [string | null, string | null];
+    /** The message the map draws, when the arrows' time, run and member are
+     *  asked against it (#2198): a GRIB panel. A slice panel holds both at
+     *  its slice. */
+    map?: number;
   },
 ): Promise<VectorResultReply> {
   const { messageIndex } = at;
@@ -4199,6 +4204,17 @@ async function projectPair(
     } catch {
       mismatch = null;
     }
+    // And whether they are at the map's (#2198). u's, as v agrees with it
+    // or has said so above; the level is the common case of 10 m wind over
+    // 2 m temperature, and is left out.
+    let mapMismatch: VectorMismatch | null = null;
+    if (at.map !== undefined && at.map !== at.pair[0]) {
+      try {
+        mapMismatch = { ...reader.vectorMismatch(at.pair[0], at.map), level: null };
+      } catch {
+        mapMismatch = null;
+      }
+    }
     return {
       type: "vectorResult",
       seq: req.seq,
@@ -4214,6 +4230,7 @@ async function projectPair(
       unitsV,
       componentFrame: arrows.componentFrame,
       mismatch,
+      mapMismatch,
     };
   } catch (err) {
     unlessSuperseded(err);
@@ -5303,15 +5320,19 @@ export interface VectorPairSearch {
  *  #1048): two of `fields` whose parameters Rust reads as a u and its v in
  *  that order (`vectorPairing` is `recognized`), on `shown`'s grid, and at the
  *  same level, time, run, ensemble member and kind of ensemble field
- *  (`vectorMismatch` says nothing). `onGridOf` says which fields share a
+ *  (`vectorMismatch` says nothing). When `shown` is neither, the pair is also
+ *  at `shown`'s time, run, member and kind (#2198), and at its level when the
+ *  file has such a pair; a file with no pair at the map's time gets none, so
+ *  the row starts with no arrows rather than arrows from another time. `onGridOf` says which fields share a
  *  grid: a message's listed grid, or for a variable whether it is held on the
  *  map's slice.
  *
  *  Looked for in three passes, the first two in time linear in the file:
  *  `shown` as the u against every other field, then as the v, as the arrows'
- *  u was always the map's own before it could be picked; then each field
- *  against the {@link VECTOR_PAIR_NEIGHBORS} after it in file order, which is
- *  where a GRIB file puts a v; and only then every other ordered pair, which
+ *  u was always the map's own before it could be picked; then each field at
+ *  the map's moment against the {@link VECTOR_PAIR_NEIGHBORS} after it in
+ *  file order, which is where a GRIB file puts a v; and only then every other
+ *  ordered pair of those fields, which
  *  stops after `budget` asks and says so in `capped`. No pair (`pair` left
  *  out) when there is none, when the search stopped, or when the handle
  *  cannot say; the row then starts on `shown` and another field. */
@@ -5334,20 +5355,41 @@ export function defaultVectorPair<F extends { index: number }>(
   };
   const found = (u: F, v: F): VectorPairSearch => ({ pair: { u: u.index, v: v.index }, capped: false });
   try {
+    // A pair with the map as one of the two agrees with the map already.
     for (const v of onGrid) if (pairs(shown, v)) return found(shown, v);
     for (const u of onGrid) if (pairs(u, shown)) return found(u, shown);
-    for (const [i, a] of onGrid.entries()) {
-      for (const b of onGrid.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
-        if (pairs(a, b)) return found(a, b);
-        if (pairs(b, a)) return found(b, a);
+    // Otherwise the pair is on the map's time, run and member (#2198), and
+    // among those at the map's level when the file has one: a 2 m temperature
+    // has no wind at 2 m, and takes the 10 m wind of its own time.
+    const moment: F[] = [];
+    const level: F[] = [];
+    for (const f of onGrid) {
+      let m: VectorMismatch;
+      try {
+        m = handle.vectorMismatch(shown.index, f.index);
+      } catch {
+        // A field it cannot compare with the map is not at the map's time.
+        continue;
       }
+      const { level: apart, ...rest } = m;
+      if (!Object.values(rest).every((said) => said == null)) continue;
+      moment.push(f);
+      if (apart == null) level.push(f);
     }
     let asked = 0;
-    for (const u of onGrid) {
-      for (const v of onGrid) {
-        if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
-        if (++asked > budget) return { capped: true };
-        if (pairs(u, v)) return found(u, v);
+    for (const tier of level.length < moment.length ? [level, moment] : [moment]) {
+      for (const [i, a] of tier.entries()) {
+        for (const b of tier.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
+          if (pairs(a, b)) return found(a, b);
+          if (pairs(b, a)) return found(b, a);
+        }
+      }
+      for (const u of tier) {
+        for (const v of tier) {
+          if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
+          if (++asked > budget) return { capped: true };
+          if (pairs(u, v)) return found(u, v);
+        }
       }
     }
   } catch {

@@ -34,7 +34,7 @@ import {
   type RealPanel,
   waitUntil,
 } from "./real-panel";
-import { composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
+import { composeVectorMapNote, composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
 
 /** What a pair on another grid than the map's is refused with: the words a
  *  u and a v on two grids were already refused in (#793). */
@@ -820,7 +820,131 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       fs.rmSync(path.dirname(nc), { recursive: true, force: true });
     }
   });
+
+  // The default pair is at the map's time and level (#2198). Parameters as
+  // `as` writes them: 0-0 TMP, 2-2 UGRD, 2-3 VGRD.
+  /** The first two controls of the Vectors row, once the map has drawn. */
+  async function startedOn(bytes: Buffer, map: number) {
+    const f = file("starts.grib2", bytes);
+    const p = await provider();
+    const editor = await openEditor(p, f);
+    const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: map }));
+    try {
+      await panel.waitSent(isType("gridReady"), 0, `message ${map}`);
+      const controls = await panel.controls();
+      return { u: controls["vector-field-u"], v: controls["vector-field-v"], panel, editor, f };
+    } catch (err) {
+      panel.dispose();
+      editor.close();
+      throw err;
+    }
+  }
+
+  test("a map on the later forecast step starts on that step's winds, not the first winds in the file", async () => {
+    // #0 UGRD +0h, #1 VGRD +0h, #2 TMP +0h, #3 UGRD +24h, #4 VGRD +24h, #5 TMP +24h.
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      forecast(as(GFS(), 2, 3), 0),
+      forecast(as(GFS(), 0, 0, 40), 0),
+      forecast(as(GFS(), 2, 2, 5), 24),
+      forecast(as(GFS(), 2, 3, 5), 24),
+      forecast(as(GFS(), 0, 0, 45), 24),
+    ]);
+    for (const [map, u, v] of [[5, "3", "4"], [2, "0", "1"]] as const) {
+      const on = await startedOn(bytes, map);
+      try {
+        assert.deepStrictEqual([on.u, on.v], [u, v], `TMP #${map}`);
+        const { request, result } = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
+        assert.deepStrictEqual(result.pair, [Number(u), Number(v)]);
+        assert.deepStrictEqual(Array.from(result.xy), Array.from(projected(bytes, null, { u: Number(u), v: Number(v) }, request).xy));
+        assert.strictEqual((await on.panel.drive([])).vectorPairNote, "", "arrows at the map's time say nothing");
+      } finally {
+        on.panel.dispose();
+        on.editor.close();
+        fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("a map starts on the winds at its own level when the file has them, else at its time", async () => {
+    // #0-#5 winds at 10 m, 850 hPa and 500 hPa; #6 TMP at 850 hPa; #7 TMP at 2 m.
+    const wind = (pa: number | null, shift: number) =>
+      [2, 3].map((n) => (pa === null ? aboveGround(as(GFS(), 2, n, shift), 10) : atLevel(as(GFS(), 2, n, shift), pa)));
+    const bytes = Buffer.concat([
+      ...wind(null, 0),
+      ...wind(85000, 5),
+      ...wind(50000, 10),
+      atLevel(as(GFS(), 0, 0, 40), 85000),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]);
+    const at850 = await startedOn(bytes, 6);
+    try {
+      assert.deepStrictEqual([at850.u, at850.v], ["2", "3"], "850 hPa temperature on 850 hPa wind");
+    } finally {
+      at850.panel.dispose();
+      at850.editor.close();
+      fs.rmSync(path.dirname(at850.f), { recursive: true, force: true });
+    }
+    const at2m = await startedOn(bytes, 7);
+    try {
+      assert.deepStrictEqual([at2m.u, at2m.v], ["0", "1"], "2 m temperature has no 2 m wind: the file's first, at its time");
+      // A level apart is the usual map, and the row says nothing of it.
+      const { result } = await driveArrows(at2m.panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
+      assert.strictEqual((await at2m.panel.drive([])).vectorPairNote, "");
+      assert.strictEqual(result.mapMismatch.level, null);
+    } finally {
+      at2m.panel.dispose();
+      at2m.editor.close();
+      fs.rmSync(path.dirname(at2m.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map with winds only at another time starts with no arrows, and a pick says where they are", async () => {
+    // #0 UGRD +0h, #1 VGRD +0h, #2 TMP +24h.
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 0),
+      forecast(as(GFS(), 2, 3), 0),
+      forecast(as(GFS(), 0, 0, 40), 24),
+    ]);
+    const on = await startedOn(bytes, 2);
+    try {
+      assert.strictEqual(on.u, "2", "no pair: U on the map");
+      // The pair is still there to pick, and the row compares it with the map.
+      const picked = await driveArrows(
+        on.panel,
+        [{ id: "vector-field-u", value: 0 }, { id: "vector-field-v", value: 1 }, { id: "overlay-vectors", checked: true }],
+        "the +0h winds picked",
+      );
+      assert.ok(!picked.result.error, picked.result.error);
+      assert.deepStrictEqual(picked.result.pair, [0, 1]);
+      assert.strictEqual(picked.result.mismatch.time, null, "u and v agree");
+      const said = composeVectorMapNote(picked.result.mapMismatch);
+      assert.match(said, /^The arrows are for \+0h and the map for \+24h\.$/);
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
 });
+
+/** A GRIB2 message `hours` ahead (§4 octets 19-22). */
+function forecast(msg: Buffer, hours: number): Buffer {
+  const out = Buffer.from(msg);
+  out.writeUInt32BE(hours, section(out, 4) + 18);
+  return out;
+}
+
+/** A GRIB2 message `metres` above ground (surface 103). */
+function aboveGround(msg: Buffer, metres: number): Buffer {
+  const out = Buffer.from(msg);
+  const s4 = section(out, 4);
+  out[s4 + 22] = 103;
+  out[s4 + 23] = 0;
+  out.writeUInt32BE(metres, s4 + 24);
+  return out;
+}
 
 /** A GRIB2 message at isobaric level `pa` (§4 octets 23-28). */
 function atLevel(msg: Buffer, pa: number): Buffer {
