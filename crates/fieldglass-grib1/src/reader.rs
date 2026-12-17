@@ -459,6 +459,48 @@ impl<S: ByteSource> Grib1Reader<S> {
         Ok(msg.ensemble_member)
     }
 
+    /// Where in [`pds_extension`](Self::pds_extension)'s octets
+    /// [`ensemble_member`](Self::ensemble_member) read the member from, as a
+    /// range of those octets (the extension's first octet, PDS octet 29, is
+    /// 0), or `None` when it read none: the message names no member, or it
+    /// is NCEP's control, whose member is 0 by its type and not read from an
+    /// octet (#2292).
+    ///
+    /// What a caller clears from the extension to tell two members of one
+    /// ensemble apart from two different products: with those octets
+    /// cleared, two members of one product have the same extension.
+    ///
+    /// Metadata only: it reads the extension, as `pds_extension` does.
+    ///
+    /// # Errors
+    ///
+    /// An index out of range, or a failure of the source.
+    pub fn ensemble_member_octets(
+        &self,
+        message_index: usize,
+    ) -> Result<Option<std::ops::Range<usize>>, FieldglassError> {
+        let msg = self.messages.get(message_index).ok_or_else(|| {
+            FieldglassError::Parse(format!("no message at index {message_index}"))
+        })?;
+        if msg.ensemble_member.is_none() {
+            return Ok(None);
+        }
+        let extension = self.pds_extension(message_index)?;
+        // The section as `ensemble_member_field` reads it, from its first
+        // octet: the 28 octets every PDS has are read from `msg.pds`, so
+        // zeros stand in for them here.
+        let core = PDS_CORE_LEN as usize;
+        let mut section = vec![0u8; core];
+        section.extend_from_slice(&extension);
+        Ok(
+            crate::pds::ensemble_member_field(&msg.pds, &section).and_then(|(octet, width)| {
+                let start = octet.checked_sub(core + 1)?;
+                let end = start + width;
+                (end <= extension.len()).then_some(start..end)
+            }),
+        )
+    }
+
     /// One message's BDS header, from a bounded prefix of the section.
     ///
     /// Returns the prefix alongside the header because the matrix check needs
