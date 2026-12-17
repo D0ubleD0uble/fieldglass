@@ -67,7 +67,14 @@ What fails, on the schema:
 
 On `contributes`, what fails is a removed configuration key, a removed enum
 value or type of a setting, a removed command id, custom editor `viewType` or
-language id. A command id this extension owns (`fieldglass.`) that a menu or
+language id. A custom editor kept by `viewType` fails when it drops a
+`selector` `filenamePattern` or its priority is lowered (`default`, or unset,
+to `option` or `explicit`; `option` to `explicit`; for the editor and for
+diffs, read as VS Code reads them), and a language kept by `id` when it drops
+an entry of `extensions`, `filenames` or `filenamePatterns` (#1916). VS Code
+matches all of these case-insensitively, and so does the comparison. A field
+of either that this script has no rule for fails, as a `contributes` key does.
+A command id this extension owns (`fieldglass.`) that a menu or
 keybinding names counts as a public command id too. A `contributes` key this
 script has no rule for fails on either side, so a new kind of contribution
 gets a rule before it ships. Additions pass.
@@ -163,6 +170,15 @@ NUMBER_KEYWORDS = {"type", "format", "minimum", "maximum"}
 
 # The `contributes` keys this script has a rule for.
 CONTRIBUTES_RULES = {"languages", "customEditors", "commands", "configuration", "menus", "keybindings"}
+# The fields of a custom editor and of a language this script has a rule for.
+# Each is compared below, or says nothing about which files match.
+EDITOR_FIELDS = {"viewType", "displayName", "selector", "priority"}
+LANGUAGE_FIELDS = {"id", "aliases", "extensions", "filenames", "filenamePatterns"}
+# A custom editor's priority, ranked as VS Code's `priorityToRank` ranks it
+# (src/vs/workbench/services/editor/common/editorResolverService.ts). VS Code
+# reads `builtin` from an extension that is not built in as `default`
+# (`getSinglePriorityFromContribution` in contributedCustomEditors.ts).
+PRIORITY_RANK = {"default": 2, "builtin": 2, "option": 1, "explicit": 0}
 # The prefix of the command ids this extension owns. A menu or keybinding may
 # also name a built-in command, which is not this extension's to keep.
 OWN_COMMAND_PREFIX = "fieldglass."
@@ -670,6 +686,110 @@ def setting_types(spec: dict) -> set[str]:
     return set(kind) if isinstance(kind, list) else {kind}
 
 
+def folded(entries: object, where: str) -> dict[str, str]:
+    """A list of strings by their lowercased form, as VS Code compares them.
+
+    A custom editor's `filenamePattern` is matched with `ignoreCase: true`
+    (`globMatchesResource`, editorResolverService.ts), and a language's
+    `extensions`, `filenames` and `filenamePatterns` against the lowercased
+    path, case-insensitively (`getMimeTypes` and `getAssociationByPath`,
+    src/vs/editor/common/services/languagesAssociations.ts). So `*.NC` and
+    `*.nc` match the same files.
+    """
+    out = {}
+    for entry in as_list(entries, where):
+        if not isinstance(entry, str):
+            raise CheckError(f"{where}: an entry that is not a string: {entry!r}")
+        out.setdefault(entry.lower(), entry)
+    return out
+
+
+def patterns(entry: dict, where: str) -> dict[str, str]:
+    """A custom editor's `selector` patterns, by their lowercased form."""
+    items = as_list(entry.get("selector"), f"{where} selector")
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"filenamePattern"}:
+            raise CheckError(f"{where}: a selector entry other than one `filenamePattern`: {item!r}")
+    return folded([item["filenamePattern"] for item in items], f"{where} selector")
+
+
+def priorities(entry: dict, where: str) -> tuple[str, str]:
+    """(editor, diff editor) priority, as VS Code reads them.
+
+    `getPriorityFromContribution` (contributedCustomEditors.ts): a string sets
+    the editor's priority and leaves diffs on `explicit`; the object form sets
+    each with `textEditor` and `diffEditor`; unset, the editor is `default`
+    and diffs are `explicit`. A value VS Code has no meaning for is an error.
+    """
+    value = entry.get("priority")
+    if value is None or isinstance(value, str):
+        editor, diff = value or "default", "explicit"
+    elif isinstance(value, dict) and set(value) <= {"textEditor", "diffEditor"}:
+        editor, diff = value.get("textEditor", "default"), value.get("diffEditor", "explicit")
+    else:
+        raise CheckError(f"{where}: a `priority` this check cannot read: {value!r}")
+    for one in (editor, diff):
+        if one not in PRIORITY_RANK:
+            raise CheckError(f"{where}: unknown priority {one!r}; VS Code's are {sorted(PRIORITY_RANK)}")
+    return editor, diff
+
+
+def by_key(entries: Iterable[object], key: str) -> dict[str, dict]:
+    """The entries with a string `key`, by it (`ids` has already refused the rest)."""
+    return {e[key]: e for e in entries if isinstance(e, dict) and isinstance(e.get(key), str)}
+
+
+def unruled(side: str, label: str, entries: dict[str, dict], fields: set[str]) -> list[str]:
+    return [
+        f"{side} {label} {name!r} has {sorted(set(entry) - fields)}, which this check has no rule for; "
+        "add one to tools/check_release_api.py"
+        for name, entry in sorted(entries.items())
+        if set(entry) - fields
+    ]
+
+
+def check_matching(old: dict, new: dict) -> list[str]:
+    """What a custom editor or a language kept at the tag stopped matching (#1916).
+
+    A custom editor, by `viewType`: a `filenamePattern` removed, or its editor
+    or diff-editor priority lowered (`default` to `option` or `explicit`,
+    `option` to `explicit`). A language, by `id`: an entry of `extensions`,
+    `filenames` or `filenamePatterns` removed. One removed whole is reported
+    once, as its id. A field neither rule covers fails on either side.
+    """
+    problems = []
+    old_editors = by_key(as_list(old.get("customEditors"), "customEditors"), "viewType")
+    new_editors = by_key(as_list(new.get("customEditors"), "customEditors"), "viewType")
+    old_languages = by_key(as_list(old.get("languages"), "languages"), "id")
+    new_languages = by_key(as_list(new.get("languages"), "languages"), "id")
+    for side, editors, languages in (
+        ("baseline", old_editors, old_languages),
+        ("working tree", new_editors, new_languages),
+    ):
+        problems += unruled(side, "custom editor", editors, EDITOR_FIELDS)
+        problems += unruled(side, "language", languages, LANGUAGE_FIELDS)
+    for name, before in sorted(old_languages.items()):
+        after = new_languages.get(name)
+        if after is None:
+            continue
+        for field, label in (("extensions", "extension"), ("filenames", "filename"), ("filenamePatterns", "filenamePattern")):
+            where = f"language {name!r} {field}"
+            was, now = folded(before.get(field), f"baseline {where}"), folded(after.get(field), where)
+            problems += [f"language {name!r}: {label} {was[e]!r} removed" for e in sorted(was.keys() - now.keys())]
+    for name, before in sorted(old_editors.items()):
+        after = new_editors.get(name)
+        if after is None:
+            continue
+        where = f"custom editor {name!r}"
+        was, now = patterns(before, f"baseline {where}"), patterns(after, where)
+        problems += [f"{where}: filenamePattern {was[p]!r} removed" for p in sorted(was.keys() - now.keys())]
+        ranks = zip(("priority", "diffEditor priority"), priorities(before, f"baseline {where}"), priorities(after, where))
+        for label, a, b in ranks:
+            if PRIORITY_RANK[b] < PRIORITY_RANK[a]:
+                problems.append(f"{where}: {label} {a!r} is now {b!r}")
+    return problems
+
+
 def check_contributes(old_pkg: dict, new_pkg: dict) -> list[str]:
     """Every public id in the old `contributes` that the new one dropped."""
     old = old_pkg.get("contributes", {})
@@ -692,6 +812,7 @@ def check_contributes(old_pkg: dict, new_pkg: dict) -> list[str]:
         before = ids(as_list(old.get(key), key), field, f"baseline {key}")
         after = ids(as_list(new.get(key), key), field, key)
         problems += [f"{label} {name!r} removed" for name in sorted(before - after)]
+    problems += check_matching(old, new)
     before = public_commands(old, "baseline")
     after = public_commands(new, "working tree")
     problems += [f"command id {name!r} removed" for name in sorted(before - after)]
