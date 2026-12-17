@@ -1409,19 +1409,17 @@ pub struct ProjectedVectors {
 impl ProjectedVectors {
     fn from_arrows(
         a: fieldglass::render::VectorArrows,
-        pairing: fieldglass::VectorPairing,
-        frame: &fieldglass::VectorFrame,
-        geometry: &GridGeometry,
+        resolved: &fieldglass::ResolvedVectorPair,
     ) -> Self {
         Self {
             xy: a.runs.xy.into(),
             seg_lengths: a.runs.seg_lengths.into(),
             reference_speed: a.reference_speed,
             reference_length: a.reference_length,
-            pairing: pairing.as_str().to_string(),
+            pairing: resolved.pairing().as_str().to_string(),
             component_frame: a.component_frame.as_str().to_string(),
-            frame_basis: frame.basis().as_str().to_string(),
-            frame_note: frame.note_on(geometry).map(str::to_string),
+            frame_basis: resolved.frame_basis().as_str().to_string(),
+            frame_note: resolved.frame_note().map(str::to_string),
         }
     }
 }
@@ -2286,26 +2284,18 @@ impl<B> GribFile<B> {
         // they leave a combined map's pin alone.
         let (u, placed_u) = self.stream.resolved_kept(message_index_u)?;
         let (v, placed_v) = self.stream.resolved_kept(message_index_v)?;
-        // Two grids are the more basic mismatch, so they are named first.
-        fieldglass::aligned(&placed_u.source(), &placed_v.source()).into_refusal()?;
-        // The map's own grid is asked of its placement alone: the arrows read
-        // none of its values.
-        if let Some(over) = over {
-            let placed_over = self.stream.placed(over)?;
-            fieldglass::aligned(&placed_over.source(), &placed_u.source()).into_refusal()?;
-        }
-        // Each message states its own frame (GRIB1 GDS octet 17, GRIB2 Flag
-        // Table 3.3, bit 5); a pair whose two differ is refused (#805), and
-        // one that states none says so (#2199).
-        let frame = self
+        // The alignment checks, the frame and the pairing are the session's
+        // (#2201), asked once the values are read, as they always were here.
+        let pair = vector_pair(
+            fieldglass::GridField::message(message_index_u),
+            fieldglass::GridField::message(message_index_v),
+            over.map(fieldglass::GridField::message),
+            component_frame,
+        );
+        let resolved = self
             .stream
             .session
-            .vector_frame(message_index_u, message_index_v, component_frame)
-            .into_refusal()?;
-        let pairing = self
-            .stream
-            .session
-            .vector_pairing(message_index_u, message_index_v)
+            .resolve_vector_pair(&pair)
             .into_refusal()?;
         project_vectors_impl(
             &self.stream.warps,
@@ -2313,9 +2303,9 @@ impl<B> GribFile<B> {
             (&placed_v, v.as_ref()),
             &options,
             spacing,
-            frame.frame(),
+            resolved.component_frame(),
         )
-        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing, &frame, &placed_u.geometry))
+        .map(|arrows| ProjectedVectors::from_arrows(arrows, &resolved))
     }
 
     /// Read the field under a rendered pixel (#172): the point-probe readout.
@@ -3261,37 +3251,25 @@ impl ZarrStore {
             self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &at)
         };
         let (su, sv) = (read(u)?, read(v)?);
-        // Two grids are the more basic mismatch, so they are named first, as
-        // the GRIB handles name them.
-        fieldglass::aligned(&su.placed.source(), &sv.placed.source()).into_refusal()?;
-        // The map's own grid is asked of its placement alone: the arrows read
-        // none of its values.
-        if let Some(over) = over {
-            let placed = self.place(over.variable, over.y_dim, over.x_dim)?;
-            fieldglass::aligned(&placed.source(), &su.placed.source()).into_refusal()?;
-        }
-        // Each variable's frame is the one its `standard_name` or its
-        // `GRIB_uvRelativeToGrid` states (#1048, #2199), WRF's along the
-        // model grid where neither does, and east and north otherwise. A
-        // pair that states two is refused, as a GRIB pair whose flags differ
-        // is (#805).
-        let frame = self
-            .session
-            .vector_frame(u.variable, v.variable, component_frame)
-            .into_refusal()?;
-        let pairing = self
-            .session
-            .vector_pairing(u.variable, v.variable)
-            .into_refusal()?;
+        // The alignment checks, the frame (each variable's `standard_name`)
+        // and the pairing are the session's (#2201), asked as the GRIB
+        // handles ask them.
+        let pair = vector_pair(
+            fieldglass::GridField::slice(u.clone()),
+            fieldglass::GridField::slice(v.clone()),
+            over.cloned().map(fieldglass::GridField::slice),
+            component_frame,
+        );
+        let resolved = self.session.resolve_vector_pair(&pair).into_refusal()?;
         project_vectors_impl(
             &self.warps,
             (&su.placed, su.values.as_slice()),
             (&sv.placed, sv.values.as_slice()),
             &options,
             spacing,
-            frame.frame(),
+            resolved.component_frame(),
         )
-        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing, &frame, &su.placed.geometry))
+        .map(|arrows| ProjectedVectors::from_arrows(arrows, &resolved))
     }
 
     /// Sample the field under one output pixel.
@@ -4729,6 +4707,26 @@ fn project_contours_impl(
         .map_err(RenderError::from)
 }
 
+/// The session's request for a pair, from the parts a handle's
+/// `project_vectors` takes. The spacing is not in it: the arrows are drawn
+/// here, through the warp memo, and only the checks are asked of the session.
+fn vector_pair(
+    u: fieldglass::GridField,
+    v: fieldglass::GridField,
+    over: Option<fieldglass::GridField>,
+    component_frame: Option<fieldglass::ComponentFrame>,
+) -> fieldglass::VectorPair {
+    let pair = fieldglass::VectorPair::new(u, v);
+    let pair = match over {
+        Some(over) => pair.with_over(over),
+        None => pair,
+    };
+    match component_frame {
+        Some(frame) => pair.with_component_frame(frame),
+        None => pair,
+    }
+}
+
 /// Arrows for a vector field, projected onto the rendered raster (#241).
 ///
 /// `u` and `v` each come with their own placement, and
@@ -4737,8 +4735,9 @@ fn project_contours_impl(
 /// drawn on `u`'s placement. `component_frame` says whether both components
 /// run along the grid's own axes rather than east and north, which is what GRIB's resolution
 /// flag reports and what HRRR and NAM set: the handles resolve it, and refuse a
-/// pair that states two different frames, through `Session::vector_frame`
-/// (#805, #2199).
+/// pair that states two different frames, in
+/// `fieldglass::Session::resolve_vector_pair`, which reads each frame through
+/// `Session::vector_frame` (#805, #2199, #2201).
 fn project_vectors_impl(
     warps: &fieldglass::WarpMemo,
     (placed_u, u): (&Placed, &[Option<f64>]),

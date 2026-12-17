@@ -543,6 +543,11 @@ function withHandle(caseSpec, handle) {
   if (op === 'reportElements') return wire(handle.reportElements(), `${current}: reportElements`);
   if (op === 'featureTypes') return wire(handle.featureTypes(), `${current}: featureTypes`);
   if (op === 'points') return wire(handle.points(args.points), `${current}: points`);
+  // Arrows from two fields over an optional third (#2201): the pair as the
+  // suite records it, `null` for what it leaves out, compared whole.
+  if (op === 'vectors') {
+    return wire(handle.vectorsLonLat(args.vectorPair), `${current}: vectorsLonLat`);
+  }
   // What the listing leaves out and why (#1073): the same two lists the Node
   // addon's `leftOut()` and `undrawable()` return, held to one recording.
   if (op === 'leftOut') return wire(handle.leftOut(), `${current}: leftOut`);
@@ -1171,6 +1176,8 @@ let combinedCount = 0;
   const read = (path) => new Uint8Array(readFileSync(join(repoRoot, path)));
   const grib = wasm.open(read('crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'));
   const netcdf = wasm.open(read('crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc'));
+  // A wind pair and a message on another grid (#2201).
+  const winds = wasm.open(read('crates/fieldglass/tests/fixtures/uv_frames.grib2'));
   const thrownBy = (call) => {
     try {
       call();
@@ -1198,6 +1205,7 @@ let combinedCount = 0;
     const field = grib.decode(0);
     const display = grib.decodeDisplay(0);
     const levels = Float64Array.of(270, 280, 290);
+    const pair = { u: 0, v: 1, spacing: 16 };
     const twins = [
       ['decode', () => grib.decode(0, { dtype: 'f64' }), () => grib.decodeAsync(0, { dtype: 'f64' })],
       ['decodeSlice', () => netcdf.decodeSlice(slice), () => netcdf.decodeSliceAsync(slice)],
@@ -1212,6 +1220,7 @@ let combinedCount = 0;
       ],
       ['contours', () => grib.contours(field, levels), () => grib.contoursAsync(field, levels)],
       ['contoursLonLat', () => grib.contoursLonLat(field, levels), () => grib.contoursLonLatAsync(field, levels)],
+      ['vectorsLonLat', () => winds.vectorsLonLat(pair), () => winds.vectorsLonLatAsync(pair)],
     ];
     for (const [name, sync, twin] of twins) {
       const want = fieldOf(sync());
@@ -1260,6 +1269,11 @@ let combinedCount = 0;
       ['decode({ dType })', () => grib.decode(0, { dType: 'f32' }), () => grib.decodeAsync(0, { dType: 'f32' })],
       ['decodeSlice on a message stream', () => grib.decodeSlice(slice), () => grib.decodeSliceAsync(slice)],
       ['render({ nope })', () => grib.render(field, { nope: 1 }, null), () => grib.renderAsync(field, { nope: 1 }, null)],
+      [
+        'vectorsLonLat over another grid',
+        () => winds.vectorsLonLat({ ...pair, over: 3 }),
+        () => winds.vectorsLonLatAsync({ ...pair, over: 3 }),
+      ],
     ]) {
       const want = thrownBy(sync);
       let promise;
@@ -1271,6 +1285,44 @@ let combinedCount = 0;
       const { err } = await settled(promise);
       if (!isDeepStrictEqual([thrownObservation(err), err?.message], [thrownObservation(want), want?.message])) {
         lines.push(`${name}: rejected with ${err?.code} ${err?.message}, not ${want?.code} ${want?.message}`);
+      }
+    }
+    // The pair as JavaScript spells it (#2201): a key it doesn't know, a
+    // missing `v`, a fractional index or spacing, a frame it has no name for,
+    // and a slice on a message stream are each refused with the code that
+    // says which.
+    for (const [bad, code] of [
+      [{ ...pair, nope: 1 }, 'invalid_option'],
+      [{ u: 0 }, 'invalid_option'],
+      [{ u: 0.5, v: 1 }, 'invalid_option'],
+      [{ ...pair, spacing: 2.5 }, 'invalid_option'],
+      [{ ...pair, componentFrame: 'grid' }, 'invalid_option'],
+      [{ ...pair, over: { variable: 0, yDim: 0, xDim: 1, selection: {} } }, 'wrong_addressing'],
+    ]) {
+      const e = thrownBy(() => winds.vectorsLonLat(bad));
+      if (e?.code !== code) lines.push(`vectorsLonLat(${JSON.stringify(bad)}) threw ${e?.code}, not ${code}`);
+      if (code === 'wrong_addressing' && e?.called !== 'vectorsLonLat') {
+        lines.push(`vectorsLonLat's wrong_addressing names ${e?.called}, not vectorsLonLat`);
+      }
+    }
+    // A pair whose file states its frame in another way than a CF
+    // standard_name (#2199): WRF's U10 and V10 run along the model grid by
+    // WRF's convention, and cfgrib's u10 and v10 by the GRIB flag it copies
+    // beside a standard_name of eastward_wind. Both come out grid-relative,
+    // with a note that says how the frame was read.
+    for (const [fixture, u, v, yDim, xDim, basis, said] of [
+      ['wrf_lambert_winds.nc', 3, 4, 1, 2, 'convention', 'WRF writes its winds along the model grid'],
+      ['cfgrib_lambert_winds.nc', 0, 4, 0, 1, 'repaired', 'the GRIB flag is followed'],
+    ]) {
+      const file = wasm.open(read(`crates/fieldglass-netcdf/tests/fixtures/${fixture}`));
+      try {
+        const at = (variable) => ({ variable, yDim, xDim, selection: {} });
+        const got = file.vectorsLonLat({ u: at(u), v: at(v), spacing: 1 });
+        if (got.componentFrame !== 'grid_relative') lines.push(`${fixture}: read ${got.componentFrame}, not grid_relative`);
+        if (got.frameBasis !== basis) lines.push(`${fixture}: its frame rests on ${got.frameBasis}, not ${basis}`);
+        if (!String(got.frameNote).includes(said)) lines.push(`${fixture}: its note is ${JSON.stringify(got.frameNote)}`);
+      } finally {
+        file.free();
       }
     }
     for (const bad of [7, { signal: 3 }, { signal: {} }, { sinal: new AbortController().signal }]) {
@@ -1385,6 +1437,7 @@ let combinedCount = 0;
   } finally {
     grib.free();
     netcdf.free();
+    winds.free();
   }
   if (lines.length) {
     failures += 1;

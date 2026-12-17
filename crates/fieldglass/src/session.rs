@@ -6259,7 +6259,7 @@ pub(crate) fn nearest_cell(
 /// The field as `core`'s own `Option`-per-cell shape, which the contour and
 /// warp kernels consume. One allocation, at the boundary, rather than a branch
 /// per element inside them.
-#[cfg(feature = "analysis")]
+#[cfg(any(feature = "analysis", feature = "render"))]
 fn optional_values(field: &Field) -> Vec<Option<f64>> {
     (0..field.mask.len())
         .map(|k| (field.mask[k] == 1).then(|| field.values.get(k)).flatten())
@@ -8480,6 +8480,13 @@ pub use features::{
     ReportElements, ReportEntry, ReportMessage, ReportRefusal, ReportTime, ReportValue,
     SkippedReports,
 };
+
+// Arrows from two fields over an optional third (#2201): the checks, the
+// component frame and the pairing every host asks in one order.
+#[cfg(feature = "render")]
+mod vectors;
+#[cfg(feature = "render")]
+pub use vectors::{GridField, LonLatVectors, ResolvedVectorPair, VectorPair};
 
 // Coordinates for GRIB2 §3.101 grids, which carry none (ADR-0019, #420).
 #[cfg(feature = "grib2")]

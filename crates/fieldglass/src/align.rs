@@ -279,7 +279,9 @@ pub fn component_frame(
 ///
 /// The file's own answer, whatever a caller asked for, so a host can offer a
 /// choice of frame wherever the file does not settle it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FrameBasis {
     /// The file states it: a GRIB message by its resolution flag (GRIB1 GDS
