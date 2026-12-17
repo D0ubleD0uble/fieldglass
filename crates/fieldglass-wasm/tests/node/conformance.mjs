@@ -1383,6 +1383,18 @@ let combinedCount = 0;
         value?.free();
       }
     }
+    // An exception the caller's own getter throws while the arguments are
+    // read is thrown, not turned into a rejection.
+    // On a handle of its own, never freed: the throw unwinds through wasm
+    // with the handle still borrowed, and `free()` then refuses it, as it
+    // does after the synchronous call (a separate defect).
+    {
+      const mine = new Error('my getter');
+      const own = wasm.open(read('crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'));
+      const threw = thrownBy(() => own.decodeAsync(0, { get dtype() { throw mine; } }));
+      if (threw !== mine) lines.push(`a throwing getter: the twin threw ${String(threw)}`);
+      own.close();
+    }
     // A parameter wasm-bindgen converts itself comes before the signal: a
     // freed field throws, synchronously, even with an aborted signal. The
     // contract allows a throw here; that it throws today is what this pins.
@@ -1400,6 +1412,7 @@ let combinedCount = 0;
       for (const [name, sync, twin] of [
         ['warp({})', () => grib.warp({}), () => grib.warpAsync({}, null, { signal: AbortSignal.abort('stop') })],
         ['contours(field, undefined)', () => grib.contours(field, undefined), () => grib.contoursAsync(field, undefined)],
+        ['decode(1n)', () => grib.decode(1n), () => grib.decodeAsync(1n, null, { signal: AbortSignal.abort('stop') })],
       ]) {
         const want = thrownBy(sync);
         const got = thrownBy(twin);

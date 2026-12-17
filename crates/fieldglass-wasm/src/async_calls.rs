@@ -21,13 +21,14 @@
 //! converts itself, before any of the twin's own code runs: the handle it is
 //! called on, a field handle, a message index, a `levels` array. A handle or
 //! field already freed, or not one, throws there, synchronously, with
-//! wasm-bindgen's own error, whatever the signal, and so does a `levels` it
-//! cannot copy: the contract lets these throw rather than reject. Then
-//! `asyncOptions`, and a `signal` already aborted rejects with `signal.reason`
-//! before anything else is read. Then the option and request objects, as the
-//! synchronous method reads them; a refusal rejects. A change to one of those
-//! objects after the call is not seen. The synchronous bytes-in path stays the
-//! main one (ADR-0005).
+//! wasm-bindgen's own error, whatever the signal, and so does an index it
+//! cannot convert to a number (a BigInt, a Symbol) or a `levels` it cannot
+//! copy: the contract lets these throw rather than reject. Then `asyncOptions`,
+//! and a `signal` already aborted rejects with `signal.reason` before anything
+//! else is read. Then the option and request objects, as the synchronous method
+//! reads them; a refusal rejects, and an exception from the caller's own getter
+//! or proxy is thrown. A change to one of those objects after the call is not
+//! seen. The synchronous bytes-in path stays the main one (ADR-0005).
 //!
 //! The call keeps its own reference to the handle, and to each field it is
 //! handed, until it settles. `close()` meanwhile empties them for every
@@ -57,21 +58,27 @@ const ASYNC_OPTIONS: &str = r#"
  * the synchronous method returns, and rejects with what it throws. It reads
  * its arguments when it is called: a change to an options or request object
  * afterwards is not seen. A refusal of an argument rejects rather than
- * throws, with one exception in this package, below. `signal` follows the
- * WHATWG rules for a promise-returning API. A signal already aborted rejects
- * at once with `signal.reason`, before any argument is refused, and nothing
- * runs. An abort after the call returns, and before it settles, rejects it
- * with `signal.reason`: work that has not started never runs, and work that
- * has started may stop early. When the promise settles is up to the host. An
- * abort after it settles changes nothing. Any other key, or a `signal` that
- * is not an `AbortSignal`, rejects with `code: "invalid_option"`.
+ * throws, with one exception in this package, below. An exception your own
+ * getter or proxy throws while the arguments are read is thrown, not turned
+ * into a rejection. The contract covers a method's arguments, not the object
+ * it is called on: a method called on something that is not a handle throws.
+ * `signal` follows the WHATWG rules for a promise-returning API. A signal
+ * already aborted rejects at once with `signal.reason`, before any other
+ * argument is refused, and nothing runs. An abort after the call returns, and
+ * before it settles, rejects it with `signal.reason`: work that has not
+ * started never runs, and work that has started may stop early. When the
+ * promise settles is up to the host. An abort after it settles changes
+ * nothing. Any other key, or a `signal` that is not an `AbortSignal`, rejects
+ * with `code: "invalid_option"`.
  *
  * The exception: a value wasm-bindgen converts itself, before the method's
  * own code runs, may throw rather than reject, whatever the signal. Those are
  * the handle a method is called on and a field handle passed to it, when
- * freed or not one of this package's objects, and a `levels` that is not an
- * array of numbers. Today, where the synchronous method throws for such a
- * value, its twin throws the same error, synchronously.
+ * freed or not one of this package's objects; a number argument, such as an
+ * index, message or subset, that can't be converted to a number, such as a
+ * BigInt or a Symbol; and a `levels` that is not an array of numbers. Today,
+ * where the synchronous method throws for such a value, its twin throws the
+ * same error, synchronously.
  *
  * In this package, `close()` on the handle, or on a field the call was
  * handed, before the work starts rejects the call with `code: "closed"`.
