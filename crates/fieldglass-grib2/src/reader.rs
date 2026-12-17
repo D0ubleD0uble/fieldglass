@@ -227,7 +227,7 @@ impl Grib2Message {
     /// carried a bitmap, on a grid of the same point count. A §6 of 255
     /// defines none, so a 254 after it reaches past it. A 254 with no such
     /// section before it keeps its own range, and decoding refuses it as a
-    /// damaged message, [`FieldglassError::Parse`] (`decode` through the
+    /// damaged message, [`FieldglassError::Parse`] by its [`kind`](FieldglassError::kind) (`decode` through the
     /// `fieldglass` crate), since Code Table 6.0 gives it nothing to point at.
     #[must_use]
     pub fn bms_range(&self) -> ByteRange {
@@ -300,8 +300,8 @@ impl Grib2Message {
         at
     }
 
-    /// `e`, a refusal of §7's data, at §7 and naming the packing rule when
-    /// its check named none.
+    /// `e`, a refusal of §7's data, at §7 and naming §7's general rule,
+    /// `grib2.data.other`, when its check named none.
     ///
     /// A code-table value the decode refuses is in §5's template (Code
     /// Tables 5.4 to 5.7) or §3's (3.25), and the refusal names which: it is
@@ -324,7 +324,8 @@ impl Grib2Message {
     }
 
     /// `e`, a refusal of the bit map, at the §6 that applies and naming the
-    /// bit-map rule when its check named none.
+    /// general section rule, `grib2.section.other`, when its check named
+    /// none.
     fn bitmap_refusal(&self, e: FieldglassError) -> FieldglassError {
         rules::in_section(e, BMS_SECTION_NUMBER, self.bms_range.start).at(self.bitmap_location())
     }
@@ -535,10 +536,14 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// come the repairs and oddities [`findings`](Self::findings) lists, from
     /// the scan and from the decode of every field.
     ///
-    /// The scan's findings first, then the decodes', each in the order met,
-    /// at most [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a
-    /// rule. An empty list means no check the reader makes on open, in placing
-    /// a HEALPix grid, or in decoding a field failed. The grid geometry a host
+    /// In the order of the reader's passes, not of file position: the scan's
+    /// findings first, then each field's decode in turn, its repairs and then
+    /// its refusal. At most
+    /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a rule's
+    /// refusals, and as many of its other findings, so a refusal is never
+    /// lost behind repairs of its rule. An empty list means no check the
+    /// reader makes on open, in placing a HEALPix grid, or in decoding a
+    /// field failed. The grid geometry a host
     /// builds afterward is not built here, so what it declines is not
     /// reported: a Gaussian band whose rows sit on no Gaussian latitude, and
     /// Earth axes that describe no body.
@@ -557,21 +562,26 @@ impl<S: ByteSource> Grib2Reader<S> {
         let mut store = FindingStore::default();
         let messages = scan_messages(&source, &mut store, true)?;
         let reader = Self::with_findings(source, messages, store);
-        let mut refusals = Vec::new();
         for index in 0..reader.messages.len() {
             match reader.decode_any(index) {
                 Err(e) if rules::is_finding(&e) => {
-                    refusals.push(rules::refused(&e, &reader.source));
+                    // After the repairs this decode pushed, so in the order
+                    // met.
+                    let refusal = rules::refused(&e, &reader.source);
+                    reader
+                        .findings
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .keep(refusal);
                 }
                 Err(e) if is_transport(&e) => return Err(e),
                 _ => {}
             }
         }
-        let mut store = reader
+        let store = reader
             .findings
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.extend(refusals);
         Ok(store.findings())
     }
 
@@ -738,7 +748,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                         t.nside
                     ))
                     .at(msg.grid_location())
-                    .breaking(&rules::POINT_LIMIT)
+                    .citing(&rules::POINT_LIMIT)
                 })?;
                 // No rows to alternate: HEALPix is one list of pixels, so the
                 // boustrophedonic undo below has nothing to act on.
@@ -765,7 +775,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                         pl.len()
                     ))
                     .at(msg.grid_location())
-                    .breaking(&rules::POINT_LIMIT)
+                    .citing(&rules::POINT_LIMIT)
                 })?;
                 if raster > MAX_GRID_POINTS {
                     return Err(FieldglassError::Parse(format!(
@@ -773,7 +783,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                          exceeding the cap of {MAX_GRID_POINTS}"
                     ))
                     .at(msg.grid_location())
-                    .breaking(&rules::POINT_LIMIT));
+                    .citing(&rules::POINT_LIMIT));
                 }
                 // No single column count: the rows are of differing width, so
                 // the boustrophedonic undo below has nothing uniform to act on.
@@ -795,7 +805,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 let count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
                     FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
                         .at(msg.grid_location())
-                        .breaking(&rules::POINT_LIMIT)
+                        .citing(&rules::POINT_LIMIT)
                 })?;
                 (format!("grid dimensions {ni}×{nj}"), count, Some((ni, nj)))
             }
@@ -805,7 +815,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 "{shape} = {expected_count} points exceeds cap of {MAX_GRID_POINTS}"
             ))
             .at(msg.grid_location())
-            .breaking(&rules::POINT_LIMIT));
+            .citing(&rules::POINT_LIMIT));
         }
         // The grid geometry (ni×nj) must agree with the point count the GDS
         // declares for itself (§3 octets 7–10). A mismatch means the grid
@@ -847,7 +857,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 msg.gds.num_data_points
             ))
             .at(msg.grid_location())
-            .breaking(rule));
+            .citing(rule));
         }
 
         // §6 BMS — decode the bitmap once (or skip it when indicator == 255).
@@ -1050,7 +1060,8 @@ impl<S: ByteSource> Grib2Reader<S> {
     ///
     /// # A non-zero reduction is refused rather than approximated
     ///
-    /// Every refusal below is [`FieldglassError::UnsupportedSection`], so a
+    /// Every refusal below is, by its [`kind`](FieldglassError::kind),
+    /// [`FieldglassError::UnsupportedSection`], so a
     /// caller that asked for a level this message cannot serve falls back to
     /// reduction zero rather than being handed a differently-wrong field. So is
     /// a level past the codestream's pyramid. A codestream that is broken is
@@ -1176,14 +1187,14 @@ impl<S: ByteSource> Grib2Reader<S> {
         let full_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
                 .at(msg.grid_location())
-                .breaking(&rules::POINT_LIMIT)
+                .citing(&rules::POINT_LIMIT)
         })?;
         if full_count > MAX_GRID_POINTS {
             return Err(FieldglassError::Parse(format!(
                 "grid dimensions {ni}×{nj} = {full_count} points exceeds cap of {MAX_GRID_POINTS}"
             ))
             .at(msg.grid_location())
-            .breaking(&rules::POINT_LIMIT));
+            .citing(&rules::POINT_LIMIT));
         }
         if full_count != msg.gds.num_data_points as usize {
             return Err(FieldglassError::Parse(format!(
@@ -1192,7 +1203,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 msg.gds.num_data_points
             ))
             .at(msg.grid_location())
-            .breaking(&rules::POINT_COUNT));
+            .citing(&rules::POINT_COUNT));
         }
 
         // §6's indicator byte, and nothing else. `parse_bit_map_with_header`
@@ -1353,14 +1364,14 @@ impl<S: ByteSource> Grib2Reader<S> {
         let expected_count = (ni as usize).checked_mul(nj as usize).ok_or_else(|| {
             FieldglassError::Parse(format!("grid dimensions {ni}×{nj} overflow usize"))
                 .at(msg.grid_location())
-                .breaking(&rules::POINT_LIMIT)
+                .citing(&rules::POINT_LIMIT)
         })?;
         if expected_count > MAX_GRID_POINTS {
             return Err(FieldglassError::Parse(format!(
                 "grid {ni}×{nj} = {expected_count} points exceeds cap of {MAX_GRID_POINTS}"
             ))
             .at(msg.grid_location())
-            .breaking(&rules::POINT_LIMIT));
+            .citing(&rules::POINT_LIMIT));
         }
         // Keep the ni×nj geometry and the GDS-declared point count in agreement,
         // like the scalar path — a corrupted ni/nj naming a huge grid unbacked by
@@ -1372,7 +1383,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                 msg.gds.num_data_points
             ))
             .at(msg.grid_location())
-            .breaking(&rules::POINT_COUNT));
+            .citing(&rules::POINT_COUNT));
         }
 
         let bms_bytes = self.prefetch_then_read(&[msg.bms_range, msg.ds_range])?;
@@ -1576,7 +1587,8 @@ impl<S: ByteSource> Grib2Reader<S> {
     ///   (the output raster plus the phase tables, `(2(L+1)+1)·nlon`, and the
     ///   per-latitude sums; see
     ///   [`synthesis_cells`](fieldglass_core::sht::synthesis_cells)). Both are
-    ///   [`FieldglassError::Parse`], refused before anything is allocated. A
+    ///   [`FieldglassError::Parse`] by their [`kind`](FieldglassError::kind), refused before anything
+    ///   is allocated. A
     ///   single point is never refused;
     ///   [`evaluate_spectral_point`](Self::evaluate_spectral_point) reads one.
     pub fn synthesize_spectral_message(
@@ -1800,7 +1812,8 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// missing, or a reserved or missing grid point position or scanning-mode
     /// bit, is [`FieldglassError::Parse`]; a defined grid point position other
     /// than 4 or a defined scanning-mode bit is
-    /// [`FieldglassError::UnsupportedSection`]. The error names the value.
+    /// [`FieldglassError::UnsupportedSection`], each by the error's [`kind`](FieldglassError::kind).
+    /// The error names the value.
     /// [`synthesis_grid`](Self::synthesis_grid) answers `None` for the same
     /// messages, so no grid is declared for a field that is never produced.
     ///
@@ -1848,7 +1861,7 @@ impl<S: ByteSource> Grib2Reader<S> {
                         pixels.len(),
                         t.nside
                     ))
-                    .breaking(&rules::POINT_COUNT)
+                    .citing(&rules::POINT_COUNT)
                     .at(self.messages[message_index].grid_location())
                 })?
             }
@@ -2011,9 +2024,9 @@ impl MessagePrefix {
     ///
     /// # Errors
     ///
-    /// [`FieldglassError::Parse`] when the bytes do not start with an
-    /// edition-2 message, when they end before §7 starts, or when any of §0
-    /// to §6 does not parse.
+    /// [`FieldglassError::Parse`], by the error's [`kind`](FieldglassError::kind), when the bytes do
+    /// not start with an edition-2 message, when they end before §7 starts,
+    /// or when any of §0 to §6 does not parse.
     pub fn parse(bytes: Vec<u8>) -> Result<Self, FieldglassError> {
         let is = parse_indicator(&read_head(&bytes, 0, INDICATOR_SECTION_LEN)?)?;
         let whole = is.total_length <= bytes.len() as u64;
@@ -2059,6 +2072,7 @@ impl MessagePrefix {
     /// codestream's main header, or before every packet of the coarsest
     /// resolution has arrived. More bytes are the answer. A codestream the
     /// codec cannot decode, as far as it goes, is [`FieldglassError::Parse`].
+    /// Each is the error's [`kind`](FieldglassError::kind), which may carry a location around it.
     /// A §7 that has reached the length it declares is decoded at the level
     /// asked as the whole message's reduced decode is, with its refusals, so
     /// an empty one is a parse error and not a wait for more bytes.
@@ -2111,7 +2125,25 @@ fn scan_messages<S: ByteSource + ?Sized>(
     // waits to say where the search for the next one led.
     let mut searching: Option<Finding> = None;
     loop {
-        let next = find_forward(source, from, INDICATOR_SECTION_LEN, is_edition_2_indicator)?;
+        // A `GRIB` of another edition on the way is named as the search
+        // passes it, so it costs no read of its own; not inside a refused
+        // message, whose bytes the search is only stepping through. The
+        // search tries each position from `from` once, in order, so `at`
+        // is the position of the window it is given.
+        let reporting = searching.is_none();
+        let mut at = from;
+        let next = find_forward(source, from, INDICATOR_SECTION_LEN, |window| {
+            let here = at;
+            at += 1;
+            if is_edition_2_indicator(window) {
+                return true;
+            }
+            if reporting && &window[..4] == b"GRIB" {
+                let edition = window[7];
+                store.push(&rules::MESSAGE_EDITION, || other_edition(here, edition));
+            }
+            false
+        })?;
         if let Some(finding) = searching.take() {
             let resumed = match next {
                 Some(at) => format!(
@@ -2124,7 +2156,7 @@ fn scan_messages<S: ByteSource + ?Sized>(
                 ),
             };
             let message = format!("{}{resumed}", finding.message());
-            store.push(finding.rule(), || rebuild(&finding, message));
+            store.keep(rebuild(&finding, message));
         } else {
             let gap_end = next.unwrap_or_else(|| source.size());
             if gap_end > from {
@@ -2145,7 +2177,7 @@ fn scan_messages<S: ByteSource + ?Sized>(
             Err(e) if validate && rules::is_finding(&e) => {
                 let finding = rules::refused(&e, source);
                 if let Some(end) = delimited_end(source, offset) {
-                    store.push(finding.rule(), || finding);
+                    store.keep(finding);
                     from = end;
                 } else {
                     searching = Some(finding);
@@ -2156,6 +2188,24 @@ fn scan_messages<S: ByteSource + ?Sized>(
         }
     }
     Ok(messages)
+}
+
+/// The finding for the GRIB indicator at `start`, which states `edition` and
+/// not 2: its octet 8 breaks [`rules::MESSAGE_EDITION`], and its message is
+/// not read.
+fn other_edition(start: u64, edition: u8) -> Finding {
+    Finding::new(
+        &rules::MESSAGE_EDITION,
+        ReaderAction::Ignored,
+        FieldglassErrorLocation::default().at_offset(start + 7),
+        format!(
+            "the GRIB message at byte {start} states edition {edition} in Section 0 octet 8, \
+             so this edition-2 reader does not read it"
+        ),
+    )
+    .with_byte_length(1)
+    .with_found(edition.to_string())
+    .with_expected("2")
 }
 
 /// `finding` with `message` in place of its own.
@@ -2311,7 +2361,7 @@ fn read_sections<S: ByteSource + ?Sized>(
             is.total_length
         ))
         .at(section_0)
-        .breaking(&rules::MESSAGE_LENGTH));
+        .citing(&rules::MESSAGE_LENGTH));
     }
 
     // `total_length` is an attacker-controlled u64; a value near u64::MAX
@@ -2330,7 +2380,7 @@ fn read_sections<S: ByteSource + ?Sized>(
                 size.saturating_sub(offset)
             ))
             .at(section_0)
-            .breaking(&rules::MESSAGE_LENGTH));
+            .citing(&rules::MESSAGE_LENGTH));
         }
     };
 
@@ -2343,7 +2393,7 @@ fn read_sections<S: ByteSource + ?Sized>(
             "message at offset {offset} ends before its trailing 7777 marker"
         ))
         .at(section_0)
-        .breaking(&rules::MESSAGE_LENGTH));
+        .citing(&rules::MESSAGE_LENGTH));
     }
 
     // Trailing 4-byte End Section "7777", which a prefix cut short has not
@@ -2357,7 +2407,7 @@ fn read_sections<S: ByteSource + ?Sized>(
             8,
             msg_end - END_SECTION_LEN as u64,
         ))
-        .breaking(&rules::END_MARKER));
+        .citing(&rules::END_MARKER));
     }
     // Where §8 begins: the sections of every field end there.
     let end_section = msg_end - END_SECTION_LEN as u64;
@@ -2383,7 +2433,7 @@ fn read_sections<S: ByteSource + ?Sized>(
             IDS_SECTION_NUMBER,
             ids_offset,
         ))
-        .breaking(&rules::SECTION_ORDER));
+        .citing(&rules::SECTION_ORDER));
     }
     let at = cursor.position();
     let ids = parse_identification_with_header(section_bytes(&mut cursor, ids_header)?, ids_header)
@@ -2543,12 +2593,12 @@ fn repeat_header<S: ByteSource + ?Sized>(
              form, Note 4), so the message is cut short"
         ))
         .at(FieldglassErrorLocation::section(8, end_section))
-        .breaking(&rules::SECTION_REPEAT));
+        .citing(&rules::SECTION_REPEAT));
     }
     let at = cursor.position();
     section_header(cursor).map_err(|e| {
         e.at(FieldglassErrorLocation::section(wanted, at))
-            .breaking(&rules::SECTION_LENGTH)
+            .citing(&rules::SECTION_LENGTH)
     })
 }
 
@@ -2563,7 +2613,7 @@ fn out_of_order(field: u32, wanted: u8, at: u64, detail: String) -> FieldglassEr
     };
     FieldglassError::Parse(detail)
         .at(FieldglassErrorLocation::section(wanted, at))
-        .breaking(rule)
+        .citing(rule)
 }
 
 /// One field's sections, from the cursor up to and including §7's header: §2
@@ -2736,7 +2786,7 @@ fn read_field<S: ByteSource + ?Sized>(
             BMS_SECTION_NUMBER,
             bms_offset,
         ))
-        .breaking(&rules::SECTION_LENGTH));
+        .citing(&rules::SECTION_LENGTH));
     }
     let own_bms = ByteRange::new(cursor.position(), u64::from(bms_header.length));
     // The indicator octet, read here so a 254 can be pointed at the bitmap it
@@ -2826,7 +2876,7 @@ fn read_field<S: ByteSource + ?Sized>(
             DS_SECTION_NUMBER,
             ds_offset,
         ))
-        .breaking(&rules::SECTION_LENGTH));
+        .citing(&rules::SECTION_LENGTH));
     }
     // A §7 that runs over the `7777` ends inside §8. The decode reads it as
     // it says, end marker and all, so the oddity is reported, not repaired.

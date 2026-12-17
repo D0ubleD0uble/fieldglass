@@ -168,9 +168,11 @@ pub struct Finding {
     /// What the reader read in place of [`found`](Self::found) when it
     /// repaired. `null` otherwise, and when it does not know.
     used: Option<String>,
-    /// How many more findings of this rule the reader found in the file and
-    /// did not list, past the most it lists of one rule. 0 but on the last
-    /// finding listed of a rule that had more.
+    /// How many more findings of this rule and kind the reader found in the
+    /// file and did not list, past the most it lists. A rule's refusals and
+    /// its other findings are capped apart, so a refusal is never lost behind
+    /// repairs. 0 but on the last finding listed of a rule and kind that had
+    /// more.
     unlisted: u64,
     /// What was wrong, in words.
     message: String,

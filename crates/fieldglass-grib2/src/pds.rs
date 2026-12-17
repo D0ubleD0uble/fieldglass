@@ -672,21 +672,21 @@ pub(crate) fn parse_product_definition_with_header(
             "expected PDS (section {PDS_SECTION_NUMBER}), got section {}",
             header.number
         ))
-        .breaking(&crate::rules::SECTION_ORDER));
+        .citing(&crate::rules::SECTION_ORDER));
     }
     let len = header.length as usize;
     if len < PDS_MIN_LEN {
         return Err(FieldglassError::Parse(format!(
             "PDS section length {len} is below the {PDS_MIN_LEN}-byte minimum"
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
     if bytes.len() < len {
         return Err(FieldglassError::Parse(format!(
             "PDS declares length {len} but only {} bytes available",
             bytes.len()
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
 
     let num_coordinate_values = u16::from_be_bytes([bytes[5], bytes[6]]);
@@ -734,7 +734,7 @@ fn parse_horizontal_common(payload: &[u8]) -> Result<HorizontalProductCommon, Fi
             "PDS horizontal common block needs {HORIZONTAL_CORE_LEN} bytes, got {}",
             payload.len()
         ))
-        .breaking(&crate::rules::SECTION_LENGTH)
+        .citing(&crate::rules::SECTION_LENGTH)
     };
     let (&[category, number, process], rest) = payload.split_first_chunk().ok_or_else(short)?;
     read_common(category, number, process, rest, ForecastTime::Signed32)
@@ -929,7 +929,7 @@ fn parse_template_4_11(payload: &[u8]) -> Result<Template411, FieldglassError> {
             3,
             payload.len().saturating_sub(ens_offset),
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
     let ensemble_type = payload[ens_offset];
     let perturbation_number = payload[ens_offset + 1];
@@ -950,7 +950,7 @@ fn parse_statistics(bytes: &[u8]) -> Result<StatisticalProcessing, FieldglassErr
             "PDS stats block needs {STATS_HEADER_LEN} bytes of header, got {}",
             bytes.len()
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
     let end_year = u16::from_be_bytes([bytes[0], bytes[1]]);
     let end_month = bytes[2];
@@ -967,18 +967,18 @@ fn parse_statistics(bytes: &[u8]) -> Result<StatisticalProcessing, FieldglassErr
             FieldglassError::Parse(format!(
                 "PDS stats: spec count {n} overflows when sized at {STATS_SPEC_LEN} bytes each"
             ))
-            .breaking(&crate::rules::SECTION_LENGTH)
+            .citing(&crate::rules::SECTION_LENGTH)
         })?)
         .ok_or_else(|| {
             FieldglassError::Parse("PDS stats: total length overflow".to_string())
-                .breaking(&crate::rules::SECTION_LENGTH)
+                .citing(&crate::rules::SECTION_LENGTH)
         })?;
     if bytes.len() < needed {
         return Err(FieldglassError::Parse(format!(
             "PDS stats: need {needed} bytes for {n} spec(s), got {}",
             bytes.len()
         ))
-        .breaking(&crate::rules::SECTION_LENGTH));
+        .citing(&crate::rules::SECTION_LENGTH));
     }
 
     let mut specs = Vec::with_capacity(n);

@@ -498,4 +498,35 @@ suite("API wire contract (#574)", () => {
       assert.ok(!JSON.stringify(listed).includes("pointsPerRow"), `${name}: nothing posted carries rows`);
     }
   });
+
+  // The validator through the real addon (#2004): a handle's findings, a file
+  // validated past the message a handle refuses, and the rule table each
+  // finding's `rule` is looked up in, all held to their schema.
+  test("findings, validateGrib2 and rules cross as their schema says", () => {
+    const native = loadNative();
+    assert.ok(native, "native binding required");
+    const defs = schemaDefs();
+    const dir = path.join(extensionPath(), "..", "crates", "fieldglass-grib2", "tests", "validator_fixtures");
+    const rules = native.rules();
+    assert.ok(rules.length > 0, "a rule table");
+    rules.forEach((rule, i) => assert.deepStrictEqual(disagreements(rule, "Rule", defs, `rules[${i}]`), []));
+    const ids = new Set(rules.map((rule) => rule.id));
+    assert.strictEqual(ids.size, rules.length, "each rule once");
+
+    // Opened, with a stale count of values repaired.
+    const opened = native.open(fs.readFileSync(path.join(dir, "values_count_no_bitmap.grib2")));
+    const found = opened.findings();
+    assert.ok(found.some((f) => f.rule === "grib2.data.count" && f.action === "repaired"), JSON.stringify(found));
+
+    // Refused on open, and read past by the validator.
+    const broken = fs.readFileSync(path.join(dir, "resume_after_delimited.grib2"));
+    assert.throws(() => native.open(broken));
+    const validated = native.validateGrib2(broken);
+    assert.ok(validated.some((f) => f.severity === "fatal"), JSON.stringify(validated));
+
+    for (const [i, f] of [...found, ...validated].entries()) {
+      assert.deepStrictEqual(disagreements(f, "Finding", defs, `finding ${i}`), []);
+      assert.ok(ids.has(f.rule), `${f.rule} is in the rule table`);
+    }
+  });
 });

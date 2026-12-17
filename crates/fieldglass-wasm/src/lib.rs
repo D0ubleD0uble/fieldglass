@@ -444,6 +444,29 @@ fn closed(what: &str) -> JsValue {
     throw(fieldglass::Error::closed(what))
 }
 
+/// Every finding a GRIB2 file gives, read past each message the reader
+/// refuses (ADR-0022, #2004): `fieldglass::validate_grib2`. For a file
+/// `open` refuses at its first bad message. A message refused at its
+/// structure is stepped over to the next, and the finding says where reading
+/// resumed; every field is decoded, and a field the reader refuses is a
+/// `fatal` finding. Bytes that hold no edition-2 message give a finding for
+/// the bytes outside any message, and one for each GRIB header of another
+/// edition there. The Node addon's `validateGrib2`.
+#[wasm_bindgen(js_name = validateGrib2, unchecked_return_type = "Finding[]")]
+pub fn validate_grib2(
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+) -> Result<JsValue, JsValue> {
+    to_js(&fieldglass::validate_grib2(bytes.to_vec()).map_err(throw)?)
+}
+
+/// Every rule a finding can cite, by `id`, each once: its title and the
+/// specification references it enforces (ADR-0022). Where a page looks up a
+/// `Finding`'s `rule`. `fieldglass::rules`, and the Node addon's `rules()`.
+#[wasm_bindgen(unchecked_return_type = "Rule[]")]
+pub fn rules() -> Result<JsValue, JsValue> {
+    to_js(&fieldglass::rules())
+}
+
 /// Every field-combine operation, in menu order: `[{ value, label }, …]`.
 ///
 /// What a Compare picker is built from. The list is
@@ -616,6 +639,17 @@ impl Handle {
     #[wasm_bindgen(unchecked_return_type = "VariableInfo[]")]
     pub fn variables(&self) -> Result<JsValue, JsValue> {
         to_js(&self.session()?.variables())
+    }
+
+    /// What the reader found wrong in the file and read anyway, each a
+    /// `Finding` naming the rule it broke, where, and what the reader did
+    /// (ADR-0022): a GRIB2 file's repairs and a GeoTIFF's problems. An empty
+    /// list for a format whose reader reports none yet, so empty does not
+    /// yet mean the file broke no rule. Look a finding's `rule` up in
+    /// `rules()`. The Node addon's `findings()`.
+    #[wasm_bindgen(unchecked_return_type = "Finding[]")]
+    pub fn findings(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.session()?.findings())
     }
 
     /// The arrays the file holds and this build will not read, each with the

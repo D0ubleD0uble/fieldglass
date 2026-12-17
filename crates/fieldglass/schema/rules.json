@@ -80,7 +80,7 @@
           "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_6_0_CodeTable_en.csv"
         }
       ],
-      "title": "A bit map holds one bit for each data point of Section 3"
+      "title": "Section 6's bit map holds one bit for each data point of Section 3"
     },
     {
       "id": "grib2.bitmap.previous",
@@ -112,7 +112,7 @@
           "url": "https://library.wmo.int/idurl/4/35625"
         }
       ],
-      "title": "A coded value the decode needs is one its code table defines: neither reserved in the tables version Section 1 states nor coded missing"
+      "title": "A coded value other than a template number, where the decode needs it, is one its code table defines: neither reserved in the tables version Section 1 states nor coded missing"
     },
     {
       "id": "grib2.data.count",
@@ -123,10 +123,10 @@
           "url": "https://library.wmo.int/idurl/4/35625"
         }
       ],
-      "title": "Section 5's number of values counts the points Section 7 carries: those the bit map sets, or every point of Section 3 when no bit map applies"
+      "title": "Section 5 octets 6-9, its number of values, count the points Section 7 carries: those the bit map sets, or every point of Section 3 when no bit map applies"
     },
     {
-      "id": "grib2.data.packing",
+      "id": "grib2.data.other",
       "references": [
         {
           "edition": "WMO-No. 306, Manual on Codes, Volume I.2, 2025 edition",
@@ -139,7 +139,7 @@
           "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
         }
       ],
-      "title": "Section 7 holds data packed as Section 5's template says"
+      "title": "Any other check of Section 7, one no more specific rule names: the data are packed as Section 5's template says"
     },
     {
       "id": "grib2.data.values",
@@ -155,7 +155,7 @@
           "url": "https://library.wmo.int/idurl/4/35625"
         }
       ],
-      "title": "Section 7 holds a packed value for every point the bit map sets, or for every point when no bit map applies"
+      "title": "Section 7's packed data decode to a value for every point the bit map sets, or for every point when no bit map applies"
     },
     {
       "id": "grib2.grid.pl-sum",
@@ -255,6 +255,32 @@
       "title": "The sections follow Section 0 in the order 1, 2 (optional), 3, 4, 5, 6, 7, then 8"
     },
     {
+      "id": "grib2.section.other",
+      "references": [
+        {
+          "edition": "WMO GRIB2 code and flag tables, version 37",
+          "label": "Code Table 3.1, grid definition template number",
+          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_3_1_CodeTable_en.csv"
+        },
+        {
+          "edition": "WMO GRIB2 code and flag tables, version 37",
+          "label": "Code Table 4.0, product definition template number",
+          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_4_0_CodeTable_en.csv"
+        },
+        {
+          "edition": "WMO GRIB2 code and flag tables, version 37",
+          "label": "Code Table 5.0, data representation template number",
+          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
+        },
+        {
+          "edition": "WMO GRIB2 code and flag tables, version 37",
+          "label": "Code Table 6.0, bit map indicator",
+          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_6_0_CodeTable_en.csv"
+        }
+      ],
+      "title": "Any other check of Sections 1 to 6, one no more specific rule names: each value a section states is one its template allows"
+    },
+    {
       "id": "grib2.section.repeat",
       "references": [
         {
@@ -284,28 +310,7 @@
           "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
         }
       ],
-      "title": "A template number is one Code Table 3.1, 4.0 or 5.0 defines, or one in its range for local use, in the tables version Section 1 states"
-    },
-    {
-      "id": "grib2.template.value",
-      "references": [
-        {
-          "edition": "WMO GRIB2 code and flag tables, version 37",
-          "label": "Code Table 3.1, grid definition template number",
-          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_3_1_CodeTable_en.csv"
-        },
-        {
-          "edition": "WMO GRIB2 code and flag tables, version 37",
-          "label": "Code Table 4.0, product definition template number",
-          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_4_0_CodeTable_en.csv"
-        },
-        {
-          "edition": "WMO GRIB2 code and flag tables, version 37",
-          "label": "Code Table 5.0, data representation template number",
-          "url": "https://github.com/wmo-im/GRIB2/blob/v37/GRIB2_CodeFlag_5_0_CodeTable_en.csv"
-        }
-      ],
-      "title": "Each value a section's template states is one the template allows"
+      "title": "The template number of Section 3, 4 or 5 is one Code Table 3.1, 4.0 or 5.0 defines, or one in its range for local use, in the tables version Section 1 states"
     },
     {
       "id": "tiff.colormap",
