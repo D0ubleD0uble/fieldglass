@@ -76,6 +76,7 @@ export declare class H {
   static open(p: string): H
   read(): number
 }
+export declare function ping(x: string): string
 export interface O {
   a: string
   b?: number
@@ -87,6 +88,9 @@ export interface H {
 }
 export interface HCtor {
   open(p: string): H;
+}
+export interface FieldglassNative {
+  ping(x: string): string;
 }
 export interface O {
   a: string;
@@ -144,6 +148,9 @@ export interface H extends Base {
 }
 export interface HCtor {
   open(p: string): H;
+}
+export interface FieldglassNative {
+  ping(x: string): string;
 }
 export interface O {
   a: string;
@@ -346,6 +353,44 @@ export interface Opts {
         )
         problems = self.run_on(self.GEN, hand, inputs={})
         self.assertTrue(any("could not be read" in p for p in problems), problems)
+
+    def test_no_field_glass_native_is_refused(self):
+        hand = self.HAND.replace("FieldglassNative", "Renamed")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("measures nothing" in p for p in problems), problems)
+
+    def test_no_shared_module_function_is_refused(self):
+        hand = self.HAND.replace("  f(x: string, y?: number | null): string;\n", "  g(): void;\n")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("measures nothing" in p for p in problems), problems)
+
+    def test_no_generated_function_is_refused(self):
+        gen = self.GEN.replace("export declare function f(x: string, y?: number | undefined | null): string\n", "")
+        problems = self.run_on(gen, self.HAND, inputs={})
+        self.assertTrue(any("measures nothing" in p for p in problems), problems)
+
+    def test_a_method_declared_as_a_property_is_reported(self):
+        hand = self.HAND.replace(
+            "  read(i: number, opts?: Opts | null): number[];", "  read: (i: number) => number[];"
+        )
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("H.read" in p and "cannot read" in p for p in problems), problems)
+
+    def test_no_class_method_compared_is_refused(self):
+        # Every generated method is declared as a property: declared, never compared.
+        hand = self.HAND.replace(
+            "  read(i: number, opts?: Opts | null): number[];", "  read: (i: number) => number[];"
+        ).replace("  stat(a: string, b: number | undefined): void;", "  stat: (a: string) => void;")
+        problems = self.run_on(self.GEN, hand, inputs={})
+        self.assertTrue(any("compared none" in p for p in problems), problems)
+
+    def test_an_array_of_a_union_keeps_its_parentheses(self):
+        self.assertEqual(chk.normalize_type("Array<A | B>"), chk.normalize_type("(A | B)[]"))
+        self.assertNotEqual(chk.normalize_type("Array<A | B>"), chk.normalize_type("A | B[]"))
+        gen = self.GEN.replace("Array<number>", "Array<number | string>")
+        hand = self.HAND.replace("): number[];", "): number | string[];")
+        problems = self.run_on(gen, hand, inputs={})
+        self.assertTrue(any("returns" in p for p in problems), problems)
 
     def test_the_real_signatures_are_actually_compared(self):
         # Not vacuous: the real addon has dozens of methods, all parsed.
