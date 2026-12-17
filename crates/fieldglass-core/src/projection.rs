@@ -2994,6 +2994,11 @@ impl Scan {
     /// what makes north up (#286), and the caller's own request composes with
     /// it: asking for a reversed view of an already-reversed grid is the grid
     /// as stored. It took the request as a `bool` before #1075.
+    ///
+    /// `requested` is relative to north, unlike a [`RowOrder`]'s own meaning:
+    /// [`AsGiven`](RowOrder::AsGiven) asks for north up and
+    /// [`Reversed`](RowOrder::Reversed) for north down. The return is the raw
+    /// order to paint the grid's rows in.
     #[must_use]
     pub const fn source_rows(self, requested: RowOrder) -> RowOrder {
         match (requested, self.j_positive) {
@@ -3009,9 +3014,8 @@ impl Scan {
 /// What `colormap::Palette::paint` and `overlay::project_polylines` take
 /// where they took a `flip_y: bool`, `true` being [`Reversed`](Self::Reversed)
 /// (named, not linked: both are behind the `render` feature and this type is
-/// not). It says
-/// nothing about north: [`Scan::source_rows`] turns a request about the
-/// picture into this, from the grid's own scan.
+/// not). It says nothing about north: [`Scan::source_rows`] turns a request
+/// about the picture into this, from the grid's own scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -3029,6 +3033,31 @@ impl RowOrder {
     #[must_use]
     pub const fn is_reversed(self) -> bool {
         matches!(self, Self::Reversed)
+    }
+}
+
+/// Which pole a polar picture is centered on (#1075).
+///
+/// What the polar stereographic warp target takes where it took a
+/// `south_pole: bool`, `true` being [`South`](Self::South). A grid's own
+/// projection-center flag stays the `bool` its format stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Hemisphere {
+    /// Centered on the North Pole. The default.
+    #[default]
+    North,
+    /// Centered on the South Pole.
+    South,
+}
+
+impl Hemisphere {
+    /// Whether this is [`South`](Self::South).
+    #[must_use]
+    pub const fn is_south(self) -> bool {
+        matches!(self, Self::South)
     }
 }
 

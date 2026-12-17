@@ -959,15 +959,15 @@ fn polar_stereographic_from_options(
     preset: Option<ProjectionPreset>,
 ) -> Result<WarpTarget, Error> {
     use ProjectionPreset as P;
-    let south_pole = match preset {
-        None | Some(P::North) => false,
-        Some(P::South) => true,
+    let hemisphere = match preset {
+        None | Some(P::North) => fieldglass_core::Hemisphere::North,
+        Some(P::South) => fieldglass_core::Hemisphere::South,
         Some(other) => {
             return Err(preset_not_for(other, Projection::PolarStereographic));
         }
     };
     Ok(WarpTarget::PolarStereographic {
-        south_pole,
+        hemisphere,
         lon0: o.center_lon.unwrap_or(0.0),
     })
 }
@@ -1023,8 +1023,8 @@ pub enum WarpTarget {
     },
     /// Azimuthal target parameterized by a hemisphere and a central meridian.
     PolarStereographic {
-        /// South aspect when set, north otherwise.
-        south_pole: bool,
+        /// The pole the picture is centered on.
+        hemisphere: fieldglass_core::Hemisphere,
         /// The meridian oriented toward the bottom edge, degrees.
         lon0: f64,
     },
@@ -1333,12 +1333,12 @@ fn build_warp_target(
                 None,
             ))
         }
-        WarpTarget::PolarStereographic { south_pole, lon0 } => {
+        WarpTarget::PolarStereographic { hemisphere, lon0 } => {
             // Square so the globe stays circular, floored so its limb is a
             // curve rather than a staircase (#514).
             let (side, _) = derived((ni.max(nj), ni.max(nj)));
             Ok((
-                BuiltTarget::Polar(PolarStereographic::new(side, side, south_pole, lon0)),
+                BuiltTarget::Polar(PolarStereographic::new(side, side, hemisphere, lon0)),
                 None,
             ))
         }
@@ -5586,7 +5586,7 @@ mod resolved_options_tests {
         assert!(matches!(
             r.target,
             TargetKind::Warp(WarpTarget::PolarStereographic {
-                south_pole: false,
+                hemisphere: fieldglass_core::Hemisphere::North,
                 ..
             })
         ));
@@ -5632,7 +5632,7 @@ mod resolved_options_tests {
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
             TargetKind::Warp(WarpTarget::PolarStereographic {
-                south_pole: true,
+                hemisphere: fieldglass_core::Hemisphere::South,
                 ..
             })
         ));
@@ -5677,7 +5677,7 @@ mod resolved_options_tests {
         o.center_lon = Some(-45.0);
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
-            TargetKind::Warp(WarpTarget::PolarStereographic { south_pole: true, lon0 })
+            TargetKind::Warp(WarpTarget::PolarStereographic { hemisphere: fieldglass_core::Hemisphere::South, lon0 })
                 if lon0 == -45.0
         ));
 
@@ -5685,7 +5685,7 @@ mod resolved_options_tests {
         o.center_lon = None;
         assert!(matches!(
             ResolvedOptions::parse(&o).unwrap().target,
-            TargetKind::Warp(WarpTarget::PolarStereographic { south_pole: true, lon0 })
+            TargetKind::Warp(WarpTarget::PolarStereographic { hemisphere: fieldglass_core::Hemisphere::South, lon0 })
                 if lon0 == 0.0
         ));
     }
@@ -7004,7 +7004,7 @@ mod warp_target_tests {
             ),
             (
                 WarpTarget::PolarStereographic {
-                    south_pole: false,
+                    hemisphere: fieldglass_core::Hemisphere::North,
                     lon0: 0.0,
                 },
                 "polar stereographic",

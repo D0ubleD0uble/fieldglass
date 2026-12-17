@@ -458,6 +458,12 @@ const FOREIGN_REEXPORTS: &[(&str, Class, &str)] = &[
          never sent (#1075)",
     ),
     (
+        "Hemisphere",
+        Class::Engine,
+        "which pole a polar stereographic `WarpTarget` is centered on; a host \
+         names it by preset string and never sends it (#1075)",
+    ),
+    (
         "RampOrder",
         Class::Engine,
         "which end of a ramp the low values take, for the `Palette` and \

@@ -13,7 +13,7 @@
 //! that crate (#926).
 
 use fieldglass_core::healpix::{
-    MAX_NSIDE, Ordering, ang2pix_ring, nest2ring, npix, pix2ang, pix2ang_ring,
+    MAX_NSIDE, PixelOrdering, ang2pix_ring, nest2ring, npix, pix2ang, pix2ang_ring,
 };
 
 const N2_RING: &str = include_str!("fixtures/healpix/healpix_n2_ring.grib2.coords.json");
@@ -30,9 +30,9 @@ fn check(golden: &str, name: &str) -> f64 {
     let v: serde_json::Value = serde_json::from_str(golden).expect("golden parses");
     let nside = v["nside"].as_u64().expect("nside") as u32;
     let ordering = if v["ordering"].as_str().expect("ordering") == "nested" {
-        Ordering::Nested
+        PixelOrdering::Nested
     } else {
-        Ordering::Ring
+        PixelOrdering::Ring
     };
     let coords = v["coords"].as_array().expect("coords");
     assert_eq!(
@@ -254,7 +254,7 @@ fn the_report_grid_is_still_the_one_the_pixel_scale_asks_for() {
 fn the_paired_resample_agrees_with_the_two_step_one() {
     let nside = 2;
     let values: Vec<Option<f64>> = (0..48).map(|k| Some(k as f64)).collect();
-    let (grid, out) = resample_to_global(nside, Ordering::Ring, &values).expect("resamples");
+    let (grid, out) = resample_to_global(nside, PixelOrdering::Ring, &values).expect("resamples");
     // Pinned by hand, not restated from `healpix_render_grid`: comparing the
     // paired call against a function it itself calls would pass with any grid.
     assert_eq!(
@@ -267,10 +267,10 @@ fn the_paired_resample_agrees_with_the_two_step_one() {
     assert_eq!(out.len(), grid.len());
     assert_eq!(
         out,
-        resample_to_latlon(nside, Ordering::Ring, &values, &lats, &lons).expect("resamples")
+        resample_to_latlon(nside, PixelOrdering::Ring, &values, &lats, &lons).expect("resamples")
     );
     // The same length mismatch the unpaired call refuses.
-    assert!(resample_to_global(nside, Ordering::Ring, &values[..47]).is_none());
+    assert!(resample_to_global(nside, PixelOrdering::Ring, &values[..47]).is_none());
 }
 
 /// Every resampled point must hold the value of the pixel that contains it —
@@ -283,7 +283,8 @@ fn each_output_point_takes_the_pixel_that_contains_it() {
     // plausible noise.
     let values: Vec<Option<f64>> = (0..npix(nside)).map(|k| Some(k as f64)).collect();
     let (lats, lons) = latlon_grid(64, 33);
-    let out = resample_to_latlon(nside, Ordering::Ring, &values, &lats, &lons).expect("resamples");
+    let out =
+        resample_to_latlon(nside, PixelOrdering::Ring, &values, &lats, &lons).expect("resamples");
     assert_eq!(out.len(), lats.len() * lons.len());
 
     for (j, &lat) in lats.iter().enumerate() {
@@ -311,13 +312,14 @@ fn nested_and_ring_fields_resample_to_the_same_picture() {
         .map(|p| Some(pix2ang_ring(nside, p).unwrap().0))
         .collect();
     let nested_values: Vec<Option<f64>> = (0..npix(nside))
-        .map(|p| Some(pix2ang(nside, p, Ordering::Nested).unwrap().0))
+        .map(|p| Some(pix2ang(nside, p, PixelOrdering::Nested).unwrap().0))
         .collect();
 
     let (lats, lons) = latlon_grid(48, 25);
-    let from_ring = resample_to_latlon(nside, Ordering::Ring, &ring_values, &lats, &lons).unwrap();
+    let from_ring =
+        resample_to_latlon(nside, PixelOrdering::Ring, &ring_values, &lats, &lons).unwrap();
     let from_nested =
-        resample_to_latlon(nside, Ordering::Nested, &nested_values, &lats, &lons).unwrap();
+        resample_to_latlon(nside, PixelOrdering::Nested, &nested_values, &lats, &lons).unwrap();
     assert_eq!(
         from_ring, from_nested,
         "ordering must not change the picture"
@@ -339,7 +341,8 @@ fn a_masked_pixel_stays_masked_through_the_resample() {
     let mut values: Vec<Option<f64>> = (0..npix(nside)).map(|k| Some(k as f64)).collect();
     values[100] = None;
     let (lats, lons) = latlon_grid(64, 33);
-    let out = resample_to_latlon(nside, Ordering::Ring, &values, &lats, &lons).expect("resamples");
+    let out =
+        resample_to_latlon(nside, PixelOrdering::Ring, &values, &lats, &lons).expect("resamples");
     for (j, &lat) in lats.iter().enumerate() {
         for (i, &lon) in lons.iter().enumerate() {
             if ang2pix_ring(nside, lat, lon) == Some(100) {
@@ -358,13 +361,13 @@ fn a_field_of_the_wrong_length_is_refused() {
     let (lats, lons) = latlon_grid(8, 5);
     let short = vec![Some(1.0); 47];
     assert!(
-        resample_to_latlon(2, Ordering::Ring, &short, &lats, &lons).is_none(),
+        resample_to_latlon(2, PixelOrdering::Ring, &short, &lats, &lons).is_none(),
         "48 pixels are needed at Nside 2; pairing a field with the wrong \
          geometry must not resample into a plausible picture"
     );
     let right = vec![Some(1.0); 48];
-    assert!(resample_to_latlon(2, Ordering::Ring, &right, &lats, &lons).is_some());
-    assert!(resample_to_latlon(0, Ordering::Ring, &[], &lats, &lons).is_none());
+    assert!(resample_to_latlon(2, PixelOrdering::Ring, &right, &lats, &lons).is_some());
+    assert!(resample_to_latlon(0, PixelOrdering::Ring, &[], &lats, &lons).is_none());
 }
 
 /// At the standard 45° the rotated resample is the plain one, bit for bit, in
@@ -375,9 +378,9 @@ fn a_field_of_the_wrong_length_is_refused() {
 fn the_standard_lon_first_turns_nothing() {
     assert_eq!(STANDARD_LON_FIRST_DEG, 45.0);
     for (nside, ordering) in [
-        (2, Ordering::Ring),
-        (4, Ordering::Nested),
-        (5, Ordering::Ring),
+        (2, PixelOrdering::Ring),
+        (4, PixelOrdering::Nested),
+        (5, PixelOrdering::Ring),
     ] {
         let values: Vec<Option<f64>> = (0..npix(nside)).map(|k| Some(k as f64)).collect();
         assert_eq!(
@@ -395,9 +398,9 @@ fn a_lon_first_that_is_not_finite_is_refused() {
     let values = vec![Some(1.0); 48];
     for lon_first in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(
-            resample_to_global_rotated(2, Ordering::Ring, lon_first, &values).is_none(),
+            resample_to_global_rotated(2, PixelOrdering::Ring, lon_first, &values).is_none(),
             "{lon_first}"
         );
     }
-    assert!(resample_to_global_rotated(2, Ordering::Ring, 0.0, &values[..47]).is_none());
+    assert!(resample_to_global_rotated(2, PixelOrdering::Ring, 0.0, &values[..47]).is_none());
 }

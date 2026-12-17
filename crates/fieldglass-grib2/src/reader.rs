@@ -1850,9 +1850,9 @@ impl<S: ByteSource> Grib2Reader<S> {
                 // Turned by the stated `lon_first`: §3.150 octets 36-39 place
                 // the grid, and 45 is only the usual value (#2061).
                 let ordering = if t.nested {
-                    fieldglass_core::healpix::Ordering::Nested
+                    fieldglass_core::healpix::PixelOrdering::Nested
                 } else {
-                    fieldglass_core::healpix::Ordering::Ring
+                    fieldglass_core::healpix::PixelOrdering::Ring
                 };
                 fieldglass_core::healpix::resample_to_global_rotated(
                     t.nside,

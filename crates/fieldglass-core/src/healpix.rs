@@ -254,14 +254,14 @@ pub fn nest2ring(nside: u32, ipnest: u64) -> Option<u64> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
-pub enum Ordering {
+pub enum PixelOrdering {
     /// RING: pixels numbered along each ring of equal latitude, north to south.
     Ring,
     /// NESTED: pixels numbered within each base pixel's quadtree.
     Nested,
 }
 
-impl Ordering {
+impl PixelOrdering {
     /// Whether this is [`Nested`](Self::Nested).
     #[must_use]
     pub const fn is_nested(self) -> bool {
@@ -274,7 +274,7 @@ impl Ordering {
 /// NESTED goes through [`nest2ring`] rather than getting its own position map,
 /// so there is one implementation of where a pixel is and only the indexing
 /// differs.
-pub fn pix2ang(nside: u32, ipix: u64, ordering: Ordering) -> Option<(f64, f64)> {
+pub fn pix2ang(nside: u32, ipix: u64, ordering: PixelOrdering) -> Option<(f64, f64)> {
     let ring = if ordering.is_nested() {
         nest2ring(nside, ipix)?
     } else {
@@ -302,7 +302,7 @@ pub fn pix2ang(nside: u32, ipix: u64, ordering: Ordering) -> Option<(f64, f64)> 
 /// caller paired a field with the wrong geometry.
 pub fn resample_to_latlon(
     nside: u32,
-    ordering: Ordering,
+    ordering: PixelOrdering,
     values: &[Option<f64>],
     lats: &[f64],
     lons: &[f64],
@@ -390,7 +390,7 @@ pub fn healpix_render_grid(nside: u32) -> GlobalGrid {
 /// the 45° meridian. [`resample_to_global_rotated`] places one turned from there.
 pub fn resample_to_global(
     nside: u32,
-    ordering: Ordering,
+    ordering: PixelOrdering,
     values: &[Option<f64>],
 ) -> Option<SynthesizedField> {
     resample_to_global_rotated(nside, ordering, STANDARD_LON_FIRST_DEG, values)
@@ -422,7 +422,7 @@ pub const STANDARD_LON_FIRST_DEG: f64 = 45.0;
 /// is not finite, which places no pixel anywhere.
 pub fn resample_to_global_rotated(
     nside: u32,
-    ordering: Ordering,
+    ordering: PixelOrdering,
     lon_first_deg: f64,
     values: &[Option<f64>],
 ) -> Option<SynthesizedField> {

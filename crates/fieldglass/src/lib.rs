@@ -448,6 +448,9 @@ pub use fieldglass_core::bytes::{ByteSource, MemoryObjects, ObjectSource, Prefet
 // chunk once the flag is set. Ungated: every format's decode checks it.
 pub use fieldglass_core::cancel;
 
+/// Which pole a polar stereographic [`WarpTarget`] is centered on (#1075).
+#[cfg(feature = "render")]
+pub use fieldglass_core::Hemisphere;
 /// `core`'s color palette table reader (#236). A host parses an imported
 /// `.cpt` once, keeps the lookup table [`ColorTable::lut`] compiles, and sends
 /// it as a [`ColormapChoice::Table`].

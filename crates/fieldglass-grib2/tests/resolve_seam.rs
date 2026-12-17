@@ -82,9 +82,9 @@ fn a_healpix_message_resolves_onto_a_grid_sized_from_nside() {
         // is a dispatch rather than a second implementation of the rule.
         let pixels = reader.decode_message_values(0).expect("pixels decode");
         let ordering = if reader_is_nested(&reader) {
-            fieldglass_core::healpix::Ordering::Nested
+            fieldglass_core::healpix::PixelOrdering::Nested
         } else {
-            fieldglass_core::healpix::Ordering::Ring
+            fieldglass_core::healpix::PixelOrdering::Ring
         };
         let (core_grid, core_values) =
             fieldglass_core::healpix::resample_to_global(nside, ordering, &pixels)

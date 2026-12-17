@@ -1023,7 +1023,10 @@ mod tests {
             ),
             (
                 "polar_stereographic",
-                defaults(&crate::warp::PolarStereographic::new(101, 101, false, 0.0).prepare()),
+                defaults(
+                    &crate::warp::PolarStereographic::new(101, 101, crate::Hemisphere::North, 0.0)
+                        .prepare(),
+                ),
             ),
         ];
         for (name, answer) in warped {
