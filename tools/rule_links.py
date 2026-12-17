@@ -18,9 +18,8 @@ It fails when:
 * a link does not resolve: the server answers an error, redirects more than
   five times or off `https`, or cannot be reached;
 * a link answers 200 with a bot check or interstitial in place of the
-  document: the page carries a known challenge marker, or its content type is
-  not the one expected of its host (a PDF library answering HTML). Such a link
-  is "not verified", which is not the same as resolved, and fails unless
+  document: the page carries a known challenge marker (Cloudflare, an Altcha
+  slider). Such a link is "not verified", which is not the same as resolved, and fails unless
   `ALLOW_UNVERIFIED` records the link with the reason it cannot be checked;
 * a link's `#fragment` names an anchor the HTML page does not have. A PDF's
   `#page=N` is not checked past the document resolving.
@@ -61,29 +60,28 @@ CHALLENGE_MARKERS = (
     "Attention Required! | Cloudflare",
     "cf-browser-verification",
 )
-# What a host serves for the documents cited from it. A link whose page is
-# another type than its host's is a stand-in page, not the document.
-EXPECTED_CONTENT_TYPE = {
-    "library.wmo.int": "application/pdf",
-}
-# Links that cannot be machine-checked, each with the reason, taken by hand.
-# A link here is reported as not verified and does not fail the run; every
-# other unverified link does. An entry that no rule cites fails, so the list
+# Links that cannot be machine-checked: the challenge marker the page is
+# expected to show, and why. A link here is reported as not verified and does
+# not fail the run only while its page shows exactly that marker; any other
+# answer (a soft 404, a different challenge, a real page that now needs the
+# entry removed) fails. Every other unverified link fails too. An entry that no rule cites fails, so the list
 # cannot outlive the link.
 ALLOW_UNVERIFIED = {
     "https://library.wmo.int/idurl/4/35625": (
+        "Verification in progress",
         "the WMO e-Library answers every record, real or not, with a slider bot "
-        "check (HTTP 200, text/html, 'Verification in progress'). Record 35625 "
-        "has not been confirmed to be the 2025 edition of the Manual on Codes "
-        "Volume I.2 (WMO-No. 306); the edition is stated by the WMO community "
-        "page for Volume I.2, which does not link the record"
+        "check (HTTP 200, text/html). Record 35625 has not been confirmed to be "
+        "the 2025 edition of the Manual on Codes Volume I.2 (WMO-No. 306); the "
+        "edition is stated at https://community.wmo.int/node/37103, which does "
+        "not link the record",
     ),
 }
 
 
 class Response:
     """What a fetch got: the final status, its content type and the body,
-    which is read only when an anchor has to be found in it."""
+    which is read when an anchor has to be found in it or the page is HTML,
+    so a challenge page can be recognized."""
 
     def __init__(self, status: int, content_type: str = "", body: bytes = b"") -> None:
         self.status = status
@@ -191,18 +189,14 @@ def has_anchor(body: bytes, fragment: str) -> bool:
     return re.search(pattern, text) is not None
 
 
-def unverified_reason(base: str, resp: Response) -> str | None:
-    """Why a 200 answer is not the document, or None when it may be."""
+def challenge_marker(resp: Response) -> str | None:
+    """The first challenge marker a 200 answer carries, or None. A page with
+    no content type is searched too: it is not known to be a document."""
     ctype = resp.content_type.lower()
-    if "html" in ctype:
-        text = resp.body.decode("utf-8", errors="replace")
-        for marker in CHALLENGE_MARKERS:
-            if marker in text:
-                return f"a bot check or interstitial page ({marker!r}), not the document"
-    expected = EXPECTED_CONTENT_TYPE.get(urlsplit(base).hostname or "")
-    if expected and expected not in ctype:
-        return f"expected {expected} from this host, got {resp.content_type or 'no content type'}"
-    return None
+    if ctype and "html" not in ctype:
+        return None
+    text = resp.body.decode("utf-8", errors="replace")
+    return next((m for m in CHALLENGE_MARKERS if m in text), None)
 
 
 def allow_problems(table: dict) -> list[str]:
@@ -228,14 +222,20 @@ def link_problems(table: dict, get=fetch, notes: list[str] | None = None) -> lis
             detail = resp.body.decode(errors="replace") if resp.status == 0 else f"HTTP {resp.status}"
             out.append(f"{url} ({', '.join(cited_by)}): {detail}")
             continue
-        why = unverified_reason(base, resp)
-        if why:
-            where = f"{url} ({', '.join(cited_by)})"
-            if url in ALLOW_UNVERIFIED or base in ALLOW_UNVERIFIED:
+        marker = challenge_marker(resp)
+        allowed = ALLOW_UNVERIFIED.get(url) or ALLOW_UNVERIFIED.get(base)
+        where = f"{url} ({', '.join(cited_by)})"
+        if allowed:
+            expected, reason = allowed
+            if marker == expected:
                 if notes is not None:
-                    notes.append(f"{where}: not verified, {why}. Allowed: {ALLOW_UNVERIFIED.get(url) or ALLOW_UNVERIFIED[base]}")
+                    notes.append(f"{where}: not verified ({marker!r}). Allowed: {reason}")
             else:
-                out.append(f"{where}: not verified, {why}")
+                seen = f"a different challenge ({marker!r})" if marker else "no challenge marker"
+                out.append(f"{where}: allowed as not verified for {expected!r}, but the page shows {seen}; check it by hand")
+            continue
+        if marker:
+            out.append(f"{where}: not verified, a bot check or interstitial page ({marker!r}), not the document")
             continue
         if check_anchor and "html" in resp.content_type and not has_anchor(resp.body, fragment):
             out.append(f"{url} ({', '.join(cited_by)}): no anchor #{fragment} on the page")

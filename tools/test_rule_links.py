@@ -11,7 +11,6 @@ import json
 import sys
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -144,17 +143,31 @@ class ChallengeTests(unittest.TestCase):
         fake = FakeFetch({"https://example.org/spec.html": page})
         self.assertTrue(rule_links.link_problems(table(rule()), fake))
 
-    def test_html_from_a_pdf_host_is_not_verified(self) -> None:
-        page = rule_links.Response(200, "text/html", b"<html>plain</html>")
-        other = "https://pdfs.example.org/doc"
-        fake = FakeFetch({other: page})
-        with mock.patch.dict(rule_links.EXPECTED_CONTENT_TYPE, {"pdfs.example.org": "application/pdf"}):
-            problems = rule_links.link_problems(table(rule(refs=[ref(url=other)])), fake)
-        self.assertTrue(problems and "expected application/pdf" in problems[0], problems)
+    def test_a_challenge_page_with_no_content_type_is_not_verified(self) -> None:
+        page = rule_links.Response(200, "", b"Verification in progress")
+        fake = FakeFetch({"https://example.org/spec.html": page})
+        self.assertTrue(rule_links.link_problems(table(rule()), fake))
 
-    def test_a_pdf_from_a_pdf_host_passes(self) -> None:
-        fake = FakeFetch({WMO: rule_links.Response(200, "application/pdf")})
-        self.assertEqual(rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake), [])
+    def test_a_pdf_is_not_searched_for_markers(self) -> None:
+        pdf = rule_links.Response(200, "application/pdf", b"Verification in progress")
+        fake = FakeFetch({"https://example.org/spec.pdf": pdf})
+        t = table(rule(refs=[ref(url="https://example.org/spec.pdf")]))
+        self.assertEqual(rule_links.link_problems(t, fake), [])
+
+    def test_an_allowed_link_with_a_soft_404_fails(self) -> None:
+        page = rule_links.Response(200, "text/html", b"<h1>Record not found</h1>")
+        problems = rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), FakeFetch({WMO: page}), [])
+        self.assertTrue(problems and "no challenge marker" in problems[0], problems)
+
+    def test_an_allowed_link_with_a_different_challenge_fails(self) -> None:
+        page = rule_links.Response(200, "text/html", b"<title>Just a moment...</title>")
+        problems = rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), FakeFetch({WMO: page}), [])
+        self.assertTrue(problems and "different challenge" in problems[0], problems)
+
+    def test_an_allowed_link_with_no_content_type_fails(self) -> None:
+        page = rule_links.Response(200, "", b"")
+        problems = rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), FakeFetch({WMO: page}), [])
+        self.assertTrue(problems, problems)
 
     def test_an_allowed_link_is_reported_not_failed(self) -> None:
         fake = FakeFetch({WMO: WMO_CHALLENGE})
@@ -177,6 +190,51 @@ class ChallengeTests(unittest.TestCase):
     def test_the_recorded_table_cites_every_allowed_link(self) -> None:
         recorded = json.loads(rule_links.TABLE.read_text(encoding="utf-8"))
         self.assertEqual(rule_links.allow_problems(recorded), [])
+
+
+class FetchTests(unittest.TestCase):
+    """`fetch` itself, over a fake connection, so what it reads is shown."""
+
+    def run_fetch(self, ctype: str, want_body: bool) -> rule_links.Response:
+        import io
+
+        class Resp:
+            status = 200
+
+            def __init__(self) -> None:
+                self.body = io.BytesIO(b"Verification in progress")
+
+            def getheader(self, name: str, default: str = "") -> str:
+                return ctype if name == "Content-Type" else default
+
+            def read(self, n: int) -> bytes:
+                return self.body.read(n)
+
+        class Conn:
+            def __init__(self, *a: object, **k: object) -> None:
+                pass
+
+            def request(self, *a: object, **k: object) -> None:
+                pass
+
+            def getresponse(self) -> Resp:
+                return Resp()
+
+            def close(self) -> None:
+                pass
+
+        real = rule_links.http.client.HTTPSConnection
+        rule_links.http.client.HTTPSConnection = Conn  # type: ignore[misc]
+        try:
+            return rule_links.fetch("https://example.org/x", want_body)
+        finally:
+            rule_links.http.client.HTTPSConnection = real  # type: ignore[misc]
+
+    def test_an_html_body_is_read_without_an_anchor_to_find(self) -> None:
+        self.assertEqual(self.run_fetch("text/html; charset=UTF-8", False).body, b"Verification in progress")
+
+    def test_a_pdf_body_is_not_read_without_an_anchor_to_find(self) -> None:
+        self.assertEqual(self.run_fetch("application/pdf", False).body, b"")
 
 
 class MainTests(unittest.TestCase):
