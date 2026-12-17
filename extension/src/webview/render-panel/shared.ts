@@ -2178,13 +2178,14 @@ export function composeVectorMismatchNote(
   return parts.join(" ");
 }
 
-/** The Vectors row's note when the arrows are not at the map's time, from
- *  its run, or its ensemble member (#2198). `mismatch` is `vectorMismatch`
- *  of the arrows' u and the map: the arrows' label first, then the map's.
- *  The level is not said: 10 m wind over 2 m temperature is the usual map. */
+/** The Vectors row's note when the arrows are not at the map's level (#2251)
+ *  or time, from its run, or its ensemble member (#2198). `mismatch` is
+ *  `vectorMismatch` of the arrows' u and the map: the arrows' label first,
+ *  then the map's. */
 export function composeVectorMapNote(
   mismatch:
     | {
+        level?: [string, string] | null;
         time?: [string, string] | null;
         run?: [string, string] | null;
         ensemble?: [string, string] | null;
@@ -2195,6 +2196,7 @@ export function composeVectorMapNote(
 ): string {
   if (!mismatch) return "";
   const parts: string[] = [];
+  if (mismatch.level) parts.push("The arrows are at " + mismatch.level[0] + " and the map at " + mismatch.level[1] + ".");
   if (mismatch.time) {
     const runs = mismatch.run ? "The arrows and the map are from two runs. " : "";
     parts.push(runs + "The arrows are for " + mismatch.time[0] + " and the map for " + mismatch.time[1] + ".");
