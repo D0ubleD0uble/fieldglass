@@ -240,9 +240,22 @@ coordinates must be able to give every point a place of its own: at most
 values otherwise. When both packings state their width and the pair is
 the only one its grid would have, that is asked of §5 and §6 before either
 half is decoded. So listing a crafted file costs at most about one
-ordinary decode of one coordinate message. The index is built when the
-grid is first listed, not deferred to the first render, because the listing
-reports the extent, which needs every center the index holds.
+ordinary decode of one coordinate message. A grid NetCDF file's centers
+can deflate to well under a bit a cell, as a regular grid's do, so what a
+file stores does not bound what reading it builds. A host that attaches a
+file nobody chose gives a limit on what the coordinates are read into,
+budgeted at 16 bytes a point for the point count the matching field
+declares, and a grid past it is refused from the file's headers
+(`Session::attach_grid_source_within`; the extension's look beside a field
+uses 64 MiB, #2206). A file the user chose has no limit: one picked with
+Choose Grid File…, and one remembered from that choice.
+
+An attach that completes a grid's pair builds the index to check that the
+pair places the grid, and keeps it as the grid's placement, so the listing
+after it builds nothing (#2207). A pair in the session's own file has its
+index built when the grid is first listed, not deferred to the first render,
+because the listing reports the extent, which needs every center the index
+holds.
 
 The memo is per session, and that has a cost. DWD publishes each step of a
 run as its own file, so a user who opens all 48 steps of a D2 run opens 48
