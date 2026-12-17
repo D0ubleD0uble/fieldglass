@@ -364,8 +364,8 @@ impl Coordinate {
     /// position it was packed from, so two values for one position differ
     /// by at most the two steps together, and never by more than
     /// [`AGREEMENT_LIMIT_DEG`]. Values that differ by more are other
-    /// positions. Two coordinates stated exactly, as two grid files state
-    /// them, are compared bit for bit.
+    /// positions. Two coordinates whose steps are both 0, as two grid files'
+    /// are, are compared bit for bit.
     fn agrees_with(&self, other: &Self) -> bool {
         // `min` takes the limit for a step that is no number, too.
         let within = (self.step + other.step).min(AGREEMENT_LIMIT_DEG);
@@ -767,7 +767,8 @@ impl Session {
     /// the parts of the key that differ; when they hold one half of a grid
     /// twice; and when this session already has that half of that grid with
     /// other values: values that differ by more than the two packings store
-    /// them to, one step of each one's integers (#2208).
+    /// them to, one step of each one's integers, or by more than 0.01° at
+    /// any point (#2208).
     /// [`Error::Unsupported`] when the only coordinates in them are from a
     /// center other than DWD's, which for a grid file is its `centre`
     /// attribute, missing or not 78. [`Error::Decode`] when a coordinate
