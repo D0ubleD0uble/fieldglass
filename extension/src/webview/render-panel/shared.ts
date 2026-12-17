@@ -2166,7 +2166,7 @@ export function composeVectorMismatchNote(
   const parts: string[] = [];
   if (mismatch.level) parts.push("U is at " + mismatch.level[0] + " and V at " + mismatch.level[1] + ".");
   if (mismatch.time) {
-    const runs = mismatch.run ? "U and V are from two runs. " : "";
+    const runs = mismatch.run ? "U and V are from two runs: " : "";
     parts.push(runs + "U is for " + mismatch.time[0] + " and V for " + mismatch.time[1] + ".");
   }
   if (mismatch.ensemble) {
