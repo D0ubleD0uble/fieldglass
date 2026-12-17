@@ -70,10 +70,18 @@ ALLOW_UNVERIFIED = {
     "https://library.wmo.int/idurl/4/35625": (
         "Verification in progress",
         "the WMO e-Library answers every record, real or not, with a slider bot "
-        "check (HTTP 200, text/html). Record 35625 has not been confirmed to be "
-        "the 2025 edition of the Manual on Codes Volume I.2 (WMO-No. 306); the "
-        "edition is stated at https://community.wmo.int/node/37103, which does "
-        "not link the record",
+        "check (HTTP 200, text/html), so the record cannot be fetched. WMO's own "
+        "page for the Manual on Codes Volume I.2, which serves automated "
+        "clients, links this record as the 2025 edition of WMO-No. 306, and "
+        "each run checks that it still does (STAND_INS)",
+    ),
+}
+# For an allowed link: a page that vouches for it, and the text that must
+# follow the link there. The run fails when the page stops linking it.
+STAND_INS = {
+    "https://library.wmo.int/idurl/4/35625": (
+        "https://community.wmo.int/node/37103",
+        "[2025 edition]",
     ),
 }
 
@@ -124,7 +132,7 @@ def fetch(url: str, want_body: bool) -> Response:
                 continue
             ctype = resp.getheader("Content-Type", "")
             # An HTML page is always read, so a challenge page is recognized.
-            read = resp.status == 200 and (want_body or "html" in ctype.lower())
+            read = resp.status == 200 and (want_body or not ctype or "html" in ctype.lower())
             body = read_capped(resp) if read else b""
             return Response(resp.status, ctype, body)
         finally:
@@ -189,14 +197,33 @@ def has_anchor(body: bytes, fragment: str) -> bool:
     return re.search(pattern, text) is not None
 
 
-def challenge_marker(resp: Response) -> str | None:
-    """The first challenge marker a 200 answer carries, or None. A page with
-    no content type is searched too: it is not known to be a document."""
+def challenge_markers(resp: Response) -> list[str]:
+    """Every challenge marker a 200 answer carries. A page with no content
+    type is searched too: it is not known to be a document."""
     ctype = resp.content_type.lower()
     if ctype and "html" not in ctype:
-        return None
+        return []
     text = resp.body.decode("utf-8", errors="replace")
-    return next((m for m in CHALLENGE_MARKERS if m in text), None)
+    return [m for m in CHALLENGE_MARKERS if m in text]
+
+
+def stand_in_problem(url: str, get=fetch) -> str | None:
+    """For an allowed link, check the page that vouches for it: it must still
+    link `url` next to its edition text. None when it does."""
+    page, edition = STAND_INS[url]
+    try:
+        resp = get(page, True)
+    except (OSError, http.client.HTTPException) as e:
+        return f"{url}: its stand-in page {page} cannot be fetched: {e}"
+    if resp.status != 200:
+        return f"{url}: its stand-in page {page} answers HTTP {resp.status}"
+    if challenge_markers(resp):
+        return f"{url}: its stand-in page {page} is a bot check"
+    text = resp.body.decode("utf-8", errors="replace")
+    pattern = re.escape(f'href="{url}"') + r".{0,300}?" + re.escape(edition)
+    if re.search(pattern, text, re.DOTALL) is None:
+        return f"{url}: {page} no longer links it next to {edition!r}; the edition is unconfirmed"
+    return None
 
 
 def allow_problems(table: dict) -> list[str]:
@@ -222,17 +249,21 @@ def link_problems(table: dict, get=fetch, notes: list[str] | None = None) -> lis
             detail = resp.body.decode(errors="replace") if resp.status == 0 else f"HTTP {resp.status}"
             out.append(f"{url} ({', '.join(cited_by)}): {detail}")
             continue
-        marker = challenge_marker(resp)
+        markers = challenge_markers(resp)
+        marker = markers[0] if markers else None
         allowed = ALLOW_UNVERIFIED.get(url) or ALLOW_UNVERIFIED.get(base)
         where = f"{url} ({', '.join(cited_by)})"
         if allowed:
             expected, reason = allowed
-            if marker == expected:
-                if notes is not None:
-                    notes.append(f"{where}: not verified ({marker!r}). Allowed: {reason}")
-            else:
+            if expected not in markers:
                 seen = f"a different challenge ({marker!r})" if marker else "no challenge marker"
                 out.append(f"{where}: allowed as not verified for {expected!r}, but the page shows {seen}; check it by hand")
+                continue
+            problem = stand_in_problem(url if url in STAND_INS else base, get) if (url in STAND_INS or base in STAND_INS) else None
+            if problem:
+                out.append(f"{where}: {problem}")
+            elif notes is not None:
+                notes.append(f"{where}: not verified ({expected!r}). Allowed: {reason}")
             continue
         if marker:
             out.append(f"{where}: not verified, a bot check or interstitial page ({marker!r}), not the document")

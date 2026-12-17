@@ -132,6 +132,14 @@ WMO_CHALLENGE = rule_links.Response(
 WMO = "https://library.wmo.int/idurl/4/35625"
 
 
+STAND_IN = rule_links.STAND_INS[WMO][0]
+# Trimmed from the page recorded 2026-12-17.
+STAND_IN_PAGE = (
+    b'<h3>Download from the WMO library</h3><p><a href="https://library.wmo.int/idurl/4/35625">'
+    b"<em>Manual on Codes</em></a><span>&nbsp;(WMO-No. 306),&nbsp;Volume I.2 &nbsp;[2025 edition]</span></p>"
+)
+
+
 class ChallengeTests(unittest.TestCase):
     def test_a_challenge_page_is_not_verified(self) -> None:
         fake = FakeFetch({"https://example.org/spec.html": WMO_CHALLENGE})
@@ -170,7 +178,7 @@ class ChallengeTests(unittest.TestCase):
         self.assertTrue(problems, problems)
 
     def test_an_allowed_link_is_reported_not_failed(self) -> None:
-        fake = FakeFetch({WMO: WMO_CHALLENGE})
+        fake = FakeFetch({WMO: WMO_CHALLENGE, "https://community.wmo.int/node/37103": rule_links.Response(200, "text/html", STAND_IN_PAGE)})
         notes: list[str] = []
         problems = rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, notes)
         self.assertEqual(problems, [])
@@ -190,6 +198,38 @@ class ChallengeTests(unittest.TestCase):
     def test_the_recorded_table_cites_every_allowed_link(self) -> None:
         recorded = json.loads(rule_links.TABLE.read_text(encoding="utf-8"))
         self.assertEqual(rule_links.allow_problems(recorded), [])
+
+
+class StandInTests(unittest.TestCase):
+    def check(self, page: rule_links.Response) -> list[str]:
+        fake = FakeFetch({WMO: WMO_CHALLENGE, STAND_IN: page})
+        return rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, [])
+
+    def test_a_page_that_still_links_the_record_confirms_it(self) -> None:
+        self.assertEqual(self.check(rule_links.Response(200, "text/html", STAND_IN_PAGE)), [])
+
+    def test_the_link_gone_fails(self) -> None:
+        page = STAND_IN_PAGE.replace(b"idurl/4/35625", b"idurl/4/99999")
+        problems = self.check(rule_links.Response(200, "text/html", page))
+        self.assertTrue(problems and "no longer links" in problems[0], problems)
+
+    def test_the_edition_changed_fails(self) -> None:
+        page = STAND_IN_PAGE.replace(b"2025", b"2023")
+        problems = self.check(rule_links.Response(200, "text/html", page))
+        self.assertTrue(problems and "no longer links" in problems[0], problems)
+
+    def test_an_unreachable_or_erroring_stand_in_fails(self) -> None:
+        self.assertTrue(self.check(rule_links.Response(404)))
+        fake = FakeFetch({WMO: WMO_CHALLENGE})
+        self.assertTrue(rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, []))
+
+    def test_a_stand_in_that_is_a_challenge_fails(self) -> None:
+        self.assertTrue(self.check(rule_links.Response(200, "text/html", WMO_CHALLENGE.body)))
+
+    def test_a_page_with_several_markers_matches_whatever_their_order(self) -> None:
+        page = rule_links.Response(200, "text/html", b"Just a moment... Verification in progress")
+        fake = FakeFetch({WMO: page, STAND_IN: rule_links.Response(200, "text/html", STAND_IN_PAGE)})
+        self.assertEqual(rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, []), [])
 
 
 class FetchTests(unittest.TestCase):
@@ -232,6 +272,9 @@ class FetchTests(unittest.TestCase):
 
     def test_an_html_body_is_read_without_an_anchor_to_find(self) -> None:
         self.assertEqual(self.run_fetch("text/html; charset=UTF-8", False).body, b"Verification in progress")
+
+    def test_a_body_with_no_content_type_is_read(self) -> None:
+        self.assertEqual(self.run_fetch("", False).body, b"Verification in progress")
 
     def test_a_pdf_body_is_not_read_without_an_anchor_to_find(self) -> None:
         self.assertEqual(self.run_fetch("application/pdf", False).body, b"")
