@@ -4287,7 +4287,7 @@ fn vectors_through(
     // points the way the *plane's* y increases, not the way the rows are
     // stored: the geometry states it, and the scan only where it cannot (#2197).
     let y_with_rows = source.placed().map_or(source.scan.j_positive, |geometry| {
-        geometry.y_ascends_with_row(source.scan)
+        y_ascends_with_row(geometry, source.scan)
     });
 
     // Each arrow to draw: where it starts, which way the flow points there,
@@ -4647,20 +4647,52 @@ fn grid_frame(
     (det.is_finite() && det != 0.0).then_some([along, down])
 }
 
+/// Whether the grid's `+y` runs from row `j` towards row `j + 1`: the
+/// direction a grid-relative `y` component is measured along (#2197).
+///
+/// CF's `y_wind` is "positive with increasing y", and GRIB's resolution flag
+/// puts u and v "in the direction of increasing x and y" (WMO Code table 3.3,
+/// bit 5). The geometry states that direction wherever it has a plane: `+y`
+/// runs with the rows when `plane_affine`'s `dy` is positive. A GRIB reader
+/// signs `dy` from the scanning mode, and a CF projected, WRF or GeoTIFF
+/// placement from its own coordinates, with no scanning mode beside it. A
+/// Gaussian grid's rows are not evenly spaced, so it has no `dy`, and answers
+/// from its first and last latitudes. Only a grid with neither, such as a
+/// lookup grid, falls back to the scan's `j_positive`, which a host reads
+/// from the cell centers there. A zero or non-finite step states nothing.
+///
+/// Reading the scan alone turned grid-relative arrows 180° on every CF
+/// projected and WRF grid whose `y` ascends: those read as north-down while
+/// their rows run up the plane.
+#[cfg(feature = "render")]
+fn y_ascends_with_row(geometry: &GridGeometry, scan: Scan) -> bool {
+    let step = match geometry {
+        GridGeometry::Gaussian(p) => Some(p.lat_last - p.lat_first),
+        _ => geometry.plane_affine().and_then(|affine| affine.dy),
+    };
+    match step {
+        Some(dy) if dy.is_finite() && dy != 0.0 => dy > 0.0,
+        _ => scan.j_positive,
+    }
+}
+
 /// The grid's own north at cell `(i, j)`: the bearing its `+y` runs along
 /// there, in radians clockwise from true north. `y_with_rows` says whether
-/// `+y` is the step to row `j + 1` ([`GridGeometry::y_ascends_with_row`]).
+/// `+y` is the step to row `j + 1` ([`y_ascends_with_row`]).
 ///
 /// Measured at the cell itself, both ways where it can be: the bearing to the
 /// `+y` neighbor and the reversed bearing to the `-y` one, averaged as unit
 /// vectors. A grid's column is a curve on the sphere, and a chord to one side
 /// leans off its tangent by about half the turn over one cell; the chords to
-/// the two sides lean opposite ways and cancel. On the last row the chord
-/// back to the row before is used, reversed, and still measured here: it used
-/// to be measured at the neighboring cell, which near a pole put the edge
-/// row's arrows 6° off on the CMC 60 km polar stereographic grid and 20° off
-/// on 1,000 km polar stereographic cells. A cell whose neighbor has no
-/// position has one side only. `None` when neither side gives a bearing.
+/// the two sides lean opposite ways and cancel. On an edge row only one side
+/// is there, and its chord is still measured here. The last row's used to be
+/// measured from the neighboring cell. Against the exact bearing of a polar
+/// stereographic grid's `+y` (its longitude less the orientation longitude),
+/// that put the last row 1.7° off on the CMC 60 km grid, and 10.6° and 17.5°
+/// off on two 1,000 km grids. Read here, the edge rows are within 0.1° on
+/// CMC's grid and 1.1° on the 1,000 km cells, and the rows inside within
+/// 0.02°. A cell whose neighbor has no position has one side only. `None`
+/// when neither side gives a bearing.
 #[cfg(feature = "render")]
 fn grid_north_at(
     at: &impl Fn(usize, usize) -> Option<(f64, f64)>,
@@ -8630,5 +8662,97 @@ mod field_summary_tests {
         assert_eq!((s.max_count, s.min_count), (1, 1));
         assert_eq!(s.max_at, point(0, 1, Some(-45.0), Some(0.0)));
         assert_eq!(s.min_at, point(1, 1, Some(-45.0), Some(-180.0)));
+    }
+}
+
+#[cfg(all(test, feature = "render"))]
+mod plus_y_tests {
+    use super::*;
+    use fieldglass_core::{GaussianParams, LambertParams, LatLonParams};
+
+    fn lambert(earth_radius_m: f64, dy_metres: f64) -> GridGeometry {
+        GridGeometry::Lambert(LambertParams {
+            earth_radius_m,
+            ni: 100,
+            nj: 80,
+            lat_first: 21.14,
+            lon_first: -122.72,
+            lad: 38.5,
+            lov: -97.5,
+            dx_metres: 3000.0,
+            dy_metres,
+            latin1: 38.5,
+            latin2: 38.5,
+        })
+    }
+
+    fn gaussian(lat_first: f64, lat_last: f64) -> GridGeometry {
+        GridGeometry::Gaussian(GaussianParams {
+            ni: 8,
+            nj: 4,
+            lat_first,
+            lon_first: 0.0,
+            lat_last,
+            lon_last: 315.0,
+            n_parallels: 2,
+        })
+    }
+
+    /// `+y` is read from the geometry wherever it states one, whatever the
+    /// scan says, and from the scan only where it does not (#2197).
+    #[test]
+    fn the_plus_y_row_is_the_geometrys_where_it_states_one() {
+        let up = Scan::new(false, true, false);
+        let down = Scan::north_down();
+        for scan in [up, down] {
+            // A planar grid: the sign of `dy`, which a CF projected or WRF
+            // placement states with a north-down scan beside it.
+            let radius = fieldglass_core::DEFAULT_EARTH_RADIUS_M;
+            assert!(
+                y_ascends_with_row(&lambert(radius, 3000.0), scan),
+                "{scan:?}"
+            );
+            assert!(
+                !y_ascends_with_row(&lambert(radius, -3000.0), scan),
+                "{scan:?}"
+            );
+            // Lat/lon: the corners, through the same `dy`.
+            let latlon = GridGeometry::LatLon(LatLonParams {
+                ni: 8,
+                nj: 4,
+                lat_first: 40.0,
+                lon_first: 0.0,
+                lat_last: -40.0,
+                lon_last: 315.0,
+            });
+            assert!(!y_ascends_with_row(&latlon, scan), "{scan:?}");
+            // Gaussian: no `dy`, so the first and last latitudes.
+            assert!(y_ascends_with_row(&gaussian(-80.0, 80.0), scan), "{scan:?}");
+            assert!(
+                !y_ascends_with_row(&gaussian(80.0, -80.0), scan),
+                "{scan:?}"
+            );
+            // No plane and no corners: the scan.
+            let unplaced = GridGeometry::Unsupported {
+                label: "source".to_string(),
+                declared: None,
+            };
+            assert_eq!(y_ascends_with_row(&unplaced, scan), scan.j_positive);
+            // Nor does a plane that places nothing (a zero radius) state one.
+            assert_eq!(
+                y_ascends_with_row(&lambert(0.0, 3000.0), scan),
+                scan.j_positive
+            );
+            // A single-row Gaussian grid has no order to state either, nor
+            // does one whose corner is not a number.
+            assert_eq!(
+                y_ascends_with_row(&gaussian(10.0, 10.0), scan),
+                scan.j_positive
+            );
+            assert_eq!(
+                y_ascends_with_row(&gaussian(f64::NAN, 10.0), scan),
+                scan.j_positive
+            );
+        }
     }
 }

@@ -12,12 +12,18 @@
 //! index runs the way its `y` does. Neither of the last two has a scanning
 //! mode, and a `y` that ascends, the usual order, drew every arrow 180° off.
 //!
-//! **The oracle shares no code with the renderer.** For each cell the test
-//! takes the `+y` neighbor from the file's own statement (the `y` coordinate,
-//! WRF's convention, or the scanning-mode bit it wrote itself), measures that
-//! neighbor's bearing from the cell's position with its own spherical formula,
-//! turns `(x_wind, y_wind)` through it to east and north, and draws those as an
-//! earth-relative pair. The grid-relative arrows must match them on screen.
+//! **What the oracle decides on its own, and what it shares.** For each cell
+//! the test takes the `+y` neighbor from the file's own statement (the `y`
+//! coordinate, WRF's convention, or the scanning-mode bit it wrote itself),
+//! measures bearings from the cell's position with its own spherical formula,
+//! turns `(x_wind, y_wind)` through the column's direction to east and north,
+//! and draws those as an earth-relative pair. The grid-relative arrows must
+//! match them on screen. It reads the column's direction the way the
+//! renderer does, from the chords to the two neighboring rows, so it pins
+//! which way `+y` runs and how the column is read, not the exact tangent.
+//! Against the exact bearing of a polar stereographic `+y` that reading is
+//! off by up to 1.1° on the edge rows of the 1,000 km `polar` and
+//! `polar_south_k` cells, and within 0.1° on the CMC grid.
 
 use fieldglass::render::{ARROW_VERTICES, VectorArrows, VectorOptions, vector_polylines};
 use fieldglass::{ComponentFrame, DecodeOptions, RenderOptions, Scan, Session, Source};
@@ -46,11 +52,10 @@ const WINDS: [(f64, f64); 3] = [(10.0, 0.0), (0.0, 10.0), (-6.0, -8.0)];
 
 /// How far, in degrees, a grid-relative arrow may point from the oracle's.
 ///
-/// Both read the column's direction at a cell from its two neighboring rows,
-/// so on these grids they agree to well under this. What it rules out, as
-/// measured here: a `+y` taken the wrong way (180° off), the last row read at
-/// the row before it (6.3° on the CMC grid, 20° on the 1,000 km `polar`
-/// cells), and a column read from one side only (1.6° on `polar`).
+/// Both read the column's direction at a cell from the same chords, so on
+/// these grids they agree to well under this. What it rules out: a `+y`
+/// taken the wrong way (180° off), and a column read from one side only, a
+/// one-sided chord drawn 1.6° from the oracle's arrow on `polar`.
 const TOLERANCE_DEG: f64 = 1.0;
 
 /// The initial bearing from `a` to `b`, both `(lat, lon)` in degrees, in
