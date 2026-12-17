@@ -46,6 +46,12 @@
 //! section 0 states it: a GRIB1 or BUFR (edition 2 and later) length in three
 //! octets at offset 4, a GRIB2 length in eight at offset 8.
 //!
+//! One space after a three-digit sequence number is accepted too. That is a
+//! repair, not the Manual: products stored from the US NOAAPORT feed, usually
+//! through Unidata's LDM, carry the starting line as `SOH CR CR LF 123 SP CR
+//! CR LF`, and eccodes opens them. No other spacing is read: not two spaces,
+//! and not a space after a five-digit or three-character number.
+//!
 //! A bulletin whose whole text is `NIL` is stepped over to the next one. That
 //! is a repair, not the Manual: `NIL` belongs after one station's index in an
 //! alphanumeric bulletin (Part II, 2.3.3.2.7), and a BUFR bulletin marks a
@@ -419,7 +425,12 @@ impl Bulletin {
                 Ok(_) => {}
                 Err(Stop::End) => return Err(Stop::End),
                 Err(Stop::Mismatch) => {
-                    cursor.class(3, u8::is_ascii_graphic)?;
+                    let number = cursor.class(3, u8::is_ascii_graphic)?;
+                    // NOAAPORT repair: one space may follow a number of
+                    // three digits, as in `\x01\r\r\n123 \r\r\n`.
+                    if number.iter().all(u8::is_ascii_digit) && cursor.peek()? == b' ' {
+                        cursor.at += 1;
+                    }
                 }
             }
         }
@@ -1084,6 +1095,54 @@ mod tests {
         ] {
             assert!(!may_start_gts_framing(prefix), "{prefix:?}");
         }
+    }
+
+    /// NOAAPORT's one space after a three-digit sequence number is read, for
+    /// GRIB and BUFR, behind an envelope or not, and in a `NIL` bulletin.
+    #[test]
+    fn noaaport_s_space_after_the_sequence_number_is_read() {
+        let heading = b"\x01\r\r\n123 \r\r\nHTXA50 KWBC 110000\r\r\n";
+        for (section_0, format) in [
+            (&b"GRIB\0\0\x08\x02"[..], Format::Grib2),
+            (b"GRIB\0\0\x08\x01", Format::Grib1),
+            (&BUFR_STUB[..], Format::Bufr),
+        ] {
+            let bytes = [&heading[..], section_0].concat();
+            assert_eq!(detect_from_bytes(&bytes), format);
+            // Every cut is Unknown, and none panics.
+            for len in 0..bytes.len() {
+                assert_eq!(detect_from_bytes(&bytes[..len]), Format::Unknown, "{len}");
+                assert!(may_start_gts_framing(&bytes[..len]), "{len}");
+            }
+            assert_eq!(detect_from_bytes(&enveloped("00", &bytes)), format);
+            let mut after_nil =
+                b"\x01\r\r\n122 \r\r\nISGD81 AMDN 110000\r\r\nNIL\r\r\n\x03".to_vec();
+            after_nil.extend_from_slice(&bytes);
+            assert_eq!(detect_from_bytes(&after_nil), format);
+        }
+    }
+
+    /// Nothing but that one space is added: two, a space after a five-digit
+    /// or three-character number, or a space with the text a bulletin.
+    #[test]
+    fn spacing_beyond_noaaport_s_one_space_is_unknown() {
+        for (name, line) in [
+            ("two spaces", &b"123  "[..]),
+            ("five digits", b"00123 "),
+            ("three characters", b"A/B "),
+            ("two digits and a letter", b"12A "),
+            ("tab", b"123\t"),
+            ("space before the number", b" 123"),
+            ("space and a line feed", b"123 \n"),
+        ] {
+            let mut bytes = b"\x01\r\r\n".to_vec();
+            bytes.extend_from_slice(line);
+            bytes.extend_from_slice(b"\r\r\nHTXA50 KWBC 110000\r\r\nGRIB\0\0\x08\x02");
+            assert_eq!(detect_from_bytes(&bytes), Format::Unknown, "{name}");
+        }
+        let mut text = b"\x01\r\r\n123 \r\r\nSMDL01 EDZW 110000\r\r\nAAXX 11001 GRIB".to_vec();
+        text.extend_from_slice(b"\0\0\x08\x02\r\r\n\x03");
+        assert_eq!(detect_from_bytes(&text), Format::Unknown);
     }
 
     /// Only a `NIL` bulletin is stepped over: a text bulletin, a NIL with no
