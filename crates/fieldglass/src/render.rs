@@ -77,7 +77,7 @@ use crate::error::Error;
 #[cfg(feature = "render")]
 mod points;
 #[cfg(feature = "render")]
-pub use points::{PointsMap, points_backdrop, points_map, points_overlay};
+pub use points::{PointsMap, points_map, points_overlay};
 
 // ---------------------------------------------------------------------------
 // The caller's request
