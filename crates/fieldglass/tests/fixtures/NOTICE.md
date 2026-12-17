@@ -957,8 +957,8 @@ and one of four longitudes each, drawn with a fixed seed, about 1.5 kB a
 center. The last two hold the cell centers of a regular latitude-longitude
 grid, row by row from the south, none on a pole, so every cell has a place
 of its own; each center repeats, and deflates to under half a bit a cell.
-The larger is 2048 cells past the 4 Mi cells the extension's looks read
-coordinates for (64 MiB at 16 bytes a cell).
+The larger is 2048 cells past the 4 Mi cells the extension's look beside a
+field reads coordinates for (64 MiB at 16 bytes a cell).
 
 The positions and values are synthetic. The GRIB2 headers kept are DWD's
 data: CC BY 4.0, "Source: Deutscher Wetterdienst". Modified as described.

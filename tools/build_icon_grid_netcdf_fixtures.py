@@ -20,7 +20,7 @@ the same grid:
 | `icon_grid_declares_64mi_cells.nc` | Crafted: NetCDF-4, ICON-D2's grid key with 64 Mi cells, one chunk of each center written (#2206) |
 | `icon_grid_4_by_4_places.nc` | Crafted: NetCDF-4, ICON-D2's grid key with 4096 cells in 16 places (#2206) |
 | `icon_grid_regular_512_by_512.nc` | NetCDF-4, ICON-D2's grid key with a regular 512 by 512 grid's 262,144 cells, each center deflated to under one bit a cell (#2206) |
-| `icon_grid_regular_2049_by_2048.nc` | The same for a 2049 by 2048 grid, 4,196,352 cells, just over what the extension's looks read into (#2206) |
+| `icon_grid_regular_2049_by_2048.nc` | The same for a 2049 by 2048 grid, 4,196,352 cells, just over what the extension's look beside a field reads into (#2206) |
 
 The GRIB2 messages keep §0, §1, §2 and §4 of DWD's ICON-D2 T_2M, CLAT and CLON
 (#1985; CC BY 4.0, "Source: Deutscher Wetterdienst"). §3 is template 3.101

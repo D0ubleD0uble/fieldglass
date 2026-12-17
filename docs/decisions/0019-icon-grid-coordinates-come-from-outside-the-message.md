@@ -243,12 +243,12 @@ half is decoded. So listing a crafted file costs at most about one
 ordinary decode of one coordinate message. A grid NetCDF file's centers
 can deflate to well under a bit a cell, as a regular grid's do, so what a
 file stores does not bound what reading it builds. A host that attaches a
-file nobody chose gives a limit on what the coordinates are read into, at
-16 bytes a point for the point count the matching field declares, and a
-grid past it is refused from the file's headers
-(`Session::attach_grid_source_within`; the extension's looks beside a field
-and through remembered files use 64 MiB, #2206). An attach the user asked
-for has no limit.
+file nobody chose gives a limit on what the coordinates are read into,
+budgeted at 16 bytes a point for the point count the matching field
+declares, and a grid past it is refused from the file's headers
+(`Session::attach_grid_source_within`; the extension's look beside a field
+uses 64 MiB, #2206). A file the user chose has no limit: one picked with
+Choose Grid File…, and one remembered from that choice.
 
 An attach that completes a grid's pair builds the index to check that the
 pair places the grid, and keeps it as the grid's placement, so the listing

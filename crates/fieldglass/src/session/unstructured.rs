@@ -764,9 +764,12 @@ impl Session {
     /// be read into more than `decoded_limit` bytes is refused before any of
     /// them is read (#2206).
     ///
-    /// What a read builds is 16 bytes a point, an `f64` for each half, for
-    /// the point count the grid's key declares, which is the count of the
-    /// field it matches. That is asked once the source's headers match a
+    /// The limit budgets 16 bytes a point, an `f64` for each half, for the
+    /// point count the grid's key declares, which is the count of the field
+    /// it matches. What the attach really peaks at is more: the values as
+    /// read, the coordinates kept and the index over them come to about 3.5
+    /// times that for a grid at the limit (223 to 227 MB for 4 Mi cells under
+    /// 64 MiB). That is asked once the source's headers match a
     /// field here, before its CLAT, CLON, `clat` or `clon` values are read,
     /// so a file that declares millions of cells costs its headers. A grid
     /// file can store its centers in far fewer bytes than that, as a

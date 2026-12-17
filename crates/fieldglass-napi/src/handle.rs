@@ -1268,9 +1268,9 @@ impl Handle {
     /// count the matching field declares: past that the file is refused from
     /// its headers, before any coordinate is read (#2206), since a file can
     /// store its coordinates in far fewer bytes than reading them builds. The
-    /// extension's looks for files nobody chose this time, beside a field or
-    /// remembered for its grid, set one, so such a file costs a bounded read
-    /// and a bounded decode; a file the user chooses has none.
+    /// extension's look through the files beside a field sets one, so a file
+    /// nobody chose costs a bounded read and a bounded decode; a file the
+    /// user chose, or one remembered from that choice, has none.
     ///
     /// Throws as `attachGrid` does, and with `code: "decode"` when the file
     /// can't be opened or read (missing, a folder, no permission, past

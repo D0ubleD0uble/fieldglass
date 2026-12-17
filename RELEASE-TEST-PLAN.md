@@ -2638,7 +2638,7 @@ sounding (it starts with a bulletin heading, so copy it from its first
   limit and holds the peak under 1 MiB, and places a regular grid whose
   centers deflate to under a bit a cell. The Electron test
   `icon-grid-files.test.ts` checks that a grid file over the limit is passed
-  over beside a field and when remembered, and placed when chosen.
+  over beside a field, and placed when chosen or remembered.
 
 - **#2207, an ICON field's grid files read once on open.** Speed, which a
   manual pass can't judge. Section 34's checks cover what is drawn. The

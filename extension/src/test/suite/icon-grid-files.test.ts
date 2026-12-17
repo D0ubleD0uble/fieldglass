@@ -48,7 +48,7 @@ const GRID_FILES = path.join(extensionPath(), "..", "crates", "fieldglass", "tes
 
 /** A regular 2049 by 2048 grid as a grid file on D2's grid key, 318 kB:
  *  4,196,352 cells, whose centers read into 2048 cells' worth more than the
- *  64 MiB the looks allow. */
+ *  64 MiB the look beside a field allows. */
 const OVER_LIMIT = { file: "icon_grid_regular_2049_by_2048.nc", points: 2049 * 2048 };
 
 /** D2's T_2M with §3's point count set to `points` and its values one
@@ -662,7 +662,7 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
     }
   });
 
-  test("a grid file whose centers read into more than the looks allow is passed over beside, and taken when chosen", async function () {
+  test("a grid file whose centers read into more than the look beside a field allows is passed over there, and taken when chosen", async function () {
     this.timeout(60_000);
     const p = await provider();
     const grid = Buffer.from(fs.readFileSync(path.join(GRID_FILES, OVER_LIMIT.file)));
@@ -682,7 +682,7 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
     }
   });
 
-  test("a remembered grid file whose centers read into more than the looks allow is not read on open", async function () {
+  test("a remembered grid file whose centers read into more than the look beside a field allows is read on open", async function () {
     this.timeout(60_000);
     const p = await provider();
     const fields = folder({ "t_2m.grib2": t2mOf(OVER_LIMIT.points) });
@@ -692,8 +692,9 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
     store(p).remember(key, [path.join(grids, "grid.nc")]);
     const editor = await openEditor(p, file);
     try {
-      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved");
-      assert.strictEqual(store(p).get(key), undefined, "passed over as a file that doesn't fit is");
+      // The user chose it, so it is read whatever it claims, and kept.
+      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "placed");
+      assert.deepStrictEqual(store(p).get(key), [path.join(grids, "grid.nc")]);
     } finally {
       editor.close();
       fs.rmSync(fields, { recursive: true, force: true });

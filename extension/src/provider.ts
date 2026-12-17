@@ -1233,7 +1233,7 @@ export class FieldglassEditorProvider
           }
           continue;
         }
-        const trial = tryGridFiles(native, document, files, SCAN_READ_LIMIT);
+        const trial = tryGridFiles(native, document, files);
         if (trial.placed.has(grid)) {
           for (const file of files) attachTracked(handle, file, grids);
         } else {
@@ -6159,19 +6159,17 @@ function attachTracked(handle: Handle, file: string, grids: DocumentGrids): void
 /** What attaching `files`, in order, to a fresh session over `document`
  *  does, without touching the document's own: the grids then placed, or the
  *  refusal of the first that didn't fit. The session decides; nothing here
- *  reads a refusal's words. `readLimit` is `attachGridFile`'s, for files
- *  nobody chose this time. */
+ *  reads a refusal's words. */
 function tryGridFiles(
   native: FieldglassNative,
   document: FieldglassDocument,
   files: readonly string[],
-  readLimit?: number,
 ): { placed: Set<string>; refused: unknown } {
   const scratch = native.open(document.bytes);
   try {
     for (const file of files) {
       try {
-        scratch.attachGridFile(file, readLimit);
+        scratch.attachGridFile(file);
       } catch (err) {
         return { placed: new Set(), refused: err ?? "refused" };
       }
@@ -6182,14 +6180,14 @@ function tryGridFiles(
   }
 }
 
-/** The most of one file the looks for files nobody chose this time, beside a
- *  field or remembered for its grid, read: 64 MiB, in all of its reads. That
- *  is room for a CLAT or CLON (586 kB for ICON-D2, a few MB for the global
- *  grid) and for the `clat` and `clon` of a grid NetCDF file up to the global
- *  R03B07 grid (2.9 million cells, 47 MB). A file that needs more, such as a
- *  CLAT followed by gigabytes of other bytes, which a GRIB2 search for the
- *  next message reads through, is passed over; Choose Grid File… reads a
- *  chosen file without a limit.
+/** The most of one file the look through a field's folder reads: 64 MiB, in
+ *  all of its reads. That is room for a CLAT or CLON (586 kB for ICON-D2, a
+ *  few MB for the global grid) and for the `clat` and `clon` of a grid
+ *  NetCDF file up to the global R03B07 grid (2.9 million cells, 47 MB). A
+ *  file that needs more, such as a CLAT followed by gigabytes of other bytes,
+ *  which a GRIB2 search for the next message reads through, is passed over
+ *  here. Choose Grid File… reads a chosen file without a limit, and so does
+ *  the look through the files remembered for a grid, which the user chose.
  *
  *  It is also the most the grid's coordinates are read into, at 8 bytes a
  *  value for each half: 4 Mi cells, again room for R03B07. A file can store
@@ -6282,12 +6280,12 @@ function gridFilesBeside(
   return { found, agree };
 }
 
-/** Attach the remembered `files` to `handle` in order, under the looks'
- *  limit, stopping at the first it refuses: whether it took them all. */
+/** Attach `files` to `handle` in order, stopping at the first it refuses:
+ *  whether it took them all. */
 function attachAll(handle: Handle, files: readonly string[]): boolean {
   for (const file of files) {
     try {
-      handle.attachGridFile(file, SCAN_READ_LIMIT);
+      handle.attachGridFile(file);
     } catch {
       return false;
     }
