@@ -226,7 +226,9 @@ fn coordinate_values(
         )));
     }
     let template = &msg.drs().template;
-    let coordinate = Coordinate::of(raw, packed_bits(template)).packed_to(packing_step(template));
+    let coordinate = Coordinate::of(raw, packed_bits(template));
+    let step = packing_step(template, coordinate.largest());
+    let coordinate = coordinate.packed_to(step);
     checked(
         coordinate,
         axis,
@@ -351,6 +353,11 @@ impl Coordinate {
         Some((point, self.values[k]))
     }
 
+    /// The largest magnitude of its values, 0 when it has none.
+    fn largest(&self) -> f64 {
+        self.values.iter().fold(0.0, |m, v| m.max(v.abs()))
+    }
+
     /// How many points have a value.
     fn len(&self) -> usize {
         self.values.len()
@@ -380,10 +387,12 @@ impl Coordinate {
 /// The most two coordinates of one grid may differ by and still agree, in
 /// degrees, whatever their packings' steps: a hundredth of a degree. That is
 /// more than one step of any 16-bit CLAT or CLON on the sphere (a CLON over
-/// 360° steps by 2^-7, 0.0078°, at most) and about half the smallest ICON
-/// cell DWD runs (ICON-D2's 2.1 km, 0.019°), so a packing coarser than it
-/// can't tell DWD's cells apart, and a crafted binary or decimal scale
-/// factor can't make every position agree.
+/// 360° steps by 2^-7, 0.0078°, at most) and about 60% of the smallest
+/// spacing between the cell centers of any grid DWD runs: ICON-D2's R19B07,
+/// whose 2.08 km is the square root of its mean cell area, has centers about
+/// 1.8 km, 0.016°, apart. A packing coarser than that can't tell DWD's cells
+/// apart, and a crafted binary or decimal scale factor can't make every
+/// position agree.
 const AGREEMENT_LIMIT_DEG: f64 = 0.01;
 
 /// Longitudes past this many degrees either way are no position on the
@@ -539,10 +548,21 @@ fn packed_bits(template: &fieldglass_grib2::DataRepresentationTemplate) -> Optio
 /// that map one integer of known scale to each value have it: simple,
 /// complex, with or without spatial differencing (whose differences are
 /// integers too), PNG, CCSDS, second-order, and JPEG 2000 when §5 says it is
-/// lossless. Every other packing states no bound, and is 0: its values are
-/// taken as stated. What a step allows is capped where it is used
+/// lossless.
+///
+/// IEEE floating point (§5.4) stores each value as it is, in the precision
+/// code table 5.7 names, so its step is the rounding of that type rather
+/// than of a packing. At 32 bits a value `v` lies within one unit in the
+/// last place of the double it was rounded or truncated from, at most
+/// `|v|·2^-23`, so the step is `largest·2^-23` for `largest` the largest
+/// magnitude among the values: tight to the coordinate (7e-6° for a CLAT that reaches 58°)
+/// where a fixed bound for any position, `360·2^-23`, would allow 4e-5°
+/// everywhere. 64-bit values are the doubles a grid file holds, and are 0.
+///
+/// Every other packing states no bound, and is 0: its values are taken as
+/// stated. What a step allows is capped where it is used
 /// ([`Coordinate::agrees_with`]), so a crafted `E` or `D` can't widen it.
-fn packing_step(template: &fieldglass_grib2::DataRepresentationTemplate) -> f64 {
+fn packing_step(template: &fieldglass_grib2::DataRepresentationTemplate, largest: f64) -> f64 {
     use fieldglass_core::unpacking::{binary_factor, decimal_factor};
     use fieldglass_grib2::DataRepresentationTemplate as T;
     let (e, d) = match template {
@@ -559,6 +579,8 @@ fn packing_step(template: &fieldglass_grib2::DataRepresentationTemplate) -> f64 
         T::Jpeg2000(t) if t.type_of_compression_used == 0 => {
             (t.binary_scale_factor, t.decimal_scale_factor)
         }
+        // Code table 5.7: 1 is 32-bit.
+        T::Ieee(t) if t.precision == 1 => return largest * f64::from(f32::EPSILON),
         _ => return 0.0,
     };
     binary_factor(e) * decimal_factor(d)
@@ -767,8 +789,8 @@ impl Session {
     /// the parts of the key that differ; when they hold one half of a grid
     /// twice; and when this session already has that half of that grid with
     /// other values: values that differ by more than the two packings store
-    /// them to, one step of each one's integers, or by more than 0.01° at
-    /// any point (#2208).
+    /// them to, one step of each one's stored integers or 32-bit floats, or
+    /// by more than 0.01° at any point (#2208).
     /// [`Error::Unsupported`] when the only coordinates in them are from a
     /// center other than DWD's, which for a grid file is its `centre`
     /// attribute, missing or not 78. [`Error::Decode`] when a coordinate
@@ -1516,19 +1538,14 @@ fn grid_file_values(
     )
 }
 
-/// A build with GRIB2 and no NetCDF reader still knows a grid file when it
-/// is handed one, and says which feature reads it (#1988).
-#[cfg(all(test, not(feature = "netcdf")))]
-mod netcdf_compiled_out {
-    use super::*;
-
+#[cfg(test)]
+mod one_point {
     /// A GRIB2 message of one point on a 1 by 1 lat/lon grid: eccodes' `GRIB2`
-    /// sample with `Ni` and `Nj` set to 1 and one value, 179 bytes. The grid
-    /// file is refused for its format before the session's messages are
-    /// asked anything, so any GRIB2 session will do. Written out here because
-    /// a published crate's library tests cannot read `tests/fixtures`, which
-    /// the package leaves out.
-    const ONE_POINT: [u8; 179] = [
+    /// sample with `Ni` and `Nj` set to 1 and one value, 179 bytes, in
+    /// simple packing (template 5.0). Written out here because a published
+    /// crate's library tests cannot read `tests/fixtures`, which the package
+    /// leaves out.
+    pub(super) const ONE_POINT: [u8; 179] = [
         0x47, 0x52, 0x49, 0x42, 0xff, 0xff, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0xb3, 0x00, 0x00, 0x00, 0x15, 0x01, 0x00, 0x62, 0x00, 0x00, 0x04, 0x00, 0x01, 0x07, 0xd7,
         0x03, 0x17, 0x0c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x48, 0x03, 0x00, 0x00, 0x00,
@@ -1542,6 +1559,17 @@ mod netcdf_compiled_out {
         0x00, 0x01, 0x00, 0x00, 0x3f, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x06, 0x06, 0xff, 0x00, 0x00, 0x00, 0x05, 0x07, 0x37, 0x37, 0x37, 0x37,
     ];
+}
+
+/// A build with GRIB2 and no NetCDF reader still knows a grid file when it
+/// is handed one, and says which feature reads it (#1988).
+#[cfg(all(test, not(feature = "netcdf")))]
+mod netcdf_compiled_out {
+    use super::*;
+
+    // The grid file is refused for its format before the session's
+    // messages are asked anything, so any GRIB2 session will do.
+    use super::one_point::ONE_POINT;
 
     #[test]
     fn a_grid_file_is_refused_naming_the_feature_that_reads_it() {
@@ -1607,9 +1635,122 @@ mod same_coordinate {
         // A step past the limit allows the limit.
         assert!(packed(2.0, 1.0).agrees_with(&exact(2.0 + 1.0 / 128.0)));
         assert!(!packed(2.0, 1.0).agrees_with(&exact(2.0 + 1.0 / 64.0)));
+        assert!(packed(2.0, 1.0).agrees_with(&exact(2.0099)));
+        assert!(!packed(2.0, 1.0).agrees_with(&exact(2.0101)));
         // At other points, the step does not help.
         let elsewhere = Coordinate::of(vec![None, Some(1.0), Some(2.0)], None);
         assert!(!packed(2.0, STEP).agrees_with(&elsewhere.packed_to(STEP)));
+    }
+}
+
+/// The step each §5 template gives, read from a real §5 by the GRIB2 reader
+/// (#2208).
+#[cfg(test)]
+mod packing_steps {
+    use super::one_point::ONE_POINT;
+    use super::packing_step;
+
+    /// `ONE_POINT` with its §5 replaced by template `number` and `payload`,
+    /// the octets from 12 on, and the template the reader parses from it.
+    fn template(number: u16, payload: &[u8]) -> fieldglass_grib2::DataRepresentationTemplate {
+        let at = |bytes: &[u8], section: u8| {
+            let mut s = 16;
+            while bytes[s + 4] != section {
+                s += u32::from_be_bytes(bytes[s..s + 4].try_into().expect("4")) as usize;
+            }
+            s
+        };
+        let s5 = at(&ONE_POINT, 5);
+        let s6 = at(&ONE_POINT, 6);
+        let mut section = Vec::new();
+        section.extend_from_slice(
+            &u32::try_from(11 + payload.len())
+                .expect("fits")
+                .to_be_bytes(),
+        );
+        section.push(5);
+        section.extend_from_slice(&1u32.to_be_bytes());
+        section.extend_from_slice(&number.to_be_bytes());
+        section.extend_from_slice(payload);
+        let mut bytes = [&ONE_POINT[..s5], &section, &ONE_POINT[s6..]].concat();
+        let total = bytes.len() as u64;
+        bytes[8..16].copy_from_slice(&total.to_be_bytes());
+        let reader = fieldglass_grib2::Grib2Reader::from_bytes(bytes).expect("parses");
+        reader.messages()[0].drs().template.clone()
+    }
+
+    /// `R` = 1.0, `E` = -3 and `D` = 1 (sign-magnitude), then `rest`.
+    fn scaled(rest: &[u8]) -> Vec<u8> {
+        let mut p = vec![0x3f, 0x80, 0, 0, 0x80, 3, 0, 1];
+        p.extend_from_slice(rest);
+        p
+    }
+
+    /// 2^-3 · 10^-1.
+    const STEP: f64 = 0.125 * 0.1;
+
+    #[test]
+    fn each_packing_of_scaled_integers_steps_by_one_integer() {
+        // §5.0: bits, type of values.
+        let simple = template(0, &scaled(&[16, 0]));
+        // §5.2: bits, type, group splitting, missing management, two
+        // missing substitutes, group count, reference and bits of the
+        // widths, of the lengths, the length increment and last length.
+        let complex_rest = [
+            16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+            0, 1, 0,
+        ];
+        let complex = template(2, &scaled(&complex_rest));
+        // §5.3: §5.2 then the order of spatial differencing and the extra
+        // descriptors' width.
+        let mut diff_rest = complex_rest.to_vec();
+        diff_rest.extend_from_slice(&[1, 2]);
+        let spatial = template(3, &scaled(&diff_rest));
+        // §5.41: bits, type.
+        let png = template(41, &scaled(&[16, 0]));
+        // §5.42: bits, type, CCSDS flags, block size, reference sample
+        // interval.
+        let ccsds = template(42, &scaled(&[16, 0, 14, 32, 0, 128]));
+        // §5.40: bits, type, lossless (0) or lossy (1), compression ratio.
+        let lossless = template(40, &scaled(&[16, 0, 0, 255]));
+        let lossy = template(40, &scaled(&[16, 0, 1, 10]));
+        // §5.50002: bits, type, first-order widths, group splitting, and
+        // the rest of the general-extended header.
+        let second = template(
+            50002,
+            &scaled(&[16, 0, 8, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]),
+        );
+        for (name, t) in [
+            ("simple", &simple),
+            ("complex", &complex),
+            ("spatial differencing", &spatial),
+            ("PNG", &png),
+            ("CCSDS", &ccsds),
+            ("lossless JPEG 2000", &lossless),
+            ("second-order", &second),
+        ] {
+            let step = packing_step(t, 90.0);
+            assert!((step - STEP).abs() < 1e-18, "{name}: {step} from {t:?}");
+        }
+        assert_eq!(
+            packing_step(&lossy, 90.0),
+            0.0,
+            "lossy JPEG 2000 states no bound"
+        );
+    }
+
+    /// IEEE floating point steps by its rounding: one unit in the last place
+    /// of a 32-bit float at the largest value, and nothing at 64 bits.
+    #[test]
+    fn ieee_values_step_by_the_rounding_of_their_type() {
+        let single = template(4, &[1]);
+        let double = template(4, &[2]);
+        assert_eq!(packing_step(&single, 90.0), 90.0 * 2f64.powi(-23));
+        assert_eq!(packing_step(&single, 0.0), 0.0);
+        assert_eq!(packing_step(&double, 90.0), 0.0);
+        // And a template that states no bound.
+        let run_length = template(200, &[8, 0, 0, 0, 0, 0]);
+        assert_eq!(packing_step(&run_length, 90.0), 0.0);
     }
 }
 
