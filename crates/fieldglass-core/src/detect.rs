@@ -45,7 +45,9 @@
 //! A bulletin whose text is `NIL`, as DWD sends for a bulletin with no
 //! reports, is stepped over to the next one. Anything else ends the search
 //! with [`Format::Unknown`]: a text bulletin, a heading out of shape, or a
-//! message whose first eight bytes don't fit in [`DETECT_WINDOW`].
+//! message whose first eight bytes don't fit in [`DETECT_WINDOW`]. A host
+//! that reads a short prefix first asks [`may_start_gts_framing`] whether
+//! reading that far could find one.
 //!
 //! [`detect_from_bytes`] looks at no more than the first [`DETECT_WINDOW`]
 //! bytes. A host that reads only the start of a file should pass at least
@@ -226,6 +228,30 @@ const ETX: u8 = 0x03;
 /// Alphabet No. 5 (Part II, 2.3.1 to 2.3.4).
 const CR_CR_LF: &[u8] = b"\r\r\n";
 
+/// Whether `prefix`, the first bytes of a file, may open with the WMO
+/// bulletin framing [`detect_from_bytes`] looks behind for a GRIB or BUFR
+/// message, as the [module docs](self) describe.
+///
+/// `false` when the bytes already break the first bulletin's length field,
+/// starting line or abbreviated heading; `true` when that framing is whole
+/// in them, or when they end before it does. So a `false` is final, and a
+/// host that detects from a short prefix first, as `Session::open_source`
+/// does from eight bytes, needs to read [`DETECT_WINDOW`] bytes only on a
+/// `true`. What follows the first heading, and so whether a message is found,
+/// is [`detect_from_bytes`]'s question.
+///
+/// ```
+/// use fieldglass_core::may_start_gts_framing;
+///
+/// assert!(may_start_gts_framing(b"ISMD01 E"));
+/// assert!(may_start_gts_framing(b"00000421"));
+/// assert!(!may_start_gts_framing(b"BBBBBBBB"));
+/// assert!(!may_start_gts_framing(b"\0\0\0\0\0\0\0\0"));
+/// ```
+pub fn may_start_gts_framing(prefix: &[u8]) -> bool {
+    !matches!(Bulletin::read(prefix, 0), Err(Stop::Mismatch))
+}
+
 /// The format of the first GRIB or BUFR message behind GTS bulletin framing
 /// at the start of `window`, as the [module docs](self) describe; `Unknown`
 /// when the framing is out of shape or its first message is neither.
@@ -236,17 +262,31 @@ const CR_CR_LF: &[u8] = b"\r\r\n";
 fn behind_gts_framing(window: &[u8]) -> Format {
     let mut at = 0;
     loop {
-        let Some(bulletin) = Bulletin::read(window, at) else {
+        let Ok(bulletin) = Bulletin::read(window, at) else {
             return Format::Unknown;
         };
         if let Some(format) = wmo_message(&window[bulletin.text..]) {
             return format;
         }
         match bulletin.after_nil(window) {
-            Some(next) => at = next,
-            None => return Format::Unknown,
+            Ok(next) => at = next,
+            Err(_) => return Format::Unknown,
         }
     }
+}
+
+/// Why the framing stopped being read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// The bytes are not the framing.
+    Mismatch,
+    /// The bytes ran out before they said either way.
+    End,
+}
+
+/// `Ok` when `holds`, else a mismatch.
+fn ensure(holds: bool) -> Result<(), Stop> {
+    if holds { Ok(()) } else { Err(Stop::Mismatch) }
 }
 
 /// Where one GTS bulletin's text starts, and what framed it.
@@ -261,9 +301,9 @@ struct Bulletin {
 }
 
 impl Bulletin {
-    /// The bulletin framed at `window[at..]`, or `None` if the bytes there
-    /// are not GTS framing.
-    fn read(window: &[u8], at: usize) -> Option<Self> {
+    /// The bulletin framed at `window[at..]`: a mismatch if the bytes there
+    /// are not GTS framing, the end if they stop inside it.
+    fn read(window: &[u8], at: usize) -> Result<Self, Stop> {
         let mut cursor = Cursor { window, at };
         // Attachment II-15: "Each message should be preceded by an 8 octet
         // message length field (8 ASCII characters)" and a two-character
@@ -275,45 +315,51 @@ impl Bulletin {
         // LF, through the end of the message.
         let mut end = None;
         let mut expect_starting_line = None;
-        if let Some(length) = cursor.digits(8) {
-            expect_starting_line = Some(match cursor.take(2)? {
-                b"00" | b"AN" | b"BI" | b"FX" => true,
-                b"01" => false,
-                _ => return None,
-            });
-            end = Some(cursor.at.checked_add(usize::try_from(length).ok()?)?);
+        match cursor.digits(8) {
+            Ok(length) => {
+                expect_starting_line = Some(match cursor.take(2)? {
+                    b"00" | b"AN" | b"BI" | b"FX" => true,
+                    b"01" => false,
+                    _ => return Err(Stop::Mismatch),
+                });
+                let length = usize::try_from(length).map_err(|_| Stop::Mismatch)?;
+                end = Some(cursor.at.checked_add(length).ok_or(Stop::Mismatch)?);
+            }
+            Err(Stop::End) => return Err(Stop::End),
+            Err(Stop::Mismatch) => {}
         }
         // 2.3.1.1: SOH CR CR LF nnn. The number is three digits, or "a
         // fixed combination of three characters" by agreement, or five
         // digits on a fast circuit (2.3.1.2).
-        let starting_line = cursor.peek() == Some(SOH);
+        let starting_line = cursor.peek()? == SOH;
         if expect_starting_line.is_some_and(|expected| expected != starting_line) {
-            return None;
+            return Err(Stop::Mismatch);
         }
         if starting_line {
             cursor.at += 1;
             cursor.line_end()?;
-            if cursor.digits(5).is_none() {
-                cursor
-                    .take(3)?
-                    .iter()
-                    .all(u8::is_ascii_graphic)
-                    .then_some(())?;
+            match cursor.digits(5) {
+                Ok(_) => {}
+                Err(Stop::End) => return Err(Stop::End),
+                Err(Stop::Mismatch) => {
+                    cursor.class(3, u8::is_ascii_graphic)?;
+                }
             }
         }
         // 2.3.2.1: the abbreviated heading starts on a new line. A file of
         // bulletins with no starting line may begin with that line end or
         // with the heading itself.
-        if cursor.rest().starts_with(CR_CR_LF) {
-            cursor.at += CR_CR_LF.len();
-        } else if starting_line {
-            return None;
+        match cursor.line_end() {
+            Ok(()) => {}
+            Err(Stop::End) => return Err(Stop::End),
+            Err(Stop::Mismatch) if starting_line => return Err(Stop::Mismatch),
+            Err(Stop::Mismatch) => {}
         }
         cursor.heading()?;
         // 2.3.3.3.1: a binary bulletin's text starts with CR CR LF and then
         // the code indicator, `GRIB` or `BUFR`.
         cursor.line_end()?;
-        Some(Bulletin {
+        Ok(Bulletin {
             text: cursor.at,
             starting_line,
             end,
@@ -323,25 +369,25 @@ impl Bulletin {
     /// Where the next bulletin starts, if this one's text is `NIL`: the
     /// word, a line end, and the end-of-message signal's ETX when a starting
     /// line opened it (2.3.4). A length field must agree with that end.
-    fn after_nil(&self, window: &[u8]) -> Option<usize> {
+    fn after_nil(&self, window: &[u8]) -> Result<usize, Stop> {
         let mut cursor = Cursor {
             window,
             at: self.text,
         };
-        (cursor.take(3)? == b"NIL").then_some(())?;
+        cursor.literal(b"NIL")?;
         cursor.line_end()?;
         if self.starting_line {
             cursor.byte(ETX)?;
         }
         match self.end {
-            Some(end) if end != cursor.at => None,
-            _ => Some(cursor.at),
+            Some(end) if end != cursor.at => Err(Stop::Mismatch),
+            _ => Ok(cursor.at),
         }
     }
 }
 
-/// A read position in the detection window. Every step is checked, so
-/// framing cut off by the window's end is `None`, not a panic.
+/// A read position in the bytes being read. Every step is checked, so
+/// framing cut off by their end is [`Stop::End`], not a panic.
 struct Cursor<'a> {
     window: &'a [u8],
     at: usize,
@@ -352,46 +398,64 @@ impl<'a> Cursor<'a> {
         self.window.get(self.at..).unwrap_or_default()
     }
 
-    fn peek(&self) -> Option<u8> {
-        self.window.get(self.at).copied()
+    fn peek(&self) -> Result<u8, Stop> {
+        self.window.get(self.at).copied().ok_or(Stop::End)
     }
 
     /// The next `n` bytes, moving past them.
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let bytes = self.window.get(self.at..self.at.checked_add(n)?)?;
-        self.at += n;
-        Some(bytes)
+    fn take(&mut self, n: usize) -> Result<&'a [u8], Stop> {
+        let to = self.at.checked_add(n).ok_or(Stop::Mismatch)?;
+        let bytes = self.window.get(self.at..to).ok_or(Stop::End)?;
+        self.at = to;
+        Ok(bytes)
     }
 
-    /// `n` ASCII digits as a number, moving past them. Nothing moves when
-    /// they are not all digits.
-    fn digits(&mut self, n: usize) -> Option<u64> {
-        let bytes = self.window.get(self.at..self.at.checked_add(n)?)?;
-        if !bytes.iter().all(u8::is_ascii_digit) {
-            return None;
+    /// The next `n` bytes, each of them `ok`, moving past them. A byte that
+    /// isn't is a mismatch even when fewer than `n` are left, and nothing
+    /// moves unless all `n` are there.
+    fn class(&mut self, n: usize, ok: fn(&u8) -> bool) -> Result<&'a [u8], Stop> {
+        let rest = self.rest();
+        let there = &rest[..n.min(rest.len())];
+        ensure(there.iter().all(ok))?;
+        if there.len() < n {
+            return Err(Stop::End);
         }
         self.at += n;
-        Some(
-            bytes
-                .iter()
-                .fold(0, |acc, d| acc * 10 + u64::from(d - b'0')),
-        )
+        Ok(there)
+    }
+
+    /// `n` ASCII digits as a number, moving past them.
+    fn digits(&mut self, n: usize) -> Result<u64, Stop> {
+        Ok(self
+            .class(n, u8::is_ascii_digit)?
+            .iter()
+            .fold(0, |acc, d| acc * 10 + u64::from(d - b'0')))
     }
 
     /// `n` uppercase letters, moving past them.
-    fn letters(&mut self, n: usize) -> Option<()> {
-        self.take(n)?
-            .iter()
-            .all(u8::is_ascii_uppercase)
-            .then_some(())
+    fn letters(&mut self, n: usize) -> Result<(), Stop> {
+        self.class(n, u8::is_ascii_uppercase).map(drop)
     }
 
-    fn byte(&mut self, b: u8) -> Option<()> {
-        (self.take(1)? == [b]).then_some(())
+    /// Exactly `expected`, moving past it; a mismatch as soon as a byte
+    /// differs, the end if the bytes stop inside it.
+    fn literal(&mut self, expected: &[u8]) -> Result<(), Stop> {
+        let rest = self.rest();
+        let there = &rest[..expected.len().min(rest.len())];
+        ensure(expected.starts_with(there))?;
+        if there.len() < expected.len() {
+            return Err(Stop::End);
+        }
+        self.at += expected.len();
+        Ok(())
     }
 
-    fn line_end(&mut self) -> Option<()> {
-        (self.take(CR_CR_LF.len())? == CR_CR_LF).then_some(())
+    fn byte(&mut self, b: u8) -> Result<(), Stop> {
+        self.literal(&[b])
+    }
+
+    fn line_end(&mut self) -> Result<(), Stop> {
+        self.literal(CR_CR_LF)
     }
 
     /// 2.3.2.1: `T1T2A1A2ii SP CCCC SP YYGGgg (SP BBB)`. T1T2A1A2 are
@@ -399,7 +463,7 @@ impl<'a> Cursor<'a> {
     /// four-letter location indicator, YYGGgg a day of the month and a time
     /// in UTC, and BBB a three-letter indicator (RRx, CCx, AAx, or Pxx for a
     /// segment). Stops before the heading's line end.
-    fn heading(&mut self) -> Option<()> {
+    fn heading(&mut self) -> Result<(), Stop> {
         self.letters(4)?;
         self.digits(2)?;
         self.byte(b' ')?;
@@ -408,14 +472,12 @@ impl<'a> Cursor<'a> {
         let day = self.digits(2)?;
         let hour = self.digits(2)?;
         let minute = self.digits(2)?;
-        if !((1..=31).contains(&day) && hour <= 23 && minute <= 59) {
-            return None;
-        }
-        if self.peek() == Some(b' ') {
+        ensure((1..=31).contains(&day) && hour <= 23 && minute <= 59)?;
+        if self.peek()? == b' ' {
             self.at += 1;
             self.letters(3)?;
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -921,6 +983,31 @@ mod tests {
                 Format::Unknown,
                 "{name}"
             );
+        }
+    }
+
+    /// Every cut of real framing may still be framing; bytes that already
+    /// break it are not, however short.
+    #[test]
+    fn a_prefix_says_whether_framing_may_follow() {
+        for len in 0..=DWD_SYNOP_HEAD.len() {
+            assert!(may_start_gts_framing(&DWD_SYNOP_HEAD[..len]), "{len}");
+        }
+        let heading = then_bufr(b"ISMD01 EDZW 110000 RRA\r\r\n");
+        for len in 0..=heading.len() {
+            assert!(may_start_gts_framing(&heading[..len]), "{len}");
+        }
+        for prefix in [
+            &b"BBBBBBBB"[..],
+            b"\0\0\0\0\0\0\0\0",
+            b"GRIB\0\0\0\x09",
+            b"CDF\x01\0\0\0\0",
+            b"0000042102",
+            b"\x01ISMD01",
+            b"ISMD0A",
+            b"\r\n",
+        ] {
+            assert!(!may_start_gts_framing(prefix), "{prefix:?}");
         }
     }
 

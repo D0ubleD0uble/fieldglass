@@ -1120,8 +1120,9 @@ const DETECT_PREFIX: usize = 8;
 /// source shorter than that says "no container" instead of "short read". An
 /// HDF5 signature after a userblock (#936) is past the prefix. Its offsets
 /// are a fixed handful, so this is a few small reads, not a scan. A file that
-/// is none of those has its first `DETECT_WINDOW` bytes read once, for a
-/// GRIB or BUFR message behind a WMO bulletin heading (#1998).
+/// is none of those, and whose eight bytes may start WMO bulletin framing
+/// (`may_start_gts_framing`), has its first `DETECT_WINDOW` bytes read once,
+/// for a GRIB or BUFR message behind it (#1998).
 #[cfg(any(
     feature = "grib1",
     feature = "grib2",
@@ -1132,6 +1133,7 @@ const DETECT_PREFIX: usize = 8;
 fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
     let head = read_head(source, 0, DETECT_PREFIX)?;
     let format = detect_from_bytes(&head);
+    let framed = fieldglass_core::may_start_gts_framing(&head);
     drop(head);
     if format != CoreFormat::Unknown {
         return Ok(format);
@@ -1140,8 +1142,12 @@ fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
         return Ok(CoreFormat::NetCdf);
     }
     // A GRIB or BUFR message behind WMO bulletin framing (#1998) is only
-    // found by reading the whole window detection looks at. Only a file
-    // that is nothing else by now pays for that read.
+    // found by reading the whole window detection looks at, so only a file
+    // that is nothing else and whose first bytes may be that framing pays
+    // for the read.
+    if !framed {
+        return Ok(CoreFormat::Unknown);
+    }
     let window = read_head(source, 0, fieldglass_core::DETECT_WINDOW)?;
     Ok(detect_from_bytes(&window))
 }
@@ -3321,9 +3327,10 @@ impl Session {
     /// The format is detected from the first eight bytes, which is all
     /// [`detect_from_bytes`] needs to tell a GRIB edition or a classic NetCDF
     /// file; an HDF5 signature after a userblock is looked for at the few
-    /// offsets it may sit at. Only when none of those match are the first
+    /// offsets it may sit at. Only when none of those match, and the eight
+    /// bytes may start WMO bulletin framing, are the first
     /// [`DETECT_WINDOW`](fieldglass_core::DETECT_WINDOW) bytes read, for a
-    /// GRIB or BUFR message behind a WMO bulletin heading. Opening costs those
+    /// GRIB or BUFR message behind a bulletin heading. Opening costs those
     /// small reads and not the file.
     ///
     /// # Files, not stores
