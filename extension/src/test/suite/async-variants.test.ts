@@ -137,8 +137,10 @@ suite("The *Async methods on the real addon (#1085)", function () {
     const netcdf = native.open(fixture("ersst_v5_187001_cdf1.nc"));
     try {
       const sst = netcdf.variables()[0];
-      const slice = { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: [0, 0, 0, 0] };
-      const line = { variable: sst.index, alongDim: 3, sliceIndices: [0, 0, 0, 0] };
+      const held = (skip: number[]) =>
+        Object.fromEntries(sst.dims.filter((_, i) => !skip.includes(i)).map((d) => [d.name, { index: 0 }]));
+      const slice = { variable: sst.index, yDim: 2, xDim: 3, selection: held([2, 3]) };
+      const line = { variable: sst.index, alongDim: 3, selection: held([3]) };
       const combined: CombinedLines = { a: line, b: line, op: "a_minus_b", readB: "along" };
       const pair = { u: 0, v: 0, spacing: 8, componentFrame: "grid_relative" } as unknown as VectorPair;
       const lines = { latlon: Float64Array.of(40, -100, 45, -90, 50, -80), ringLengths: Uint32Array.of(3) };
@@ -306,7 +308,7 @@ suite("The *Async methods on the real addon (#1085)", function () {
       const refusals: [() => unknown, () => Promise<unknown>][] = [
         [() => grib.renderGrid(99, QUICK), () => grib.renderGridAsync(99, QUICK)],
         [() => grib.decode(0, { dType: "f32" } as never), () => grib.decodeAsync(0, { dType: "f32" } as never)],
-        [() => grib.decodeSlice({ variable: 0, yDim: 0, xDim: 1, sliceIndices: [0, 0] }), () => grib.decodeSliceAsync({ variable: 0, yDim: 0, xDim: 1, sliceIndices: [0, 0] })],
+        [() => grib.decodeSlice({ variable: 0, yDim: 0, xDim: 1, selection: {} }), () => grib.decodeSliceAsync({ variable: 0, yDim: 0, xDim: 1, selection: {} })],
         [() => grib.exportCsv(0, "matirx" as "matrix"), () => grib.exportCsvAsync(0, "matirx" as "matrix")],
         [() => grib.renderGrid(0, { projection: "nope" } as never), () => grib.renderGridAsync(0, { projection: "nope" } as never)],
       ];

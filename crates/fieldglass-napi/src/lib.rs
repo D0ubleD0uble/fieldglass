@@ -967,7 +967,7 @@ pub fn colormaps() -> Vec<ColormapInfo> {
             name: c.name().to_string(),
             label: c.label().to_string(),
             kind: c.kind().as_str().to_string(),
-            stops: c.css_stops(COLORMAP_STOPS, false),
+            stops: c.css_stops(COLORMAP_STOPS, fieldglass::RampOrder::Forward),
         })
         .collect()
 }
@@ -1005,7 +1005,7 @@ fn compile_color_table(text: &str) -> Result<ParsedColorTable, RenderError> {
     let table = fieldglass::parse_cpt(text).map_err(|e| Error::invalid_option(e.to_string()))?;
     let colormap = table.to_colormap("imported", "Imported");
     Ok(ParsedColorTable {
-        stops: colormap.css_stops(COLORMAP_STOPS, false),
+        stops: colormap.css_stops(COLORMAP_STOPS, fieldglass::RampOrder::Forward),
         table: table.lut().to_vec(),
         slices: u32::try_from(table.slice_count()).unwrap_or(u32::MAX),
     })
@@ -2919,10 +2919,11 @@ fn plane_key(variable: usize, y_dim: usize, x_dim: usize, slice_indices: &[u32])
 #[derive(Debug)]
 pub struct ZarrStore {
     session: fieldglass::Session,
-    /// Each variable's index, name and `units`, from `Session::variables`:
-    /// what a kept slice is labeled with. Listed once, when the first slice
-    /// is read, since a store's listing asks which coordinate chunks exist.
-    names: std::sync::OnceLock<Vec<(u32, String, Option<String>)>>,
+    /// Each variable's index, name, `units` and axes, from
+    /// `Session::variables`: what a kept slice is labeled with, and the axes
+    /// its steps are named on (#1075). Listed once, when the first slice is
+    /// read, since a store's listing asks which coordinate chunks exist.
+    names: std::sync::OnceLock<Vec<Listed>>,
     /// The last warp's pixel-to-cell map (#1233), as the other handles keep.
     warps: fieldglass::WarpMemo,
     /// The last few slices decoded (#1273), as a GRIB handle keeps its
@@ -2934,6 +2935,9 @@ pub struct ZarrStore {
     #[cfg(test)]
     decodes: std::sync::atomic::AtomicU64,
 }
+
+/// A variable as a store handle keeps it: its index, name, `units` and axes.
+type Listed = (u32, String, Option<String>, Vec<fieldglass::DimensionInfo>);
 
 /// One decoded slice, kept whole: its values in the shape every display
 /// reads, and the placement with its geometry shared, so the warp memo
@@ -3246,8 +3250,9 @@ impl ZarrStore {
         component_frame: Option<fieldglass::ComponentFrame>,
     ) -> Result<ProjectedVectors, RenderError> {
         let read = |s: &fieldglass::SliceRequest| {
-            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &s.slice_indices);
-            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &s.slice_indices)
+            let at = self.held(s)?;
+            let key = Self::slice_key(s.variable, s.y_dim, s.x_dim, &at);
+            self.slice_keyed(key, s.variable, s.y_dim, s.x_dim, &at)
         };
         let (su, sv) = (read(u)?, read(v)?);
         // Two grids are the more basic mismatch, so they are named first, as
@@ -3420,19 +3425,47 @@ impl ZarrStore {
     }
 
     /// One line through a variable, its values along `along_dim` with every
-    /// other axis held at `slice_indices`, read through this handle's
-    /// session (#172).
+    /// other axis held where `selection` says, read through this handle's
+    /// session (#172, #1075).
     pub(crate) fn line(
         &self,
         variable_index: u32,
         along_dim: u32,
-        slice_indices: Vec<u32>,
+        selection: &fieldglass::Selection,
         options: &fieldglass::DecodeOptions,
     ) -> Result<LineResult, RenderError> {
         Ok(self
             .session
-            .decode_line(variable_index, along_dim, &slice_indices, options)?
+            .decode_line(variable_index, along_dim, selection, options)?
             .into())
+    }
+
+    /// The steps a slice request's selection holds its variable at: one index
+    /// per axis, the two drawn ones `0`, as the slice calls below take them
+    /// and key their memo by (#1075). A step picked by its index and the same
+    /// step picked by its coordinate value are one slice.
+    pub(crate) fn held(&self, s: &fieldglass::SliceRequest) -> Result<Vec<u32>, RenderError> {
+        self.session
+            .resolve_selection(s.variable, &[s.y_dim, s.x_dim], &s.selection)
+            .into_refusal()
+    }
+
+    /// `indices` as the selection the session reads a slice at: the inverse
+    /// of [`Self::held`], over the variable's axes as the listing names
+    /// them.
+    fn selection_at(
+        &self,
+        variable_index: u32,
+        y_dim: u32,
+        x_dim: u32,
+        indices: &[u32],
+    ) -> Result<fieldglass::Selection, RenderError> {
+        // A variable the listing lacks is the session's to refuse, in its
+        // words, so it is handed an empty selection.
+        let Some(listed) = self.listed().iter().find(|v| v.0 == variable_index) else {
+            return Ok(fieldglass::Selection::new());
+        };
+        fieldglass::Selection::from_indices(&listed.3, &[y_dim, x_dim], indices).into_refusal()
     }
 
     /// One line through a combined map — `Session::decode_line_combined`,
@@ -3463,7 +3496,7 @@ impl ZarrStore {
             request.variable,
             request.y_dim,
             request.x_dim,
-            &request.slice_indices,
+            &request.selection,
             options,
         )?;
         decoded_from_field(field)
@@ -3537,9 +3570,9 @@ impl ZarrStore {
             a.variable,
             a.y_dim,
             a.x_dim,
-            &a.slice_indices,
+            &self.held(a)?,
             b.variable,
-            &b.slice_indices,
+            &self.held(b)?,
             op,
         )?;
         fieldglass::render::zonal_mean(
@@ -3608,9 +3641,10 @@ impl ZarrStore {
         if let Some(hit) = PinnedLru::locked(&self.slices).get(&key) {
             return Ok(hit);
         }
+        let at = self.selection_at(variable_index, y_dim, x_dim, slice_indices)?;
         let values = self
             .session
-            .decode_slice_cells(variable_index, y_dim, x_dim, slice_indices)
+            .decode_slice_cells(variable_index, y_dim, x_dim, &at)
             .into_refusal()?;
         // A memo hit by now: the read above placed the slice.
         let placement = self.place(variable_index, y_dim, x_dim)?;
@@ -3713,19 +3747,23 @@ impl ZarrStore {
     /// `Session::decode_slice` would state them on its field. `None` for an
     /// index past the list, which the read before this has already refused.
     fn named(&self, variable_index: u32) -> (Option<String>, Option<String>) {
-        self.names
-            .get_or_init(|| {
-                self.session
-                    .variables()
-                    .into_iter()
-                    .map(|v| (v.index, v.name, v.units))
-                    .collect()
-            })
+        self.listed()
             .iter()
             .find(|(index, ..)| *index == variable_index)
-            .map_or((None, None), |(_, name, units)| {
+            .map_or((None, None), |(_, name, units, _)| {
                 (Some(name.clone()), units.clone())
             })
+    }
+
+    /// Each variable's index, name, `units` and axes, listed once.
+    fn listed(&self) -> &[Listed] {
+        self.names.get_or_init(|| {
+            self.session
+                .variables()
+                .into_iter()
+                .map(|v| (v.index, v.name, v.units, v.dims))
+                .collect()
+        })
     }
 
     /// Where one slice sits, without decoding it.
@@ -4312,7 +4350,7 @@ fn render_over(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale.is_logarithmic(),
+        resolved.scale,
     )?;
     let Projected {
         values,
@@ -4337,23 +4375,25 @@ fn render_over(
         ))
         .into());
     }
-    let flip_y = if resolved.paints_the_source() {
-        source
-            .scan
-            .flips_source_rows(resolved.orientation.is_flipped())
+    let rows = if resolved.paints_the_source() {
+        source.scan.source_rows(resolved.orientation.rows())
     } else {
-        resolved.orientation.is_flipped()
+        resolved.orientation.rows()
     };
 
     let (paint_min, paint_max) = range.paint_domain();
     let (rgba, counts) = fieldglass::Palette::build(
         &resolved.colormap,
-        resolved.reverse_colormap,
+        if resolved.reverse_colormap {
+            fieldglass::RampOrder::Reversed
+        } else {
+            fieldglass::RampOrder::Forward
+        },
         paint_min,
         paint_max,
         resolved.scale,
     )
-    .paint_counted(&values, Some(&mask), width, height, flip_y);
+    .paint_counted(&values, Some(&mask), width, height, rows);
     // `Palette::paint` answers an empty buffer for a raster whose byte count
     // this target cannot address, so a `RenderedGrid` could otherwise carry
     // dimensions with no pixels behind them — and `new ImageData(rgba, width,
@@ -4531,7 +4571,7 @@ struct Placed {
     /// Raster rows.
     nj: u32,
     /// The storage order the display consults — only
-    /// `Scan::flips_source_rows` and the combine gate read it.
+    /// `Scan::source_rows` and the combine gate read it.
     scan: Scan,
     /// What the picker caption calls the family: the name the file declares,
     /// which the geometry deliberately collapses (a reduced grid arrives as its
@@ -5071,7 +5111,10 @@ mod color_table_tests {
         let resolved = ResolvedOptions::parse(&engine_options(&o).expect("the options read"))
             .expect("the table resolves");
         assert_eq!(
-            resolved.colormap.lut(false).as_slice(),
+            resolved
+                .colormap
+                .lut(fieldglass::RampOrder::Forward)
+                .as_slice(),
             parsed.table.as_slice()
         );
     }
@@ -5755,7 +5798,12 @@ mod overlay_projection_tests {
             global_latlon(Scan::new(false, j_scans_positive, false))
                 .source()
                 .scan
-                .flips_source_rows(toggle)
+                .source_rows(if toggle {
+                    fieldglass::RowOrder::Reversed
+                } else {
+                    fieldglass::RowOrder::AsGiven
+                })
+                .is_reversed()
         };
 
         // North→south scan (jScansPositively = 0): row 0 is already north, so
@@ -5966,8 +6014,8 @@ mod zarr_handle_tests {
                 .unwrap_or_else(|e| panic!("{folder} draws: {e}"));
             // And an error quotes it, rather than an empty pair of quotes.
             let e = handle
-                .render_slice(0, 0, 1, vec![], opts())
-                .expect_err("too few indices");
+                .render_slice(0, 0, 0, vec![0, 0], opts())
+                .expect_err("one axis twice");
             assert!(
                 e.to_string().contains(&fieldglass::quoted(name)),
                 "{folder}: {e}"
@@ -8804,7 +8852,10 @@ mod planar_geolocation_tests {
             runs.seg_lengths.iter().all(|&n| n == 2),
             "each contour segment projects as its own two-vertex run"
         );
-        let flip = placed.scan.flips_source_rows(false);
+        let flip = placed
+            .scan
+            .source_rows(fieldglass::RowOrder::AsGiven)
+            .is_reversed();
         let pixel_of = |(fi, fj): (f64, f64)| {
             let row = if flip { (nj - 1) as f64 - fj } else { fj };
             (fi + 0.5, row + 0.5)
@@ -9704,7 +9755,18 @@ mod curvilinear_render_tests {
         // which numbers the variables as this handle does (#1807).
         let session = fieldglass::Session::open(SWATH.to_vec()).expect("opens");
         let field = session
-            .decode_slice(index, y, x, &indices, &fieldglass::DecodeOptions::default())
+            .decode_slice(
+                index,
+                y,
+                x,
+                &fieldglass::Selection::from_indices(
+                    &session.variables()[index as usize].dims,
+                    &[y, x],
+                    &indices,
+                )
+                .expect("one index per axis"),
+                &fieldglass::DecodeOptions::default(),
+            )
             .expect("decodes");
         let placed = session.place_slice(index, y, x).expect("places");
         let values = field_values(&field);
@@ -9983,7 +10045,13 @@ mod curvilinear_render_tests {
         let decoded = |store: &ZarrStore, v: u32, y: u32, x: u32, idx: &[u32]| {
             store
                 .session
-                .decode_slice(v, y, x, idx, &fieldglass::DecodeOptions::default())
+                .decode_slice(
+                    v,
+                    y,
+                    x,
+                    &store.selection_at(v, y, x, idx).expect("named"),
+                    &fieldglass::DecodeOptions::default(),
+                )
                 .expect("decodes")
                 .georef
                 .scan
@@ -9991,7 +10059,11 @@ mod curvilinear_render_tests {
         let scan = decoded(&file, var, y, x, &indices);
         assert_eq!(scan, decoded(&twin, twin_var, 0, 1, &twin_indices));
         assert_eq!(scan, Scan::new(false, true, false), "south to north");
-        assert!(scan.flips_source_rows(false), "so the source view turns it");
+        assert!(
+            scan.source_rows(fieldglass::RowOrder::AsGiven)
+                .is_reversed(),
+            "so the source view turns it"
+        );
     }
 
     /// Each cell is placed at the coordinates its own file gives it.
@@ -10163,7 +10235,10 @@ mod curvilinear_render_tests {
         assert!(meta.scan.j_positive, "the window's rows run south to north");
         let placed = handle.slice_placed(var, y, x).expect("the slice places");
         assert!(
-            placed.scan.flips_source_rows(false),
+            placed
+                .scan
+                .source_rows(fieldglass::RowOrder::AsGiven)
+                .is_reversed(),
             "so the source view flips to face north-up"
         );
 
@@ -10172,7 +10247,13 @@ mod curvilinear_render_tests {
         let (meta, _, _) = handle.slice_georef(var, y, x).expect("resolves");
         assert!(!meta.scan.j_positive, "north-first already");
         let placed = handle.slice_placed(var, y, x).expect("the slice places");
-        assert!(!placed.scan.flips_source_rows(false), "so it is left alone");
+        assert!(
+            !placed
+                .scan
+                .source_rows(fieldglass::RowOrder::AsGiven)
+                .is_reversed(),
+            "so it is left alone"
+        );
     }
 
     /// Bilinear is refused on a lookup grid rather than blending across a fold.

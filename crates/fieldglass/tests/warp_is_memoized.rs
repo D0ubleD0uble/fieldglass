@@ -20,6 +20,7 @@
 
 use std::sync::Arc;
 
+use fieldglass::Selection;
 use fieldglass::api::Field;
 use fieldglass::render::{Projected, probe_pixel, project};
 use fieldglass::{DecodeOptions, RenderOptions, Session, Source, WarpMemo};
@@ -44,13 +45,7 @@ fn rtofs_fields() -> Vec<Field> {
             let (y, x) = (v.detected_y_dim?, v.detected_x_dim?);
             Some(
                 session
-                    .decode_slice(
-                        v.index,
-                        y,
-                        x,
-                        &vec![0; v.dims.len()],
-                        &DecodeOptions::default(),
-                    )
+                    .decode_slice(v.index, y, x, &Selection::new(), &DecodeOptions::default())
                     .expect("the slice decodes"),
             )
         })

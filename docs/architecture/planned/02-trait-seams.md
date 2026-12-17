@@ -35,7 +35,7 @@ classDiagram
     class Scan {
         <<shipped #571, crate fieldglass-core>>
         +i_negative, j_positive, j_consecutive
-        +flips_source_rows(requested) bool
+        +source_rows(requested) RowOrder
     }
     Scan ..> GridGeometry : passed to reprojectable()
     class PlanarGridProjector {

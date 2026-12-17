@@ -17,7 +17,8 @@
 
 use fieldglass::render::{VectorOptions, probe_pixel, vector_polylines};
 use fieldglass::{
-    ComponentFrame, DecodeOptions, MemoryObjects, Projection, RenderOptions, Resampling, Session,
+    ComponentFrame, DecodeOptions, MemoryObjects, Projection, RenderOptions, Resampling, Selection,
+    Session,
 };
 
 const LAMBERT: &[u8] = include_bytes!("../../fieldglass-netcdf/tests/fixtures/wrf_lambert.nc");
@@ -40,9 +41,10 @@ fn plane(session: &Session, name: &str) -> Plane {
         .find(|v| v.name == name)
         .unwrap_or_else(|| panic!("{name} is listed"));
     let last = v.dims.len() as u32 - 1;
-    let zeros = vec![0u32; v.dims.len()];
+    let first = Selection::from_indices(&v.dims, &[last - 1, last], &vec![0; v.dims.len()])
+        .expect("one index per axis");
     let f = session
-        .decode_slice(v.index, last - 1, last, &zeros, &DecodeOptions::default())
+        .decode_slice(v.index, last - 1, last, &first, &DecodeOptions::default())
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let values = (0..f.mask.len())
         .map(|k| f.values.get(k).expect("every cell holds a value"))
@@ -132,15 +134,18 @@ fn plane_of(fixture: &[u8], name: &str) -> Plane {
     plane(&Session::open(fixture.to_vec()).expect("opens"), name)
 }
 
-/// A variable's index and its `(y, x)` axes, the trailing pair.
-fn axes(session: &Session, name: &str) -> (u32, u32, u32, usize) {
+/// A variable's index, its `(y, x)` axes (the trailing pair), and its first
+/// step on every other axis.
+fn axes(session: &Session, name: &str) -> (u32, u32, u32, Selection) {
     let v = session
         .variables()
         .into_iter()
         .find(|v| v.name == name)
         .unwrap_or_else(|| panic!("{name} is listed"));
     let last = v.dims.len() as u32 - 1;
-    (v.index, last - 1, last, v.dims.len())
+    let first = Selection::from_indices(&v.dims, &[last - 1, last], &vec![0; v.dims.len()])
+        .expect("one index per axis");
+    (v.index, last - 1, last, first)
 }
 
 #[test]
@@ -182,9 +187,9 @@ fn a_wrf_domain_stored_either_way_is_placed_where_its_coordinates_say() {
 fn a_wrf_domain_stored_either_way_faces_north_up_in_the_source_view() {
     for (fixture, globals) in [(LAMBERT, LAMBERT_GLOBALS), (POLAR, POLAR_GLOBALS)] {
         for (name, session, lat, _) in domains(fixture, globals) {
-            let (index, y, x, dims) = axes(&session, "T2");
+            let (index, y, x, first) = axes(&session, "T2");
             let field = session
-                .decode_slice(index, y, x, &vec![0; dims], &DecodeOptions::default())
+                .decode_slice(index, y, x, &first, &DecodeOptions::default())
                 .expect("decodes");
             let source = field.source();
             let values: Vec<Option<f64>> =
@@ -206,9 +211,9 @@ fn a_wrf_domain_stored_either_way_faces_north_up_in_the_source_view() {
 /// arrow a cell.
 fn arrow_bearings(session: &Session, options: &RenderOptions) -> Vec<f64> {
     let decode = |var: &str| {
-        let (index, y, x, dims) = axes(session, var);
+        let (index, y, x, first) = axes(session, var);
         session
-            .decode_slice(index, y, x, &vec![0; dims], &DecodeOptions::default())
+            .decode_slice(index, y, x, &first, &DecodeOptions::default())
             .expect("decodes")
     };
     let (u, v) = (decode("U"), decode("V"));
