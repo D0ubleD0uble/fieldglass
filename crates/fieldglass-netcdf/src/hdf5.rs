@@ -62,10 +62,23 @@ pub(crate) fn version_out_of_range(
         ))
     } else {
         FieldglassError::UnsupportedSection(format!(
-            "HDF5 {what} version {version} is above the highest this build knows \
-             ({highest}), so it may come from a newer edition of the format"
+            "HDF5 {what} version {version} {NEWER_VERSION} ({highest}), so it may come \
+             from a newer edition of the format"
         ))
     }
+}
+
+/// What [`version_out_of_range`] says of a version above the newest, and
+/// what [`is_newer_version`] looks for.
+const NEWER_VERSION: &str = "is above the highest this build knows";
+
+/// Whether `err` is [`version_out_of_range`]'s refusal of a version above the
+/// newest this build reads (#2260), rather than any other `unsupported`.
+pub(crate) fn is_newer_version(err: &FieldglassError) -> bool {
+    matches!(
+        err,
+        FieldglassError::UnsupportedSection(m) if m.starts_with("HDF5 ") && m.contains(NEWER_VERSION)
+    )
 }
 
 /// Hold a structure's version to the ones a build reads, `lowest` to
