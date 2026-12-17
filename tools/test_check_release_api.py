@@ -804,6 +804,46 @@ class WhatAContributionMatches(unittest.TestCase):
              "add one to tools/check_release_api.py"],
         )
 
+    def test_a_field_with_no_rule_at_the_tag_fails(self):
+        def tag(c):
+            language(c).update(firstLine="^GRIB")
+            editor(c).update(when="true")
+
+        def drop(c):
+            language(c).pop("firstLine")
+            editor(c).pop("when")
+
+        self.assertEqual(
+            contributes_problems(tag, drop),
+            [
+                "baseline custom editor 'fieldglass.viewer' has ['when'], which this check has no rule for; "
+                "add one to tools/check_release_api.py",
+                "baseline language 'fieldglass-grib1' has ['firstLine'], which this check has no rule for; "
+                "add one to tools/check_release_api.py",
+            ],
+        )
+
+    def test_a_selector_that_is_not_a_list_is_an_error(self):
+        # VS Code calls `selector.some`, so an object matches no file.
+        with self.assertRaises(chk.CheckError):
+            package_problems(lambda c: editor(c).update(selector={"filenamePattern": "*.nc"}))
+
+    def test_language_fields_that_match_no_file_pass(self):
+        def edit(c):
+            language(c).update(
+                configuration="./grib-language.json", icon={"light": "a.svg", "dark": "b.svg"}, mimetypes=["x/grib"]
+            )
+
+        self.assertEqual(package_problems(edit), [])
+
+    def test_the_older_priority_reading_still_covers_the_floor(self):
+        # `priorities` reads priority as VS Code 1.85 does as well, because
+        # `explicit` and the object form arrived in 1.132. Once the floor is
+        # 1.132 or later, that reading can go.
+        engines = json.loads((chk.REPO / chk.PACKAGE).read_text(encoding="utf-8"))["engines"]["vscode"]
+        major, minor = (int(part) for part in engines.lstrip("^~>=").split(".")[:2])
+        self.assertLess((major, minor), (1, 132), engines)
+
     def test_a_removed_language_extension_fails(self):
         self.assertEqual(
             package_problems(lambda c: language(c)["extensions"].remove(".grib1")),

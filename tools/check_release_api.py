@@ -174,7 +174,19 @@ CONTRIBUTES_RULES = {"languages", "customEditors", "commands", "configuration", 
 # The fields of a custom editor and of a language this script has a rule for.
 # Each is compared below, or says nothing about which files match.
 EDITOR_FIELDS = {"viewType", "displayName", "selector", "priority"}
-LANGUAGE_FIELDS = {"id", "aliases", "extensions", "filenames", "filenamePatterns"}
+# A language's `configuration`, `icon` and `mimetypes` name its editing
+# rules, icon and MIME types and match no file (`_mergeLanguage`,
+# src/vs/editor/common/services/languagesRegistry.ts).
+LANGUAGE_FIELDS = {
+    "id",
+    "aliases",
+    "extensions",
+    "filenames",
+    "filenamePatterns",
+    "configuration",
+    "icon",
+    "mimetypes",
+}
 # The language fields that say which files it matches, and what one entry is called.
 MATCHED_LISTS = {"extensions": "extension", "filenames": "filename", "filenamePatterns": "filenamePattern"}
 # A custom editor's priority, ranked as VS Code's `priorityToRank` ranks it
@@ -708,8 +720,16 @@ def folded(entries: object, where: str) -> dict[str, str]:
 
 
 def patterns(entry: dict, where: str) -> dict[str, str]:
-    """A custom editor's `selector` patterns, by their lowercased form."""
-    items = as_list(entry.get("selector"), f"{where} selector")
+    """A custom editor's `selector` patterns, by their lowercased form.
+
+    VS Code calls `selector.some(...)` (`CustomEditorInfo.matches`,
+    customEditor.ts), so a `selector` that is not a list matches nothing and
+    is an error here, where `as_list` would take an object as one entry.
+    """
+    selector = entry.get("selector")
+    if selector is not None and not isinstance(selector, list):
+        raise CheckError(f"{where}: `selector` is not a list: {selector!r}")
+    items = as_list(selector, f"{where} selector")
     for item in items:
         if not isinstance(item, dict) or set(item) != {"filenamePattern"}:
             raise CheckError(f"{where}: a selector entry other than one `filenamePattern`: {item!r}")
@@ -724,7 +744,7 @@ def priorities(entry: dict, where: str) -> tuple[str, str, str]:
     each with `textEditor` and `diffEditor`; unset, the editor is `default`
     and diffs are `explicit`. A value VS Code has no meaning for is an error.
 
-    Older VS Code (1.120 and before, so this extension's 1.85 floor) knows
+    Older VS Code (1.131 and before, so this extension's 1.85 floor) knows
     only `default`, `option` and `builtin`, and reads anything else as
     `default`, `explicit` and the object form included. The third value is
     that reading: `explicit` to `option` raises the priority on a current
