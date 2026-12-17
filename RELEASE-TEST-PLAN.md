@@ -2312,12 +2312,14 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `x_and_y_winds_are_drawn_along_a_lambert_grid` checks a calm pair's
   `componentFrame` through the addon.
 
-- **#2198, the Vectors row starting on winds at the map's time.** The samples
-  have one forecast step, so a manual pass could not see a wrong step. The
-  Electron tests in `extension/src/test/suite/vector-any-pair.test.ts` build
-  files with two forecast steps, with three levels, and with winds at another
-  time only, and check the pair the row starts on, the arrows drawn, and the
-  row's note.
+- **#2198 and #2251, the Vectors row starting on winds at the map's time and
+  nearest its level.** The samples have one forecast step, so a manual pass
+  could not see a wrong step. The Electron tests in
+  `extension/src/test/suite/vector-any-pair.test.ts` build files with two
+  forecast steps, with three levels, and with winds at another time only, and
+  open `uv_steps.grib2`, a GFS file's shape over f000 and f024 with its
+  boundary-layer winds and momentum flux. They check the pair the row starts
+  on, the arrows drawn, and the row's note.
 
 - **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
   the extension does not call `findings()` or `validate_grib2` yet, and a

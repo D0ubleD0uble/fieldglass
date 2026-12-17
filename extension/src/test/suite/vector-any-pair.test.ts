@@ -887,11 +887,14 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
     const at2m = await startedOn(bytes, 7);
     try {
-      assert.deepStrictEqual([at2m.u, at2m.v], ["0", "1"], "2 m temperature has no 2 m wind: the file's first, at its time");
-      // A level apart is the usual map, and the row says nothing of it.
+      assert.deepStrictEqual([at2m.u, at2m.v], ["0", "1"], "2 m temperature has no 2 m wind: the 10 m wind, at its time");
+      // The row says the level apart (#2251).
       const { result } = await driveArrows(at2m.panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
-      assert.strictEqual((await at2m.panel.drive([])).vectorPairNote, "");
-      assert.strictEqual(result.mapMismatch.level, null);
+      assert.deepStrictEqual(result.mapMismatch.level, ["10 m above ground", "2 m above ground"]);
+      assert.strictEqual(
+        (await at2m.panel.drive([])).vectorPairNote,
+        "The arrows are at 10 m above ground and the map at 2 m above ground.",
+      );
     } finally {
       at2m.panel.dispose();
       at2m.editor.close();
@@ -959,7 +962,12 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     const on = await startedOn(bytes, 4);
     try {
       assert.deepStrictEqual([on.u, on.v], ["2", "3"]);
-      assert.strictEqual((await on.panel.drive([])).vectorPairNote, "");
+      await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the arrows");
+      assert.strictEqual(
+        (await on.panel.drive([])).vectorPairNote,
+        "The arrows are at 10 m above ground and the map at 2 m above ground.",
+        "the time agrees, and the level is said (#2251)",
+      );
     } finally {
       on.panel.dispose();
       on.editor.close();
@@ -1060,22 +1068,130 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
     }
   });
+
+  // Which pair ranks first (#2251). `uv_steps.grib2` is a GFS file's shape
+  // over two steps, +0h and +24h, in NCEP's order: the boundary-layer winds
+  // first, then the 2 m temperature, the 18-24h statistics (the momentum
+  // flux among them) and the 10 m winds. Its NOTICE.md lists the messages.
+  /** The pair the row starts on for map `map` of `bytes`, and the row's note
+   *  once its arrows are drawn. */
+  async function startsWith(bytes: Buffer, map: number): Promise<{ pair: [string, string]; note: string; result: Msg }> {
+    const on = await startedOn(bytes, map);
+    try {
+      const { result } = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], `the arrows over #${map}`);
+      assert.ok(!result.error, result.error);
+      return { pair: [String(on.u), String(on.v)], note: String((await on.panel.drive([])).vectorPairNote), result };
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  }
+  const STEPS = () => fixture("fieldglass", "uv_steps.grib2");
+
+  test("a 2 m map starts on the 10 m winds of its step, not the boundary layer's first in the file", async () => {
+    const at24 = await startsWith(STEPS(), 7);
+    assert.deepStrictEqual(at24.pair, ["13", "14"], "TMP 2 m +24h on UGRD/VGRD 10 m +24h, not the boundary layer's #5/#6");
+    assert.strictEqual(at24.note, "The arrows are at 10 m above ground and the map at 2 m above ground.");
+    const at0 = await startsWith(STEPS(), 2);
+    assert.deepStrictEqual(at0.pair, ["3", "4"], "TMP 2 m +0h on UGRD/VGRD 10 m +0h, not #0/#1");
+  });
+
+  test("an 18-24h maximum starts on the +24h winds at 10 m, not the file's first winds at +0h", async () => {
+    const tmax = await startsWith(STEPS(), 8);
+    assert.deepStrictEqual(tmax.pair, ["13", "14"]);
+    assert.strictEqual(
+      tmax.note,
+      "The arrows are at 10 m above ground and the map at 2 m above ground. The arrows are for +24h and the map for 18–24h max.",
+    );
+  });
+
+  test("an 18-24h average starts on UGRD and VGRD, not on the momentum flux at its time", async () => {
+    // TMP at the low cloud top: UFLX/VFLX are at its time and not its level.
+    const tmp = await startsWith(STEPS(), 11);
+    assert.deepStrictEqual(tmp.pair, ["13", "14"], "not UFLX/VFLX #9/#10");
+    assert.deepStrictEqual(tmp.result.pairNames, ["UGRD", "VGRD"]);
+    // PRATE at the surface: UFLX/VFLX are at its time and its level too.
+    const prate = await startsWith(STEPS(), 12);
+    assert.deepStrictEqual(prate.pair, ["13", "14"], "not UFLX/VFLX #9/#10");
+  });
+
+  test("a map of a window with no winds at its end starts on the nearest, the earlier of two as near", async () => {
+    // #0-#1 winds +0h, #2-#3 +12h, #4-#5 +30h, #6 TMP 18-24h max: +30h is 6 h
+    // from the window's end, +12h 12 h.
+    const winds = (hours: number, shift: number) =>
+      [2, 3].map((n) => forecast(aboveGround(as(GFS(), 2, n, shift), 10), hours));
+    const tmax = aboveGround(overWindow(as(GFS(), 0, 4, 40), 6, 2, 18), 2);
+    const nearest = await startsWith(Buffer.concat([...winds(0, 0), ...winds(12, 5), ...winds(30, 10), tmax]), 6);
+    assert.deepStrictEqual(nearest.pair, ["4", "5"], "the +30h winds");
+    // #0-#1 winds +30h, #2-#3 +18h: both 6 h from +24h, and the earlier wins.
+    const tie = await startsWith(Buffer.concat([...winds(30, 0), ...winds(18, 5), tmax]), 4);
+    assert.deepStrictEqual(tie.pair, ["2", "3"], "the +18h winds");
+  });
+
+  test("a 2 m map with no 10 m wind starts on the lowest height above ground", async () => {
+    // Pairs in the boundary layer, at 80 m and at 40 m, then the map.
+    const pair = (surface: (m: Buffer) => Buffer, shift: number) => [2, 3].map((n) => surface(as(GFS(), 2, n, shift)));
+    const pbl = (m: Buffer) => {
+      const out = Buffer.from(m);
+      const s4 = section(out, 4);
+      out[s4 + 22] = 220;
+      out.writeUInt32BE(0, s4 + 24);
+      return out;
+    };
+    const bytes = Buffer.concat([
+      ...pair(pbl, 0),
+      ...pair((m) => aboveGround(m, 80), 5),
+      ...pair((m) => aboveGround(m, 40), 10),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]);
+    const low = await startsWith(bytes, 6);
+    assert.deepStrictEqual(low.pair, ["4", "5"], "40 m, before 80 m and the boundary layer");
+  });
+
+  test("a map on a pressure level starts on the nearest pressure level, not the 10 m wind", async () => {
+    // #0-#1 10 m, #2-#3 250 hPa, #4-#5 850 hPa, #6 TMP at 700 hPa.
+    const bytes = Buffer.concat([
+      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n), 10)),
+      ...[2, 3].map((n) => atLevel(as(GFS(), 2, n, 5), 25000)),
+      ...[2, 3].map((n) => atLevel(as(GFS(), 2, n, 10), 85000)),
+      atLevel(as(GFS(), 0, 0, 40), 70000),
+    ]);
+    const near = await startsWith(bytes, 6);
+    assert.deepStrictEqual(near.pair, ["4", "5"], "850 hPa is 150 hPa away, 250 hPa 450");
+    assert.strictEqual(near.note, "The arrows are at 850 hPa and the map at 700 hPa.");
+  });
+
+  test("a member's map starts on its own member's winds at another time before another member's at its time", async () => {
+    // Template 4.1 messages, perturbation number at §4 octet 36: #0-#1
+    // member 1 at +24h, #2-#3 member 7 at +0h, #4 member 7's TMP at +24h.
+    const MEMBER = () => fixture("fieldglass-grib2", "ensemble_member_4_1.grib2");
+    const of = (category: number, number: number, member: number, hours: number) => {
+      const out = forecast(as(MEMBER(), category, number), hours);
+      out[section(out, 4) + 35] = member;
+      return out;
+    };
+    const bytes = Buffer.concat([of(2, 2, 1, 24), of(2, 3, 1, 24), of(2, 2, 7, 0), of(2, 3, 7, 0), of(0, 0, 7, 24)]);
+    const own = await startsWith(bytes, 4);
+    assert.deepStrictEqual(own.pair, ["2", "3"], "member 7's winds");
+    assert.match(own.note, /^The arrows are for \+0h and the map for \+24h\.$/);
+  });
 });
 
-/** A GRIB2 message as a statistic over the `hours` up to its reference time
- *  plus `hours` (product template 4.8, `process` of Code Table 4.10: 2 is the
+/** A GRIB2 message as a statistic over the `hours` from its reference time
+ *  plus `start` (product template 4.8, `process` of Code Table 4.10: 2 is the
  *  maximum): §4 rebuilt with the overall time interval after the template 4.0
- *  octets, starting at the reference time. */
-function overWindow(msg: Buffer, hours: number, process: number): Buffer {
+ *  octets, its forecast time `start`. */
+function overWindow(msg: Buffer, hours: number, process: number, start = 0): Buffer {
   const s4 = section(msg, 4);
   const len4 = msg.readUInt32BE(s4);
   const head = Buffer.from(msg.subarray(s4, s4 + 34));
   head.writeUInt32BE(58, 0);
   head.writeUInt16BE(8, 7);
-  head.writeUInt32BE(0, 18);
+  head.writeUInt32BE(start, 18);
   const s1 = section(msg, 1);
   const end = new Date(Date.UTC(
-    msg.readUInt16BE(s1 + 12), msg[s1 + 14] - 1, msg[s1 + 15], msg[s1 + 16] + hours, msg[s1 + 17], msg[s1 + 18],
+    msg.readUInt16BE(s1 + 12), msg[s1 + 14] - 1, msg[s1 + 15], msg[s1 + 16] + start + hours, msg[s1 + 17], msg[s1 + 18],
   ));
   const tail = Buffer.alloc(24);
   tail.writeUInt16BE(end.getUTCFullYear(), 0);

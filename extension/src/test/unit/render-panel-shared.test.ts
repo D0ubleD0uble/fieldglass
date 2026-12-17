@@ -217,8 +217,8 @@ suite("Render panel page logic, without Electron (#1809)", () => {
   });
 });
 
-suite("The Vectors row's note on the arrows against the map (#2198)", () => {
-  test("says the time, run and member the arrows are at, and not the level", () => {
+suite("The Vectors row's note on the arrows against the map (#2198, #2251)", () => {
+  test("says the level, time, run and member the arrows are at", () => {
     assert.strictEqual(composeVectorMapNote(null), "");
     assert.strictEqual(composeVectorMapNote({ time: null, run: null, ensemble: null, derivedForecast: null }), "");
     assert.strictEqual(composeVectorMapNote({ time: ["+0h", "+24h"] }), "The arrows are for +0h and the map for +24h.");
@@ -233,8 +233,11 @@ suite("The Vectors row's note on the arrows against the map (#2198)", () => {
         " The arrows are member 1 and the map member 7." +
         " The arrows are the unweighted mean of all members and the map member 7.",
     );
-    // A level the types allow is still left unsaid.
-    assert.strictEqual(composeVectorMapNote({ level: ["10 m above ground", "2 m above ground"] } as never), "");
+    // The level first, as the note on u against v says it (#2251).
+    assert.strictEqual(
+      composeVectorMapNote({ level: ["10 m above ground", "2 m above ground"], time: ["+24h", "18–24h max"] }),
+      "The arrows are at 10 m above ground and the map at 2 m above ground. The arrows are for +24h and the map for 18–24h max.",
+    );
   });
 });
 
