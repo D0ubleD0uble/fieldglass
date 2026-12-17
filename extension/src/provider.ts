@@ -961,7 +961,7 @@ export class FieldglassEditorProvider
       if (!msg || msg.page !== this._editorPages.get(panel)) return;
       if (this.bufrPages.owns(panel)) {
         const native = this.loadReader();
-        if (native) this.bufrPages.receive(panel, native, msg as unknown as Record<string, unknown>);
+        if (native) void this.bufrPages.receive(panel, native, msg as unknown as Record<string, unknown>);
         return;
       }
       this.handleWebviewMessage(document, panel, msg);
@@ -1046,7 +1046,7 @@ export class FieldglassEditorProvider
     if (native && format === "bufr") {
       const page = (this._editorPages.get(panel) ?? -1) + 1;
       this._editorPages.set(panel, page);
-      this.bufrPages.show(panel, native, document.uri, document.bytes, page);
+      void this.bufrPages.show(panel, native, document.uri, document.bytes, page);
       return;
     }
     this.bufrPages.forget(panel);

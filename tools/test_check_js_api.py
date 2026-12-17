@@ -91,6 +91,34 @@ class Rules(unittest.TestCase):
             problems = chk.check("napi", napi_file(extra=extra, functions=functions))
             self.assertTrue(any("reserved for the async layer" in p for p in problems), problems)
 
+    def test_an_async_twin_passes_and_is_classified_with_its_method(self):
+        # A shared method's twin, a napi-only method's twin, and a twin on
+        # another class, each with the synchronous parameters and then
+        # asyncOptions (#1085).
+        extra = (
+            "  decodeAsync(index: number, options?: DecodeOptions | null, "
+            "asyncOptions?: AsyncOptions | null): Promise<unknown>\n"
+            f"  {next(iter(chk.NAPI_ONLY))}Async(asyncOptions?: AsyncOptions | undefined | null): Promise<unknown>"
+        )
+        cls = "export declare class DisplayGrid {\n  grid(): unknown\n  gridAsync(asyncOptions?: AsyncOptions | null): unknown\n}\n"
+        self.assertEqual(chk.check("napi", napi_file(extra=extra, functions=cls)), [])
+
+    def test_an_async_twin_with_other_parameters_fails(self):
+        for params in [
+            "index: number, asyncOptions?: AsyncOptions | null",
+            "index: number, options?: DecodeOptions | null, signal?: AbortSignal | null",
+            "index: number, options?: DecodeOptions | null, asyncOptions: AsyncOptions",
+        ]:
+            problems = chk.check("napi", napi_file(extra=f"  decodeAsync({params}): Promise<unknown>"))
+            self.assertTrue(
+                any("Handle decodeAsync uses a name reserved" in p and "not decode's" in p for p in problems),
+                (params, problems),
+            )
+
+    def test_an_async_name_without_its_method_still_fails(self):
+        problems = chk.check("napi", napi_file(extra="  warpAsync(asyncOptions?: AsyncOptions | null): Promise<unknown>"))
+        self.assertTrue(any("Handle warpAsync uses a name reserved" in p for p in problems), problems)
+
     def test_no_handle_class_fails(self):
         self.assertEqual(chk.check("napi", "export declare function open(): void"), ["no `Handle` class is declared"])
 
