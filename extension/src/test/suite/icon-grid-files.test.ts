@@ -285,6 +285,44 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
     }
   });
 
+  test("its CLAT and CLON and its grid file beside it agree to within the CLAT's packing, so it renders in either order (#2208)", async function () {
+    this.timeout(60_000);
+    const p = await provider();
+    const synthetic = (name: string): Buffer => Buffer.from(fs.readFileSync(path.join(GRID_FILES, name)));
+    // By name, the look tries the CLAT and CLON first in one folder and the
+    // grid file first in the other.
+    for (const [messages, grid] of [
+      ["a_clat_clon.grib2", "b_grid.nc"],
+      ["b_clat_clon.grib2", "a_grid.nc"],
+    ]) {
+      const dir = folder({
+        "t.grib2": synthetic("icon_synthetic_t.grib2"),
+        [messages]: synthetic("icon_synthetic_clat_clon.grib2"),
+        [grid]: synthetic("icon_synthetic_grid.nc"),
+      });
+      const file = path.join(dir, "t.grib2");
+      const dialogs = stubDialogs({});
+      const editor = await openEditor(p, file);
+      try {
+        const page = text(editor.html());
+        assert.strictEqual(handleOf(p, file).messageListing(0).placement, "placed", `${messages}, ${grid}`);
+        assert.ok(!page.includes("disagree"), page);
+        assert.ok(!editor.html().includes("choose-grid"), "nothing to choose");
+        const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
+        try {
+          await panel.waitSent(isType("gridReady"), 0, "the ICON field's render");
+        } finally {
+          panel.dispose();
+        }
+        assert.deepStrictEqual(dialogs.warnings, []);
+      } finally {
+        dialogs.restore();
+        editor.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   test("files beside it that disagree are not picked from: the page names them, and the pick list offers them", async () => {
     const p = await provider();
     const dir = folder({

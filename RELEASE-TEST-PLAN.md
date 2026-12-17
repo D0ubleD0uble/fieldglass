@@ -2735,6 +2735,16 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   don't overrule the user's choice; `unstructured_attach_cost.rs` checks
   that the first listing after an attach builds nothing.
 
+- **#2208, CLAT and CLON beside the same grid's NetCDF file.** No grid
+  NetCDF file is in this plan's samples (ADR-0019 D10), and the synthetic one
+  the tests use is the only grid file with CLAT and CLON to match.
+  `crates/fieldglass/tests/icon_grid_netcdf.rs` attaches the grid file and
+  the CLAT and CLON in either order, and holds the agreement to one packing
+  step: just inside it is taken, just past it is refused. The Electron test
+  `icon-grid-files.test.ts` opens the field with all three beside it, in
+  either name order, and checks that it is placed and drawn with nothing to
+  choose.
+
 - **#2143, a canceled message pick in the GRIB editor.** Pressing Cancel
   while a picked message is being drawn depends on the machine's speed, so a
   manual check would pass or fail by timing. `canceled-pick.test.ts` holds the
