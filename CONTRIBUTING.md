@@ -306,7 +306,8 @@ publishes anything; only pushing a `v*` tag does.
    refactor, a dependency or build change, or a performance change, still
    gets its line under `### Internal`. The `no-changelog` label is only for a
    change with nothing to record: tests only, doc comments only, or
-   formatting. A maintainer adds it, and re-running the check then passes.
+   formatting. A maintainer adds it, and adding or removing it re-runs the
+   check.
    Dependabot's pull requests are exempt. `tools/check_changelog_required.py`
    lists the shipped paths.
 4. Open the pull request against `master`:
