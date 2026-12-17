@@ -338,7 +338,7 @@ class HostBoundary(unittest.TestCase):
         self.assertNotIn("ObjectRanges", inputs)
 
     def test_a_hand_written_entry_must_still_be_declared(self):
-        sources = {"lib.rs": "export interface RenderedRaster {}\nexport interface ObjectRanges {}\n"}
+        sources = {"lib.rs": "export interface RenderedRaster {}\nexport interface ObjectRanges {}\nexport interface AsyncOptions {}\n"}
         chk.check_hand_written(sources)
         with self.assertRaises(chk.CheckError):
             chk.check_hand_written({"lib.rs": "export interface RenderedRaster {}\n"})
@@ -756,7 +756,7 @@ class EndToEnd(unittest.TestCase):
 
     def write(self, schema: dict, package: dict, sent: list[str], release: str = "patch", version: str = "0.6.1",
               wasm: str = 'unchecked_param_type = "Opts"',
-              interfaces: str = "export interface RenderedRaster {} export interface ObjectRanges {}") -> None:
+              interfaces: str = "export interface RenderedRaster {} export interface ObjectRanges {} export interface AsyncOptions {}") -> None:
         for rel, text in (
             (chk.RELEASE_TYPE, f"# the next release\n{release}\n"),
             (chk.WORKSPACE_MANIFEST, f'[workspace.package]\nversion = "{version}"\n'),

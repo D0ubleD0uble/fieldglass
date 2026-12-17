@@ -132,6 +132,9 @@ HAND_WRITTEN = {
     # One stored object's fetched byte ranges, an argument of the Zarr
     # window call (zarr.rs). Plain numbers and bytes, no schema type inside.
     "ObjectRanges": "zarr.rs",
+    # The last argument of every `*Async` method (#1085), `{ signal? }`
+    # (async_calls.rs). An input type, with no schema type inside.
+    "AsyncOptions": "async_calls.rs",
 }
 
 # The setting the Public API job reads for the next release's bump.

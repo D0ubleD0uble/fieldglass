@@ -431,7 +431,7 @@ class TheRepoItselfPasses(unittest.TestCase):
         # Pinned: an object added here is exempt from the every-key contract,
         # which a reviewer should see happen. The render options, and the
         # contour spacing and arrow pair the one Handle takes (#1073).
-        self.assertEqual(set(chk.INPUT_OBJECTS), {"RenderOptions", "ContourSpacing", "VectorPair"})
+        self.assertEqual(set(chk.INPUT_OBJECTS), {"RenderOptions", "ContourSpacing", "VectorPair", "AsyncOptions"})
         for name, reason in chk.INPUT_OBJECTS.items():
             self.assertTrue(reason.strip(), f"{name} is an input with no reason")
 
