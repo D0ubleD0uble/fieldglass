@@ -11,6 +11,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -227,9 +228,29 @@ class StandInTests(unittest.TestCase):
         self.assertTrue(self.check(rule_links.Response(200, "text/html", WMO_CHALLENGE.body)))
 
     def test_a_page_with_several_markers_matches_whatever_their_order(self) -> None:
-        page = rule_links.Response(200, "text/html", b"Just a moment... Verification in progress")
+        # The entry's marker is not the first one the page carries.
+        page = rule_links.Response(200, "text/html", b"Verification in progress Altcha")
         fake = FakeFetch({WMO: page, STAND_IN: rule_links.Response(200, "text/html", STAND_IN_PAGE)})
-        self.assertEqual(rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, []), [])
+        entry = ("Altcha", rule_links.ALLOW_UNVERIFIED[WMO][1])
+        with mock.patch.dict(rule_links.ALLOW_UNVERIFIED, {WMO: entry}):
+            self.assertEqual(rule_links.link_problems(table(rule(refs=[ref(url=WMO)])), fake, []), [])
+
+    def test_the_edition_far_after_the_link_fails(self) -> None:
+        page = STAND_IN_PAGE.replace(b"<em>Manual", b"<em>" + b"x" * 400 + b"Manual")
+        problems = self.check(rule_links.Response(200, "text/html", page))
+        self.assertTrue(problems and "no longer links" in problems[0], problems)
+
+    def test_a_neighbouring_entrys_edition_does_not_count(self) -> None:
+        page = STAND_IN_PAGE.replace(b"Volume I.2 &nbsp;[2025 edition]", b"") + (
+            b'<p><a href="https://example.org/other">x</a> Volume I.2 &nbsp;[2025 edition]</p>'
+        )
+        problems = self.check(rule_links.Response(200, "text/html", page))
+        self.assertTrue(problems and "no longer links" in problems[0], problems)
+
+    def test_the_volume_changed_fails(self) -> None:
+        page = STAND_IN_PAGE.replace(b"Volume I.2", b"Volume I.1")
+        problems = self.check(rule_links.Response(200, "text/html", page))
+        self.assertTrue(problems and "no longer links" in problems[0], problems)
 
 
 class FetchTests(unittest.TestCase):

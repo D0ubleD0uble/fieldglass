@@ -81,7 +81,7 @@ ALLOW_UNVERIFIED = {
 STAND_INS = {
     "https://library.wmo.int/idurl/4/35625": (
         "https://community.wmo.int/node/37103",
-        "[2025 edition]",
+        ("Volume I.2", "[2025 edition]"),
     ),
 }
 
@@ -210,7 +210,7 @@ def challenge_markers(resp: Response) -> list[str]:
 def stand_in_problem(url: str, get=fetch) -> str | None:
     """For an allowed link, check the page that vouches for it: it must still
     link `url` next to its edition text. None when it does."""
-    page, edition = STAND_INS[url]
+    page, (volume, edition) = STAND_INS[url]
     try:
         resp = get(page, True)
     except (OSError, http.client.HTTPException) as e:
@@ -220,9 +220,12 @@ def stand_in_problem(url: str, get=fetch) -> str | None:
     if challenge_markers(resp):
         return f"{url}: its stand-in page {page} is a bot check"
     text = resp.body.decode("utf-8", errors="replace")
-    pattern = re.escape(f'href="{url}"') + r".{0,300}?" + re.escape(edition)
+    # The text must follow the link within its own entry: the window stops at
+    # the next link, and `&nbsp;` counts as a space.
+    gap = r"(?:&nbsp;|\s)*"
+    pattern = re.escape(f'href="{url}"') + r"(?:(?!href=).){0,300}?" + re.escape(volume) + gap + re.escape(edition)
     if re.search(pattern, text, re.DOTALL) is None:
-        return f"{url}: {page} no longer links it next to {edition!r}; the edition is unconfirmed"
+        return f"{url}: {page} no longer links it next to {volume!r} {edition!r}; the edition is unconfirmed"
     return None
 
 
