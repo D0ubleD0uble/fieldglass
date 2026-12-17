@@ -1156,31 +1156,28 @@ fn dims_end_with(entry: &Entry<'_>, y: &str, x: &str) -> bool {
     matches!(entry.dims.as_slice(), [.., dy, dx] if dy.name == y && dx.name == x)
 }
 
-/// One cell of a 2-D coordinate field at a flat C-order index, CF-scaled.
+/// One cell of a 2-D coordinate field at a flat C-order index, CF-scaled,
+/// from `values` as [`masked`] read the whole coordinate.
 ///
 /// **A masked corner is a hard error**, and so is one that is not finite.
 /// Shifting to the next present cell would move the origin and
 /// mis-georeference the whole domain, which is the failure this guard exists
 /// to prevent rather than to survive.
 fn corner_value(
-    source: &dyn ArraySource,
+    values: &[Option<f64>],
     entry: &Entry<'_>,
     name: &str,
     flat_index: usize,
     place: &str,
 ) -> Result<f64, FieldglassError> {
-    let raw = masked(source, entry)?
-        .get(flat_index)
-        .copied()
-        .flatten()
-        .ok_or_else(|| {
-            FieldglassError::Parse(format!(
-                "coordinate {name} has no value at {place}, so the grid \
+    let raw = values.get(flat_index).copied().flatten().ok_or_else(|| {
+        FieldglassError::Parse(format!(
+            "coordinate {name} has no value at {place}, so the grid \
                  cannot be placed from its corner: a coordinate's values must all be present \
                  and finite",
-                name = quoted(name)
-            ))
-        })?;
+            name = quoted(name)
+        ))
+    })?;
     let (scale, offset) = cf_scale_offset(&entry.array.attributes);
     let value = raw * scale + offset;
     // A NaN or an infinity is no origin either, and a resolver handed one
@@ -1232,12 +1229,15 @@ fn wrf_geometry(
     if absent(&xlat.name) {
         return Ok(None);
     }
+    // Each coordinate is read whole once, its first time step first in C
+    // order, and every point below is taken from that one read.
+    let lats = masked(source, xlat)?;
     // A corner latitude a hair past a pole is the pole. One further out is
     // refused, naming it, when `XLAT` says it is a latitude, as WRF writes
     // it; otherwise it resolves no domain, as a projection the resolvers
     // decline does, and the slice is placed by what follows (#1305).
     let corner_latitude = |flat: usize, place: &str| -> Result<Option<f64>, FieldglassError> {
-        let lat = corner_value(source, xlat, "XLAT", flat, place)?;
+        let lat = corner_value(&lats, xlat, "XLAT", flat, place)?;
         match pole_snapped(lat) {
             None if refuses_past_poles(source, xlat) => Err(FieldglassError::Parse(format!(
                 "coordinate \"XLAT\" holds the latitude {} at {place}, past the \
@@ -1253,7 +1253,8 @@ fn wrf_geometry(
     if absent(&xlong.name) {
         return Ok(None);
     }
-    let lon_first = corner_value(source, xlong, "XLONG", 0, "its first point")?;
+    let lons = masked(source, xlong)?;
+    let lon_first = corner_value(&lons, xlong, "XLONG", 0, "its first point")?;
     let globals = catalog.globals;
     // The `(lat, lon)` of the far corner — `[nj - 1, ni - 1]` in C order.
     // Mercator and unrotated lat/lon are corner-pinned, so they alone need it.
@@ -1270,7 +1271,7 @@ fn wrf_geometry(
         })?;
         Ok((
             corner_latitude(flat, "its last point")?,
-            corner_value(source, xlong, "XLONG", flat, "its last point")?,
+            corner_value(&lons, xlong, "XLONG", flat, "its last point")?,
         ))
     };
     // The `(lat, lon)` of the last row's first point, `[nj - 1, 0]`, or `None`
@@ -1282,7 +1283,7 @@ fn wrf_geometry(
             return None;
         }
         let lat = corner_latitude(flat, "its last row").ok()??;
-        let lon = corner_value(source, xlong, "XLONG", flat, "its last row").ok()?;
+        let lon = corner_value(&lons, xlong, "XLONG", flat, "its last row").ok()?;
         Some((lat, lon))
     };
     Ok(match map_proj {

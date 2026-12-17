@@ -201,64 +201,88 @@ fn a_wrf_domain_stored_either_way_faces_north_up_in_the_source_view() {
     }
 }
 
+/// How far each grid-relative arrow on `session`'s `U`/`V` points from
+/// straight up the picture, in degrees clockwise, drawn on `options`. One
+/// arrow a cell.
+fn arrow_bearings(session: &Session, options: &RenderOptions) -> Vec<f64> {
+    let decode = |var: &str| {
+        let (index, y, x, dims) = axes(session, var);
+        session
+            .decode_slice(index, y, x, &vec![0; dims], &DecodeOptions::default())
+            .expect("decodes")
+    };
+    let (u, v) = (decode("U"), decode("V"));
+    let cells = |f: &fieldglass::Field| -> Vec<Option<f64>> {
+        (0..f.mask.len()).map(|k| f.values.get(k)).collect()
+    };
+    let mut vectors = VectorOptions::new();
+    vectors.component_frame = ComponentFrame::GridRelative;
+    vectors.spacing = Some(1);
+    let arrows = vector_polylines(
+        &u.source(),
+        &cells(&u),
+        &v.source(),
+        &cells(&v),
+        options,
+        &vectors,
+    )
+    .expect("arrows project");
+    let xy = &arrows.runs.xy;
+    let mut at = 0usize;
+    let mut bearings = Vec::new();
+    for &len in &arrows.runs.seg_lengths {
+        let (tail, tip) = (
+            (xy[at * 2], xy[at * 2 + 1]),
+            (xy[at * 2 + 2], xy[at * 2 + 3]),
+        );
+        at += len as usize;
+        // Pixel rows run down, so up is `tail.y - tip.y`.
+        bearings.push((tip.0 - tail.0).atan2(tail.1 - tip.1).to_degrees());
+    }
+    bearings
+}
+
+/// The stores, written either way round, whose wind runs along the grid's
+/// `+y` (`U = 0`, `V = 1`, grid-relative). The fixture itself holds no wind.
+fn stores(fixture: &[u8], globals: &str) -> Vec<(String, Session)> {
+    domains(fixture, globals)
+        .into_iter()
+        .filter(|(name, ..)| name != "the fixture")
+        .map(|(name, session, ..)| (name, session))
+        .collect()
+}
+
 #[test]
-fn grid_relative_arrows_on_a_wrf_domain_point_up_its_y_axis() {
-    // `U = 0`, `V = 1`: the flow runs along the grid's `+y`, which on the
-    // Lambert domain is within 2° of north at every cell: its columns lie 0.9°
-    // to 2.5° west of `STAND_LON`, and the cone turns a meridian by
-    // `sin(lat0)`, about 0.6, of that. (The polar domain lies 19° from its
-    // `STAND_LON`, so its `+y` is that far off north; its placement is held
-    // above.)
-    {
-        let (fixture, globals) = (LAMBERT, LAMBERT_GLOBALS);
-        for (name, session, ..) in domains(fixture, globals) {
-            if name == "the fixture" {
-                // It holds no wind.
-                continue;
-            }
-            let decode = |var: &str| {
-                let (index, y, x, dims) = axes(&session, var);
-                session
-                    .decode_slice(index, y, x, &vec![0; dims], &DecodeOptions::default())
-                    .expect("decodes")
-            };
-            let (u, v) = (decode("U"), decode("V"));
-            let cells = |f: &fieldglass::Field| -> Vec<Option<f64>> {
-                (0..f.mask.len()).map(|k| f.values.get(k)).collect()
-            };
-            let mut vectors = VectorOptions::new();
-            vectors.component_frame = ComponentFrame::GridRelative;
-            vectors.spacing = Some(1);
-            let options = RenderOptions::new(Projection::Equirectangular, Resampling::Nearest);
-            let arrows = vector_polylines(
-                &u.source(),
-                &cells(&u),
-                &v.source(),
-                &cells(&v),
-                &options,
-                &vectors,
-            )
-            .expect("arrows project");
-            let xy = &arrows.runs.xy;
-            let mut at = 0usize;
-            let mut seen = 0;
-            for &len in &arrows.runs.seg_lengths {
-                let n = len as usize;
-                let (tail, tip) = (
-                    (xy[at * 2], xy[at * 2 + 1]),
-                    (xy[at * 2 + 2], xy[at * 2 + 3]),
-                );
-                at += n;
-                // Up the picture is north on this map: the bearing of the
-                // shaft, clockwise from up, has to be near zero.
-                let bearing = (tip.0 - tail.0).atan2(tail.1 - tip.1).to_degrees();
-                assert!(
-                    bearing.abs() < 10.0,
-                    "{name}: an arrow points {bearing:.1}° from north"
-                );
-                seen += 1;
-            }
-            assert!(seen > 0, "{name}: no arrows were drawn");
+fn grid_relative_arrows_on_a_wrf_lambert_domain_point_north() {
+    // The Lambert domain's `+y` is within 2° of north at every cell: its
+    // columns lie 0.9° to 2.5° west of `STAND_LON`, and the cone turns a
+    // meridian by `sin(lat0)`, about 0.6, of that. Up the equirectangular
+    // picture is north.
+    let options = RenderOptions::new(Projection::Equirectangular, Resampling::Nearest);
+    for (name, session) in stores(LAMBERT, LAMBERT_GLOBALS) {
+        let bearings = arrow_bearings(&session, &options);
+        assert!(!bearings.is_empty(), "{name}: no arrows were drawn");
+        for bearing in bearings {
+            assert!(
+                bearing.abs() < 10.0,
+                "{name}: an arrow points {bearing:.1}° from north"
+            );
         }
+    }
+}
+
+#[test]
+fn grid_relative_arrows_on_a_wrf_polar_domain_point_up_its_y_axis() {
+    // The polar domain lies 19° from its `STAND_LON`, so its `+y` is that far
+    // off north. Drawn on a polar stereographic map turned to the same
+    // `STAND_LON`, -100°, the grid's `+y` is the picture's up at every cell,
+    // so the arrows point straight up.
+    let mut options = RenderOptions::new(Projection::PolarStereographic, Resampling::Nearest);
+    options.center_lon = Some(-100.0);
+    for (name, session) in stores(POLAR, POLAR_GLOBALS) {
+        let bearings = arrow_bearings(&session, &options);
+        assert!(!bearings.is_empty(), "{name}: no arrows were drawn");
+        let worst = bearings.iter().fold(0.0f64, |w, b| w.max(b.abs()));
+        assert!(worst < 1.0, "{name}: an arrow points {worst:.3}° from up");
     }
 }
