@@ -1,8 +1,8 @@
 name: CHANGELOG matches tag
 
-# RELEASING.md holds the merge queue from the prep PR to the tag, because a PR
-# queued behind it can land its CHANGELOG line under `## [X.Y.Z]`, which the
-# merge group does not check. The hold is manual, so this is the backstop
+# A PR queued behind the prep PR can land its CHANGELOG line under
+# `## [X.Y.Z]` before the tag, and the merge group does not check that
+# section. Holding the queue is manual, so this is the backstop
 # (#2225): it fails when master's `## [X.Y.Z]` section differs from the one the
 # tag published as the release notes. `tools/check_changelog_matches_tag.py`
 # has the rule and `tools/test_check_changelog_matches_tag.py` its cases.
@@ -21,6 +21,7 @@ on:
     paths:
       - CHANGELOG.md
       - tools/check_changelog_matches_tag.py
+      - tools/release_notes.py
       - .github/workflows/changelog-tag-match.yml
   workflow_dispatch:
 

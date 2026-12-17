@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from check_changelog_matches_tag import compare, main
+from check_changelog_matches_tag import compare, latest_tag, main
 
 failures = 0
 
@@ -124,9 +124,26 @@ def test_main() -> None:
         check("a tag without v is refused", status == 1, out)
 
 
+def test_latest_tag() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        run_git(repo, "init", "-q", "-b", "master")
+        commit(repo, changelog(), "one")
+        for tag in ("v0.2.0", "v0.9.0", "v0.10.0"):
+            run_git(repo, "tag", tag)
+        cwd = os.getcwd()
+        os.chdir(repo)
+        try:
+            found = latest_tag()
+        finally:
+            os.chdir(cwd)
+        check("--latest picks the highest version, not the last name", found == "v0.10.0", str(found))
+
+
 def run() -> int:
     test_compare()
     test_main()
+    test_latest_tag()
     if failures:
         print(f"{failures} check(s) failed")
         return 1

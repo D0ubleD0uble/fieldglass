@@ -5,10 +5,9 @@
     python3 tools/check_changelog_matches_tag.py --latest
 
 `release.yml` publishes the tag's `## [X.Y.Z]` section as the GitHub Release
-body. RELEASING.md holds the merge queue from the prep PR to the tag, because a
-PR queued behind the prep PR can land its CHANGELOG line under `[X.Y.Z]`: the
-merge group checks nothing about that section. If the hold slips, `master`'s
-section gains a line the release never published (#2225). This check compares
+body. A PR queued behind the prep PR can land its CHANGELOG line under
+`[X.Y.Z]` before the tag, and the merge group checks nothing about that
+section. Then `master`'s section has a line the release never published (#2225). This check compares
 the two sections, read with `release_notes.section`, and fails on any
 difference. A line added under `[Unreleased]` is not in the section and does
 not matter.
