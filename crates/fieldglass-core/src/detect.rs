@@ -87,13 +87,15 @@
 //!
 //! [`detect_from_source`] does the same over a [`ByteSource`] with a few small
 //! reads: the first eight bytes, the HDF5 offsets, the window when neither
-//! matched, and four bytes where a repaired message ends past it.
+//! matched, and four bytes for each section 0 the repair tries whose message
+//! says it ends past the window.
 //!
 //! [`detect_from_bytes`] looks at no more than the first [`DETECT_WINDOW`]
-//! bytes, and, for a repaired message, the four where it ends. A host that
-//! reads only the start of a file should pass at least that many, or a
-//! NetCDF-4 file with user data in front reads as [`Format::Unknown`]; so
-//! does a repaired message that ends past the bytes passed.
+//! bytes, and, for each section 0 the repair tries, the four where it says
+//! its message ends. A host that reads only the start of a file should pass
+//! at least that many, or a NetCDF-4 file with user data in front reads as
+//! [`Format::Unknown`]; so does a repaired message that ends past the bytes
+//! passed.
 //!
 //! With the `fs` feature on, `detect_format` opens a path, reads those bytes,
 //! and falls back to the file extension when they don't match. Without a file
@@ -128,13 +130,13 @@ pub const HDF5_SIGNATURE: [u8; 8] = [0x89, b'H', b'D', b'F', b'\r', b'\n', 0x1a,
 pub const HDF5_SIGNATURE_OFFSETS: [u64; 7] = [0, 512, 1024, 2048, 4096, 8192, 16384];
 
 /// How many leading bytes [`detect_from_bytes`] looks at for signatures,
-/// framing and a message's start: through the HDF5 signature at the last
-/// offset [`HDF5_SIGNATURE_OFFSETS`] names. Past it, only the four bytes
-/// where a GRIB or BUFR message found in the window after bytes that are not
-/// bulletin framing says it ends may be read, to check they are `7777`
-/// (#2245). A host that detects from a prefix of the file passes at least
-/// this much, or a NetCDF-4 file with a userblock reads as unknown; so does
-/// such a message that ends past the prefix.
+/// bulletin framing and GRIB or BUFR section 0s: through the HDF5 signature
+/// at the last offset [`HDF5_SIGNATURE_OFFSETS`] names. Past it, it reads
+/// only the four bytes before where a section 0 in the window, after bytes
+/// that are not bulletin framing, says its message ends, to check they are
+/// `7777` (#2245). A host that detects from a prefix of the file passes at
+/// least this much, or a NetCDF-4 file with a userblock reads as unknown; so
+/// does such a message that ends past the prefix.
 pub const DETECT_WINDOW: usize = 16384 + HDF5_SIGNATURE.len();
 
 /// The offset of the HDF5 signature in `source`, if it is at one of
