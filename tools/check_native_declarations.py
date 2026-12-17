@@ -134,6 +134,10 @@ KNOWN_NULLABLE: set[str] = set()
 # is the right declaration for it. Each needs its reason, and an entry napi no
 # longer generates is reported as stale.
 INPUT_OBJECTS: dict[str, str] = {
+    "AsyncOptions": (
+        "the last argument of every *Async method (#1085); callers send it, and "
+        "an absent signal means none"
+    ),
     "RenderOptions": (
         "the picker state the panel sends to every render, overlay, contour and "
         "probe call; an omitted field is the renderer's default"

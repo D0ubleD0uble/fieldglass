@@ -338,7 +338,7 @@ class HostBoundary(unittest.TestCase):
         self.assertNotIn("ObjectRanges", inputs)
 
     def test_a_hand_written_entry_must_still_be_declared(self):
-        sources = {"lib.rs": "export interface RenderedRaster {}\nexport interface ObjectRanges {}\n"}
+        sources = {"lib.rs": "export interface RenderedRaster {}\nexport interface ObjectRanges {}\nexport interface AsyncOptions {}\n"}
         chk.check_hand_written(sources)
         with self.assertRaises(chk.CheckError):
             chk.check_hand_written({"lib.rs": "export interface RenderedRaster {}\n"})
@@ -394,6 +394,14 @@ class TypeScriptNames(unittest.TestCase):
         inputs, outputs = chk.directions(schema, chk.HostRoots(sent, params, returns), "schema")
         self.assertIn("WindowRequest", inputs)
         self.assertIn("PlanItem", inputs & outputs)
+
+    def test_a_class_a_twin_resolves_to_is_known_and_an_unknown_name_is_not(self):
+        schema = json.loads((chk.REPO / chk.SCHEMA).read_text(encoding="utf-8"))
+        returns = chk.ts_type_names("Promise<FieldHandle>") | chk.ts_type_names("Promise<DisplayFieldHandle>")
+        chk.directions(schema, chk.HostRoots([], [], returns), "schema")
+        with self.assertRaises(chk.CheckError) as e:
+            chk.directions(schema, chk.HostRoots([], [], {"NoSuchHandle"}), "schema")
+        self.assertIn("NoSuchHandle", str(e.exception))
 
 
 class ReleaseType(unittest.TestCase):
@@ -756,7 +764,7 @@ class EndToEnd(unittest.TestCase):
 
     def write(self, schema: dict, package: dict, sent: list[str], release: str = "patch", version: str = "0.6.1",
               wasm: str = 'unchecked_param_type = "Opts"',
-              interfaces: str = "export interface RenderedRaster {} export interface ObjectRanges {}") -> None:
+              interfaces: str = "export interface RenderedRaster {} export interface ObjectRanges {} export interface AsyncOptions {}") -> None:
         for rel, text in (
             (chk.RELEASE_TYPE, f"# the next release\n{release}\n"),
             (chk.WORKSPACE_MANIFEST, f'[workspace.package]\nversion = "{version}"\n'),

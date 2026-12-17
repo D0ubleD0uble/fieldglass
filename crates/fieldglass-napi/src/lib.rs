@@ -28,7 +28,8 @@ use fieldglass::{
     Error, Format, GridGeometry, ProjectedPolylines, Scan, detect_from_bytes, normalize_units,
 };
 use napi::Env;
-use napi::bindgen_prelude::{JsObjectValue, Null};
+use napi::JsValue;
+use napi::bindgen_prelude::{JsObjectValue, Null, Object, Unknown};
 use napi_derive::napi;
 use std::sync::Mutex;
 
@@ -44,6 +45,7 @@ mod across;
 // (#1073).
 mod handle;
 mod off_thread;
+pub use off_thread::{points_map_async, project_points_overlay_async};
 // The station map of a BUFR file's points (#1998).
 mod points_map;
 pub use handle::{
@@ -2456,7 +2458,7 @@ impl Grib2File {
 /// placement is `fieldglass::DisplayField`'s, the derived grid above reduction
 /// zero, and it is what both the source view and a reprojection paint from.
 #[napi]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DisplayGrid {
     /// The display values, in scan order, `None` where absent.
     values: Vec<Option<f64>>,
@@ -3904,27 +3906,21 @@ impl RenderError {
             Self::Napi(e) => return e,
             Self::Api(e) => e,
         };
-        let (message, properties) = thrown(&e);
-        let built = (|| -> napi::Result<()> {
-            let mut error = env.create_error(napi::Error::from_reason(message.clone()))?;
-            error.set_named_property("name", "FieldglassError")?;
-            for (key, value) in &properties {
-                match value {
-                    serde_json::Value::Null => error.set_named_property(key.as_str(), Null)?,
-                    value => error.set_named_property(key.as_str(), env.to_js_value(value)?)?,
-                }
-            }
-            if let Some(source) = std::error::Error::source(&e) {
-                let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
-                error.set_named_property("cause", cause)?;
-            }
-            env.throw(error)
-        })();
-        match built {
+        match fieldglass_error(env, &e).and_then(|error| env.throw(error)) {
             Ok(()) => napi::Error::from_status(napi::Status::PendingException),
             // The object could not be built; the prose still says what was
             // wrong.
-            Err(_) => napi::Error::from_reason(message),
+            Err(_) => napi::Error::from_reason(thrown(&e).0),
+        }
+    }
+
+    /// The error [`throw`](Self::throw) would throw, as a value rather than
+    /// thrown: what an `*Async` method rejects with when it refuses before it
+    /// starts (#1085).
+    pub(crate) fn into_js<'env>(self, env: &'env Env) -> napi::Result<Unknown<'env>> {
+        match self {
+            Self::Api(e) => fieldglass_error(env, &e).map(|error| error.to_unknown()),
+            Self::Napi(e) => env.create_error(e).map(|error| error.to_unknown()),
         }
     }
 
@@ -3977,6 +3973,24 @@ fn thrown(e: &fieldglass::Error) -> (String, serde_json::Map<String, serde_json:
             .map_or(serde_json::Value::Null, serde_json::Value::from),
     );
     (e.message(), properties)
+}
+
+/// The `FieldglassError` object [`RenderError::throw`] throws for `e`.
+fn fieldglass_error<'env>(env: &'env Env, e: &fieldglass::Error) -> napi::Result<Object<'env>> {
+    let (message, properties) = thrown(e);
+    let mut error = env.create_error(napi::Error::from_reason(message))?;
+    error.set_named_property("name", "FieldglassError")?;
+    for (key, value) in &properties {
+        match value {
+            serde_json::Value::Null => error.set_named_property(key.as_str(), Null)?,
+            value => error.set_named_property(key.as_str(), env.to_js_value(value)?)?,
+        }
+    }
+    if let Some(source) = std::error::Error::source(e) {
+        let cause = env.create_error(napi::Error::from_reason(source.to_string()))?;
+        error.set_named_property("cause", cause)?;
+    }
+    Ok(error)
 }
 
 /// The error with its fields dropped, for a caller that reports in prose: the

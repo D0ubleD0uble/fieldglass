@@ -28,10 +28,12 @@ What a host must satisfy:
    in a parameter name is a Rust name leaking through.
 4. **No Rust doc link.** `[`Name`]`, `[Name]`, `[Self::x]` or `](Self::...)` in
    a doc comment is markup a JavaScript reader cannot follow.
-5. **The async names are free.** `load` and every `<name>Async` are reserved
-   for the asynchronous layer (#1085), which lands beside the synchronous one
-   without renaming it; no class or function of either host may declare one
-   before then.
+5. **An async name is a twin.** `<name>Async` is reserved for the
+   asynchronous layer (#1085), which lands beside the synchronous one without
+   renaming it. A class or function may declare one only beside `<name>`,
+   taking `<name>`'s parameters and then `asyncOptions?: AsyncOptions | null`;
+   it is then classified with `<name>` and not listed again. `load` stays
+   reserved for the library-side fetch, which no host has yet.
 6. **`openStore` is there** on the addon and on the browser module's full
    entry (`--wasm-full`), the two builds that open a Zarr store.
 
@@ -187,6 +189,8 @@ WASM_ONLY_FUNCTIONS: dict[str, str] = {
 # Reserved for the asynchronous layer (#1085).
 RESERVED_FUNCTIONS = {"load"}
 RESERVED_SUFFIX = "Async"
+# The parameter an async twin takes after its synchronous method's (#1085).
+ASYNC_OPTIONS = "asyncOptions?: AsyncOptions | null"
 
 HOSTS = {
     "napi": (NAPI_ONLY, NAPI_ONLY_FUNCTIONS),
@@ -276,6 +280,19 @@ def functions(text: str) -> dict[str, str]:
     return {m.group("name"): normalize(m.group("params")) for m in FUNCTION_RE.finditer(text)}
 
 
+def async_twin(name: str, table: dict[str, str]) -> str | None:
+    """The synchronous method `name` is the async twin of: `<base>` for a
+    `<base>Async` declared beside it in `table`, else `None`."""
+    if name.endswith(RESERVED_SUFFIX) and name[: -len(RESERVED_SUFFIX)] in table:
+        return name[: -len(RESERVED_SUFFIX)]
+    return None
+
+
+def twin_params(params: str) -> str:
+    """The parameters the async twin of a method taking `params` takes."""
+    return normalize(", ".join(p for p in (params, ASYNC_OPTIONS) if p))
+
+
 # ---------------------------------------------------------------------------
 # The checks
 # ---------------------------------------------------------------------------
@@ -325,7 +342,7 @@ def check(host: str, text: str, full: bool = False) -> list[str]:
             )
 
     for name in methods:
-        if name in shared:
+        if name in shared or async_twin(name, methods):
             continue
         if name in FULL_SHARED:
             problems.append(f"Handle.{name} is only the full entry's; the default entry must not have it")
@@ -338,7 +355,7 @@ def check(host: str, text: str, full: bool = False) -> list[str]:
         elif name not in only:
             problems.append(f"Handle.{name} is in neither SHARED nor the {host} list; classify it")
     for name in exported:
-        if name in SHARED_FUNCTIONS or name in SAME_NAME_OTHER_INPUT:
+        if name in SHARED_FUNCTIONS or name in SAME_NAME_OTHER_INPUT or async_twin(name, exported):
             continue
         if name in other_functions:
             problems.append(f"function {name} is the other host's ({other_functions[name]})")
@@ -359,7 +376,15 @@ def check(host: str, text: str, full: bool = False) -> list[str]:
                 pname = re.match(r"\w+", p)
                 if pname and "_" in pname.group(0):
                     problems.append(f"{scope} {name}: parameter `{pname.group(0)}` is not camelCase")
-            if name in RESERVED_FUNCTIONS or name.endswith(RESERVED_SUFFIX):
+            base = async_twin(name, table)
+            if base is not None:
+                if params != twin_params(table[base]):
+                    problems.append(
+                        f"{scope} {name} uses a name reserved for the async layer (#1085), and "
+                        f"its parameters ({params}) are not {base}'s and then asyncOptions "
+                        f"({twin_params(table[base])})"
+                    )
+            elif name in RESERVED_FUNCTIONS or name.endswith(RESERVED_SUFFIX):
                 problems.append(f"{scope} {name} uses a name reserved for the async layer (#1085)")
     return problems
 
