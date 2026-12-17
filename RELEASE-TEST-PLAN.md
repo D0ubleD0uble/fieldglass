@@ -2395,6 +2395,15 @@ winds with four octets between the heading and the message;
   reads and draws through the twins too, and section 39 runs it by eye;
   `bufr-page-async.test.ts` covers a page closed while it reads.
 
+- **#2201, one `Session` operation for arrows, and `vectorsLonLat` in the
+  browser module.** The extension's arrows go through the new checks but
+  draw as before, and section 29 runs them by eye. The browser module has no
+  page that draws arrows. The checks, the frame and the pairing are tested by
+  `crates/fieldglass/tests/vectors_lonlat.rs` (an `x_wind` pair turned by the
+  Lambert convergence angle, refusals, the override) and by the suite's
+  `vectors` cases, which the Node addon's runner and
+  `tests/node/conformance.mjs` both replay.
+
 - **#2144, `wrong_addressing` errors name the JavaScript call.** API only: the
   extension never shows this error's text, since it asks `addressing` first.
   The conformance suite records each case's `called` and `instead` and both

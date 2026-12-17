@@ -446,6 +446,47 @@ of every message are the sources' (270.467, 311.099, 291.585), so the
 shortened §4 leaves the data sections where they were. 8,356 bytes, SHA-256
 `d205cb1b383692f4a569ef741d44b98e61c2f0e98a88ac800c7d67836098e3f5`.
 
+### `uv_frames.grib2`, `uv_lambert.nc`
+
+Not real products. Built by the same script, for `Session::vectors_lonlat`,
+`tests/vectors_lonlat.rs` and the `vectors` cases in `conformance/suite.json`
+(#2201): a pair whose two halves state different component frames, a pair
+over a map on another grid, and CF's `x_wind` and `y_wind` on a Lambert grid.
+
+`uv_frames.grib2` is four messages. 0, 1 and 2 are `eta_lambert_msg0.grib2`
+(NOAA Eta, public domain; see the GRIB2 `NOTICE.md`), a GDS template 3.30
+Lambert conformal grid of 93 × 65, with the parameter rewritten and the
+resolution and component flags (§3 octet 47 of template 3.30) set or cleared
+at bit 0x08, which says whether u and v run along the grid's axes. 3 is
+`regular_latlon_surface.grib2` as committed, on a 16 × 31 grid.
+
+| Message | Parameter | Components |
+|---|---|---|
+| 0 | UGRD (0-2-2) | grid-relative (flag 0x08 set) |
+| 1 | VGRD (0-2-3) | grid-relative (flag 0x08 set) |
+| 2 | VGRD (0-2-3) | earth-relative (flag 0x08 clear) |
+| 3 | as committed (0-0-0) | earth-relative |
+
+eccodes 2.34.1 (`grib_get -p parameterCategory,parameterNumber,gridType,Ni,Nj,uvRelativeToGrid`)
+agrees: `uvRelativeToGrid` 1, 1, 0 and 0, on `lambert` 93 × 65 for the first
+three and `regular_ll` 16 × 31 for the last. 31,224 bytes, SHA-256
+`d3b28fdbf7af123a2ee1d2040167bb8c860a23d533251bbafa4d1061bcb662e1`.
+
+`uv_lambert.nc` is a NetCDF classic (CDF-1) file the script writes from
+nothing: a CF `lambert_conformal_conic` grid mapping (standard parallels 33
+and 45, central meridian -97, origin latitude 40, sphere of radius 6,371,229 m)
+over projected `x` (4 points) and `y` (3 points) 1,000 km apart, and nine
+variables. `gx` (`x_wind`) and `ue` (`eastward_wind`) are 10 everywhere, `gy`
+(`y_wind`) and `vn` (`northward_wind`) 0, all on (`y`, `x`); `far` has no
+`standard_name` and is 2 × 2 on axes of its own. `ut` (`eastward_wind`) and
+`vt` (`northward_wind`) are on (`t`, `y`, `x`) with two time steps: 10 and 0
+at the first, 20 and 5 at the second. `up` (`eastward_wind`) and `vp`
+(`northward_wind`) are 1 everywhere on `lat` (90, 0, -90) and `lon` (0, 90,
+180, 270), a latitude and longitude grid two of whose rows are poles.
+netCDF4-python reads it as `NETCDF3_CLASSIC` with these dimensions,
+attributes and values. 3,136 bytes, SHA-256
+`babb45c7235bbaa540140f3bc86d75ec26c23efc1f4b3747555a0b3d51e559da`.
+
 ### `uv_steps.grib2`
 
 Not a real product. Built by the same script, for the pair the extension's
