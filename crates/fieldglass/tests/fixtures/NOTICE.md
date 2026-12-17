@@ -808,7 +808,6 @@ conformance suite's `attach_grid/*` cases attach them to
 |---|---|---|---|---|
 | `icon_d2_clat_other_grid.grib2` | CLAT, last byte of `uuidOfHGrid` inverted | `invalid_option`, no field on its grid | 169 | `6cebf980c05fafdcc9fa0d37264d5b750065e85ed41534e86740325c4be9b332` |
 | `icon_d2_clat_twice.grib2` | CLAT, twice | `invalid_option`, one half twice | 338 | `089cd5a6d6fe36771ef5b1617440aa848006046023b79df993fbc27f1c622282` |
-| `icon_d2_clat_ecmwf.grib2` | CLAT, originating center 98 (ECMWF) | `unsupported`, not DWD's | 169 | `225f9e97354bde0998d63e81a487095683aea0f5b723026059cbd39f49124cfc` |
 | `icon_d2_coordinates_constant.grib2` | CLAT and CLON | `decode`, one place for every point | 338 | `dde6cc3e0887310a9b453683a62ecc8f2eda6112f7d8432aeed029e2c9c44eeb` |
 | `icon_d2_clat_other_values.grib2` | CLAT, 10° N at one bit a value, every bit zero | `invalid_option`, after the real CLAT: other values for it (#1987) | 67,924 | `8abbbd65efbc657331e6d58e4a6557464ecb9d599538a47975868ce1cbabac8c` |
 
@@ -1039,6 +1038,47 @@ field reads coordinates for (64 MiB at 16 bytes a cell).
 
 The positions and values are synthetic. The GRIB2 headers kept are DWD's
 data: CC BY 4.0, "Source: Deutscher Wetterdienst". Modified as described.
+
+## MeteoSwiss ICON-CH2 horizontal constants (#2256)
+
+`icon_ch2_constants.grib2` is four of the 17 messages of MeteoSwiss's
+`horizontal_constants_icon-ch2-eps.grib2`, unchanged and in the file's
+order, cut by `tools/build_icon_ch2_fixture.py`. The source is an asset of
+the STAC collection `ch.meteoschweiz.ogd-forecasting-icon-ch2`
+(<https://data.geo.admin.ch/api/stac/v1/collections/ch.meteoschweiz.ogd-forecasting-icon-ch2>),
+fetched on 2026-12-17: 9,087,007 bytes, SHA-256
+`dbca672db13c8253755281dc775fa48f2ada2ee228462de4acfd5356e7461d02`. Its
+download link is signed and expires, so the builder reads a copy rather than
+a URL, and checks that digest.
+
+Every message is from center 215 (MeteoSwiss) on GRIB2 grid template 3.101,
+grid 2, reference 1, 283,876 points, `uuidOfHGrid`
+`bbbd5a09855499243c7a4aa4c8762920`, simple packing (template 5.0). eccodes
+2.34.1 `grib_ls -p shortName,min,max,average` reads them as:
+
+| Message | Parameter | eccodes reads | Bits | min | max |
+|---|---|---|---|---|---|
+| 0 | 0/3/6, terrain height | `h` | 16 | -5.13558 | 4205.36 |
+| 1 | 2/0/30 | `unknown` | 0 | 0 | 0 |
+| 2 | 0/191/2, CLON | `tlon` | 16 | -0.769138 | 17.6776 |
+| 3 | 0/191/1, CLAT | `tlat` | 16 | 42.0786 | 50.4792 |
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `icon_ch2_constants.grib2` | 1,703,956 | `63293a691c0c9b98263ccf9642c613e0cd132493b72a3d706abbf268fa3d065d` |
+
+The test's probe oracle is the eccodes PyPI wheel 2.48.0 decoding the three
+messages (its minima and maxima agree with 2.34.1's above): for each place,
+the cell whose center is nearest by great-circle distance, and the height
+there. Zurich (47.3769° N, 8.5417° E) is cell 196,564 at 418.989 m, Lugano
+(46.0037° N, 8.9511° E) cell 189,725 at 333.989 m, and Jungfraujoch
+(46.5475° N, 7.9853° E) cell 192,836 at 3413.989 m.
+
+License: MeteoSwiss Open Government Data, CC BY 4.0, "Source: MeteoSwiss".
+The terms of use (<https://opendatadocs.meteoswiss.ch/general/terms-of-use>)
+allow copying, redistributing and changing the data for any purpose when the
+source is acknowledged, without implying that MeteoSwiss endorses the use.
+Cut as described; the messages kept are unchanged.
 
 ## Saved views and PNGs that carry one (#1528)
 
