@@ -2285,6 +2285,12 @@ WMO bulletin headings before its first `BUFR`.
   `x_and_y_winds_are_drawn_along_a_lambert_grid` checks a calm pair's
   `componentFrame` through the addon.
 
+- **#2210, `attachGridFile`'s `readLimit` past 4 GiB.** The extension's one
+  limit is 64 MiB, so no screen can reach a wrapped value. The napi tests
+  `a_limit_past_four_gib_is_applied_as_given` and
+  `a_limit_that_is_no_byte_count_is_refused` (`file_source.rs`) check the
+  read limit, the decoded-size limit and every refused value.
+
 - **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
   the extension does not call `findings()` or `validate_grib2` yet, and a
   refused file shows the same error as before, now with a `rule` key the
