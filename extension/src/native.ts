@@ -608,7 +608,9 @@ export interface Handle {
    *  file that holds no coordinates for this file is refused from its
    *  headers, and a grid NetCDF file is read for its `clat` and `clon` only.
    *  Throws `decode` when the file can't be read, when more than
-   *  `readLimit` bytes of it would be read, or when reading it panicked. */
+   *  `readLimit` bytes of it would be read or its grid's coordinates would
+   *  be read into more than `readLimit` bytes (16 a point, asked from its
+   *  headers, #2206), or when reading it panicked. */
   attachGridFile(path: string, readLimit?: number | null): void;
   /** The variables a slice can be drawn from, as the browser package lists
    *  them (#1073): `index` is the position every slice request names, and
