@@ -5708,14 +5708,14 @@
       "description": "The identity of a GRIB2 §3.101 general unstructured grid, as its\nmessage states it: what [`MessageInfo::unstructured_grid`] reports\n(ADR-0019 D3, D8).\n\nA field and its coordinates match when all four numbers agree.\n`model` is a name for display only and is never matched on.",
       "properties": {
         "model": {
-          "description": "The model the originating center runs on this grid, where this\nbuild knows it, and `None` where it does not. The grids a build\nknows may grow in any release, so a grid that is `None` today may\nbe named later. This one knows the six ICON grids DWD (center 78)\npublishes in its open data, each by one model: `ICON` for the\nglobal grid 26, `ICON-EPS` for 39, `ICON-D2` for 47,\n`ICON-ART-EU` for 61, `ICON-EU` for 62 and `ICON-EU-EPS` for 63.\nDWD's other runs on these grids, such as ICON-ART on 39 and\nICON-D2-EPS on 47, get the same name. The name a grid is given\nis worded for display and may also change in a later release. On\nthe cell centers (reference 1) it names a grid only when the\npoint count is that grid's cell count. A center can renumber its\ngrids, so nothing is matched on it.",
+          "description": "The model the originating center runs on this grid, where this\nbuild knows it, and `None` where it does not. The grids a build\nknows may grow in any release, so a grid that is `None` today may\nbe named later. This one knows the six ICON grids DWD (center 78)\npublishes in its open data, each by one model: `ICON` for the\nglobal grid 26, `ICON-EPS` for 39, `ICON-D2` for 47,\n`ICON-ART-EU` for 61, `ICON-EU` for 62 and `ICON-EU-EPS` for 63.\nDWD's other runs on these grids, such as ICON-ART on 39 and\nICON-D2-EPS on 47, get the same name. It also knows MeteoSwiss's\n(center 215) two: `ICON-CH1` for grid 1 and `ICON-CH2` for grid\n2, which its ensembles ICON-CH1-EPS and ICON-CH2-EPS run on. The\nname a grid is given is worded for display and may also change in\na later release. On the cell centers (reference 1) it names a grid\nonly when the point count is that grid's cell count. A center can\nrenumber its grids, so nothing is matched on it.",
           "type": [
             "string",
             "null"
           ]
         },
         "numberOfGridInReference": {
-          "description": "Which of the grid's point sets the values are on\n(`numberOfGridInReference`). DWD's cell centers are 1.",
+          "description": "Which of the grid's point sets the values are on\n(`numberOfGridInReference`). DWD's and MeteoSwiss's cell centers\nare 1, and DWD's edge midpoints 3.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -5724,6 +5724,13 @@
         "numberOfGridUsed": {
           "description": "The number the originating center gives the grid\n(`numberOfGridUsed`).",
           "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "originatingCentreCode": {
+          "description": "The center that sent the message (§1 `centre`), whose numbering\nthe grid number and the reference number are in: what\n[`MessageInfo::originating_centre_code`] reports, here for a host\nthat reads only the message list. Never matched on: coordinates\nfrom one center place a field from another when the four numbers\nagree (#2256).",
+          "format": "uint16",
+          "maximum": 65535,
           "minimum": 0,
           "type": "integer"
         },
@@ -5743,7 +5750,8 @@
         "numberOfGridUsed",
         "numberOfGridInReference",
         "points",
-        "model"
+        "model",
+        "originatingCentreCode"
       ],
       "type": "object"
     },

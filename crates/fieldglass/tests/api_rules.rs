@@ -1493,7 +1493,7 @@ const MESSAGE_FINGERPRINT_GRIB1_JSON: &str = r#"{"edition":"grib1","tableVersion
 const MESSAGE_FINGERPRINT_GRIB2_JSON: &str = r#"{"edition":"grib2","discipline":0,"productTemplate":11,"productOctets":"0d","ensembleType":3,"ensembleMember":7,"derivedForecast":2,"localCentre":7,"parameterCategory":1,"parameterNumber":8,"firstSurface":{"surfaceType":1,"scaleFactor":null,"scaledValue":null},"secondSurface":{"surfaceType":255,"scaleFactor":null,"scaledValue":null},"referenceTime":"2026-01-01T00:00:00Z","forecastTimeUnit":1,"forecastTime":0,"rangeEnd":"2026-01-01T06:00:00Z","statistics":[{"process":1,"lengthUnit":1,"length":6,"incrementType":2,"incrementUnit":1,"increment":0}],"gridTemplate":0,"dimensions":[1440,721],"dataPoints":1038240}"#;
 
 /// The identity of DWD's ICON-D2 grid, as a message on it states it (#420).
-const UNSTRUCTURED_GRID_JSON: &str = r#"{"uuid":"c6b12daa-91ad-6404-5b26-c1b6452a2a20","numberOfGridUsed":47,"numberOfGridInReference":1,"points":542040,"model":"ICON-D2"}"#;
+const UNSTRUCTURED_GRID_JSON: &str = r#"{"uuid":"c6b12daa-91ad-6404-5b26-c1b6452a2a20","numberOfGridUsed":47,"numberOfGridInReference":1,"points":542040,"model":"ICON-D2","originatingCentreCode":78}"#;
 
 /// A `MessageInfo` with every optional field present, so none of them is pinned
 /// only in its absent form.

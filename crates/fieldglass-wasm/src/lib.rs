@@ -876,9 +876,10 @@ impl Handle {
     }
 
     /// Attach the cell coordinates of an unstructured grid from another file:
-    /// DWD's CLAT or CLON for an ICON grid, one file per call, in either order,
-    /// or the grid's NetCDF file, which holds both (ADR-0019, #1988). Once a
-    /// grid has both, every message on it is placed; list again and its
+    /// a CLAT or CLON for an ICON grid, from any center (#2256), one file per
+    /// call, in either order, or the grid's NetCDF file, which holds both
+    /// (ADR-0019, #1988). Once a grid has both, every message on it is
+    /// placed; list again and its
     /// `placement` reads `"placed"`. The same call as the Node addon's
     /// `attachGrid`.
     ///
@@ -888,7 +889,7 @@ impl Handle {
     /// Throws `invalid_option` when one matches none (the detail names the
     /// parts that differ), when the bytes hold no CLAT or CLON and are no
     /// ICON grid file, or when this file already has that half of that grid
-    /// with other values; `unsupported` for coordinates from a center other
+    /// with other values; `unsupported` for a grid file from a center other
     /// than DWD; `unsupported_format` for bytes that are neither GRIB2 nor
     /// NetCDF; `decode` for coordinates that are no positions; and
     /// `wrong_addressing` on a NetCDF file or a store. A call that throws

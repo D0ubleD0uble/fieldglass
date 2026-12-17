@@ -2294,6 +2294,42 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
 
 ---
 
+## 41. MeteoSwiss's ICON files are drawn, and DWD's edge fields name their own files (#2256, #2258)
+
+`crates/fieldglass/tests/unstructured_centers.rs` places MeteoSwiss's ICON-CH2
+constants through `Session`, probes the terrain height against eccodes at
+Zurich, Lugano and Jungfraujoch, and pins the refusals on DWD's edge
+midpoints (reference 3). `extension/src/test/suite/icon-placed.test.ts` and
+`unrenderable.test.ts` hold the extension's listing, row reasons and page
+note for both. What no test sees is the terrain drawn on a map and the note
+read in a theme.
+
+**`F: crates/fieldglass/tests/fixtures/icon_ch2_constants.grib2`**, four of
+the 17 messages of MeteoSwiss's ICON-CH2 horizontal constants: the terrain
+height, a field of zeros, CLON and CLAT, all on grid 2 (283,876 cells over
+the Alps and around them). For the edge check, make **`F: ~/edges.grib2`**,
+the ICON-D2 temperature with its reference number set to 3. From
+`crates/fieldglass-grib2/tests/fixtures/`, run
+`cp icon_d2_t_2m.grib2 ~/edges.grib2 && printf '\x03' | dd of=$HOME/edges.grib2 bs=1 seek=$((16+21+$(od -An -tu4 --endian=big -j37 -N4 icon_d2_t_2m.grib2)+18)) conv=notrunc`
+(§3 starts after §0's 16 bytes, §1's 21 and §2's length; its octet 19 is the
+reference). `grib_ls -p numberOfGridInReference ~/edges.grib2` reads 3.
+
+- [ ] **priority** **The Alps are where they should be.** Open
+      `icon_ch2_constants.grib2`. Every row has a Render button and nothing
+      above the table asks for a grid. Render the terrain height (message 0):
+      the Alps run across southern Switzerland, the Po valley is low to
+      their south, and the field covers about 42° to 50.5° N and 1° W to
+      18° E. Probe Zurich: about 419 m. Failure looks like a "which aren't
+      open" note, or the terrain shifted or mirrored against the coastlines.
+- [ ] **An edge field names its ELAT and ELON.** Open `edges.grib2`. Above
+      the table: "A field in this file is on the edges of grid 47 (ICON-D2),
+      whose positions are in two other files, its ELAT and ELON.", then DWD's
+      `…/icon-d2/p/ELAT/` and `…/ELON/` folders as text. The row names ELAT
+      and ELON too. Failure looks like CLAT, CLON or "NetCDF" anywhere in the
+      note or the row.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
