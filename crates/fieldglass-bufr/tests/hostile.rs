@@ -231,7 +231,7 @@ fn a_well_formed_message_reads_whole() {
         assert_eq!(m.refusal(), None);
         assert_eq!(m.edition(), Some(edition));
         let id = m.identification().unwrap();
-        assert_eq!((id.center(), id.data_category()), (98, 0));
+        assert_eq!((id.centre(), id.data_category()), (98, 0));
         assert_eq!(id.local_subcategory(), 7);
         assert_eq!(id.international_subcategory(), (edition == 4).then_some(3));
         assert!(id.has_local_section());

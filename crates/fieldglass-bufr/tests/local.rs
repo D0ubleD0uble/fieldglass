@@ -313,8 +313,8 @@ fn section(body: &[u8]) -> Vec<u8> {
 
 /// An edition 4 message of master table version 38.
 fn message(
-    center: u16,
-    sub_center: u16,
+    centre: u16,
+    sub_centre: u16,
     local_version: u8,
     category: u8,
     descriptors: &[u32],
@@ -322,8 +322,8 @@ fn message(
     data: &Bits,
 ) -> Vec<u8> {
     let mut s1 = vec![0];
-    s1.extend_from_slice(&center.to_be_bytes());
-    s1.extend_from_slice(&sub_center.to_be_bytes());
+    s1.extend_from_slice(&centre.to_be_bytes());
+    s1.extend_from_slice(&sub_centre.to_be_bytes());
     // BUFRLIB reads a category 11 message as DX tables when its month, day
     // and hour are 0.
     let (month, day, hour) = if category == 11 {
@@ -644,16 +644,16 @@ fn runs_of_tables_messages_add_up_and_replace() {
     assert_eq!(entries(&reader, 6, 0)[0].width(), 20);
     // Tables messages of two centers in a row are one run, which applies
     // to both centers' messages after it, as BUFRLIB applies it.
-    let center_8 = |mut bytes: Vec<u8>| {
+    let centre_8 = |mut bytes: Vec<u8>| {
         // Edition 4: section 1's octets 5 and 6 are the center.
         bytes[8 + 5] = 8;
         bytes
     };
     let reader = open(&[
         tables_message(&[VALID], &[]),
-        center_8(tables_message(&[other], &[])),
+        centre_8(tables_message(&[other], &[])),
         data_message(),
-        center_8(data_message()),
+        centre_8(data_message()),
     ]);
     assert_eq!(reader.message(2).unwrap().file_tables(), Some(0..=1));
     assert_eq!(reader.message(3).unwrap().file_tables(), Some(0..=1));
@@ -1057,10 +1057,10 @@ fn a_local_table_this_reader_lacks_is_named() {
     // is still named for its own center and version.
     let all: Vec<_> = cases
         .iter()
-        .map(|&(center, sub_center, version)| {
+        .map(|&(centre, sub_centre, version)| {
             message(
-                center,
-                sub_center,
+                centre,
+                sub_centre,
                 version,
                 0,
                 &[20237],
@@ -1074,16 +1074,16 @@ fn a_local_table_this_reader_lacks_is_named() {
     let dwd = message(78, 0, 8, 0, &[20237], 1, &Bits::default().put(0, 18));
     let together = open(&[std::slice::from_ref(&dwd), &all].concat());
     assert_eq!(together.message(0).unwrap().refusal(), None);
-    for (index, (center, sub_center, version)) in cases.into_iter().enumerate() {
+    for (index, (centre, sub_centre, version)) in cases.into_iter().enumerate() {
         let refusal = together.message(index + 1).unwrap().refusal().unwrap();
         let expected =
-            format!("no local table version {version} of center {center}, sub-center {sub_center}");
+            format!("no local table version {version} of center {centre}, sub-center {sub_centre}");
         assert!(refusal.reason().contains(&expected), "{}", refusal.reason());
     }
-    for (center, sub_center, version) in cases {
+    for (centre, sub_centre, version) in cases {
         let bytes = message(
-            center,
-            sub_center,
+            centre,
+            sub_centre,
             version,
             0,
             &[20237],
@@ -1095,7 +1095,7 @@ fn a_local_table_this_reader_lacks_is_named() {
         assert_eq!(refusal.kind(), RefusalKind::Unsupported);
         assert_eq!(refusal.descriptor(), Some(d(20237)));
         let expected =
-            format!("no local table version {version} of center {center}, sub-center {sub_center}");
+            format!("no local table version {version} of center {centre}, sub-center {sub_centre}");
         assert!(refusal.reason().contains(&expected), "{}", refusal.reason());
     }
     // DWD's own key reads.
