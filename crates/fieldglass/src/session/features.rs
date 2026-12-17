@@ -877,6 +877,8 @@ impl Session {
         let mut at: HashMap<ElementKey, usize> = HashMap::new();
         let mut skipped = Vec::new();
         for index in 0..reader.message_count() {
+            // A canceled read stops at the next message (#1085).
+            fieldglass_core::cancel::check()?;
             let mut read = 0;
             let result = reader.each_subset(index, |_, subset| {
                 read += 1;
@@ -975,6 +977,8 @@ impl Session {
         let mut points = Points::default();
         let mut skipped = Vec::new();
         for index in messages {
+            // A canceled read stops at the next message (#1085).
+            fieldglass_core::cancel::check()?;
             let mut read = 0;
             let mut text = None;
             let result = reader.each_subset(index, |at, subset| {
