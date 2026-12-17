@@ -260,7 +260,8 @@ repos:
 
       - id: checkout-credentials
         name: workflow checkouts do not keep the job token
-        language: system
+        language: python
+        additional_dependencies: ["pyyaml==6.0.3"]
         # `actions/checkout` leaves the token in .git/config for every later
         # step unless `persist-credentials: false` is set. A step that does
         # need it says why in a `# checkout-token:` comment.
@@ -489,7 +490,8 @@ repos:
       - id: checkout-credentials-selftest
         name: checkout-credentials checker self-test
         stages: [pre-push]
-        language: system
+        language: python
+        additional_dependencies: ["pyyaml==6.0.3"]
         files: ^tools/(check_checkout_credentials|test_check_checkout_credentials)\.py$
         entry: python3 tools/test_check_checkout_credentials.py
         pass_filenames: false
