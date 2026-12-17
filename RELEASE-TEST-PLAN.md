@@ -2322,8 +2322,9 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   #1061's rule.** A change to the code an error carries, on files no sample
   has: each needs one version byte changed by hand. The one thing a screen
   shows is the note on a variable whose dimension scale has a `CLASS` in a
-  newer datatype version, which now says "written in a version Fieldglass
-  doesn't read" where it said "damaged". The `version_tests` module in
+  newer datatype version, or is itself left out for a newer version, which
+  now says "written in a version Fieldglass doesn't read" where it said
+  "damaged". The `version_tests` module in
   `crates/fieldglass-netcdf/src/hdf5.rs` patches each HDF5 structure's
   version in a committed fixture, and `a_scale_whose_class_is_in_a_newer_version_is_not_called_damaged`
   (`crates/fieldglass/tests/damaged_dimension_list.rs`) checks the note
@@ -2332,12 +2333,14 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `a_version_byte_follows_the_specification` and
   `a_directory_version_of_0_is_damaged`.
 
-- **#2198, the Vectors row starting on winds at the map's time.** The samples
-  have one forecast step, so a manual pass could not see a wrong step. The
-  Electron tests in `extension/src/test/suite/vector-any-pair.test.ts` build
-  files with two forecast steps, with three levels, and with winds at another
-  time only, and check the pair the row starts on, the arrows drawn, and the
-  row's note.
+- **#2198 and #2251, the Vectors row starting on winds at the map's time and
+  nearest its level.** The samples have one forecast step, so a manual pass
+  could not see a wrong step. The Electron tests in
+  `extension/src/test/suite/vector-any-pair.test.ts` build files with two
+  forecast steps, with three levels, and with winds at another time only, and
+  open `uv_steps.grib2`, a GFS file's shape over f000 and f024 with its
+  boundary-layer winds and momentum flux. They check the pair the row starts
+  on, the arrows drawn, and the row's note.
 
 - **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
   the extension does not call `findings()` or `validate_grib2` yet, and a
