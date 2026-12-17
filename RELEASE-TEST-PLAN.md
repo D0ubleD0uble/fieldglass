@@ -2674,6 +2674,15 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **#2243, a BUFR file whose own tables define an empty sequence.** Only a
+  crafted file replicates an empty sequence by a huge count, and no sample
+  in this plan has one; a real file reads as before.
+  `crates/fieldglass-bufr/tests/local.rs` builds each case, a compressed
+  count of 2^63 for every delayed factor, nested delayed repetitions and
+  replications, fixed replications, and `expanded_descriptors` on a sequence
+  tree, and checks each is refused within a second. The fuzz seed
+  `empty_sequence.bufr` keeps the inputs.
+
 - **A chunk B-tree read once per node** (#2126). Only a damaged or
   hand-built index has a node named twice or at the wrong level, and no
   fixture of a manual pass has one; a valid file reads as before.

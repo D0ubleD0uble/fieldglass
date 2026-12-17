@@ -10,9 +10,11 @@
 //! well.
 #![cfg(feature = "wmo-tables")]
 
+use std::time::{Duration, Instant};
+
 use fieldglass_bufr::{
-    BufrReader, Descriptor, ElementEntry, Entry, MAX_SCAN_DESCRIPTORS,
-    MAX_TABLES_MESSAGE_DESCRIPTORS, RefusalKind, Value,
+    BufrReader, Descriptor, ElementEntry, Entry, FieldglassError, MAX_SCAN_DESCRIPTORS,
+    MAX_SUBSET_DESCRIPTORS, MAX_TABLES_MESSAGE_DESCRIPTORS, RefusalKind, Value,
 };
 use serde_json::Value as Json;
 
@@ -994,8 +996,10 @@ fn a_tables_message_that_visits_too_much_is_refused_and_the_scan_is_bounded() {
     let fits = usize::try_from(MAX_SCAN_DESCRIPTORS / MAX_TABLES_MESSAGE_DESCRIPTORS).unwrap();
     let many = open(&vec![hostile; fits + 2]);
     let scan = format!("more than {MAX_SCAN_DESCRIPTORS} descriptor visits");
-    // Each spends a little over a tables message's limit, so the last of
-    // the `fits` finds less than that left, and the scan's limit refuses it.
+    // Each spends no more than a tables message's limit, since the
+    // replication that would pass it is refused before it repeats, so all
+    // `fits` are refused at that limit, and the scan's limit refuses the
+    // ones after them.
     for index in 0..fits + 2 {
         let reason = many
             .message(index)
@@ -1003,11 +1007,7 @@ fn a_tables_message_that_visits_too_much_is_refused_and_the_scan_is_bounded() {
             .refusal()
             .expect("refused")
             .reason();
-        assert_eq!(
-            reason.contains(&scan),
-            index + 1 >= fits,
-            "{index}: {reason}"
-        );
+        assert_eq!(reason.contains(&scan), index >= fits, "{index}: {reason}");
     }
 }
 
@@ -1103,4 +1103,261 @@ fn a_local_table_this_reader_lacks_is_named() {
     let reader = open(&[bytes]);
     assert_eq!(reader.message(0).unwrap().refusal(), None);
     assert_eq!(entries(&reader, 0, 0)[0].value(), &Value::Number(5000.0));
+}
+
+// ---- empty sequences under replication (#2243) -----------------------------
+
+/// `message`, with section 3's compressed flag set.
+fn compressed(mut bytes: Vec<u8>) -> Vec<u8> {
+    // Sections 0 (8 octets) and 1 (22), then section 3's length, its
+    // reserved octet and the subset count: the flags are octet 36.
+    assert_eq!(bytes[36], 0x80);
+    bytes[36] = 0xC0;
+    bytes
+}
+
+/// `read()`, which must take under a second: a count of empty repetitions
+/// is refused before anything is repeated, not after.
+fn at_once<T>(what: &str, read: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let out = read();
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(1), "{what} took {took:?}");
+    out
+}
+
+/// An error past one subset's limit, which names it.
+fn past_the_subset_limit(what: &str, error: &FieldglassError) {
+    assert!(
+        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
+        "{what}: {error:?}"
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&MAX_SUBSET_DESCRIPTORS.to_string()),
+        "{what}: {error}"
+    );
+}
+
+/// 3 63 000 to 3 63 029 each naming the next four times, and 3 63 030 with
+/// no members: 3 63 000 alone takes 4^30 visits to expand, and holds
+/// nothing.
+fn empty_sequence_tree() -> Vec<u8> {
+    let names: Vec<String> = (0..=30).map(|k| format!("3630{k:02}")).collect();
+    let mut sequences: Vec<(&str, Vec<&str>)> = (0..30)
+        .map(|k| (names[k].as_str(), vec![names[k + 1].as_str(); 4]))
+        .collect();
+    sequences.push((names[30].as_str(), vec![]));
+    let sequences: Vec<(&str, &[&str])> =
+        sequences.iter().map(|(n, m)| (*n, m.as_slice())).collect();
+    tables_message(&[VALID], &sequences)
+}
+
+/// A file's tables may define a Table D sequence with no members, as NCEP's
+/// do, and a replication of it repeats nothing. In a compressed message a
+/// delayed replication count is the local reference value plus an
+/// increment of up to 63 bits, so one subset can ask for 2^63 repetitions.
+/// Each repetition counts as a visit, and a count past one subset's limit
+/// is refused before the first, for every factor.
+#[test]
+fn a_compressed_count_of_empty_repetitions_is_refused_at_once() {
+    let tables = tables_message(&[VALID], &[("363001", &[])]);
+    for (factor, width) in [(31000, 1), (31001, 8), (31002, 16), (31011, 8), (31012, 16)] {
+        // R0 = 0, NBINC = 63, and one increment of 63 bits, all ones.
+        let bits = Bits::default()
+            .put(0, width)
+            .put(63, 6)
+            .put(u64::MAX >> 1, 63);
+        let data = compressed(message(7, 3, 0, 2, &[101000, factor, 363001], 1, &bits));
+        let reader = open(&[tables.clone(), data]);
+        assert_eq!(reader.message(1).unwrap().refusal(), None, "{factor}");
+        let error = at_once("the subset", || reader.subset(1, 0)).unwrap_err();
+        past_the_subset_limit(&format!("factor {factor}"), &error);
+    }
+}
+
+/// Uncompressed, nested delayed repetitions of an empty sequence: 65535 x
+/// 65535 repetitions from four octets, each repetition a vector of its own,
+/// about 100 GB. Each repetition counts as a visit, and the outer one is
+/// refused before it copies anything.
+#[test]
+fn nested_delayed_repetitions_of_an_empty_sequence_are_refused_before_they_copy() {
+    let tables = tables_message(&[VALID], &[("363001", &[])]);
+    let bits = Bits::default().put(0xFFFF, 16).put(0xFFFF, 16);
+    let data = message(
+        7,
+        3,
+        0,
+        2,
+        &[103000, 31012, 101000, 31012, 363001],
+        1,
+        &bits,
+    );
+    let reader = open(&[tables, data]);
+    assert_eq!(reader.message(1).unwrap().refusal(), None);
+    let error = at_once("the subset", || reader.subset(1, 0)).unwrap_err();
+    past_the_subset_limit("nested repetition", &error);
+}
+
+/// Nested delayed replications of an empty sequence read a factor for each
+/// outer repetition, so the data runs out after 17 of them. Counted as
+/// nothing, the inner repetitions would run on to that parse error, 65535
+/// for each. Counted as a visit each, they pass one subset's limit first.
+#[test]
+fn nested_delayed_replications_of_an_empty_sequence_count_each_repetition() {
+    let tables = tables_message(&[VALID], &[("363001", &[])]);
+    let mut bits = Bits::default();
+    for _ in 0..17 {
+        bits = bits.put(0xFFFF, 16);
+    }
+    let data = message(
+        7,
+        3,
+        0,
+        2,
+        &[103000, 31002, 101000, 31002, 363001],
+        1,
+        &bits,
+    );
+    let reader = open(&[tables, data]);
+    assert_eq!(reader.message(1).unwrap().refusal(), None);
+    let error = at_once("the subset", || reader.subset(1, 0)).unwrap_err();
+    past_the_subset_limit("nested replication", &error);
+}
+
+/// Fixed replications of an empty sequence count each repetition too:
+/// 255 x 255 x 255 is past one subset's limit. One level reads, as 255
+/// repetitions of nothing.
+#[test]
+fn fixed_replications_of_an_empty_sequence_count_each_repetition() {
+    let tables = tables_message(&[VALID], &[("363001", &[])]);
+    let data = message(
+        7,
+        3,
+        0,
+        2,
+        &[103255, 102255, 101255, 363001],
+        1,
+        &Bits::default(),
+    );
+    let reader = open(&[tables.clone(), data]);
+    assert_eq!(reader.message(1).unwrap().refusal(), None);
+    let error = at_once("the subset", || reader.subset(1, 0)).unwrap_err();
+    past_the_subset_limit("fixed replication", &error);
+
+    let data = message(
+        7,
+        3,
+        0,
+        2,
+        &[101255, 363001, 63000],
+        1,
+        &Bits::default().put(1234, 16),
+    );
+    let reader = open(&[tables, data]);
+    let subset = reader.subset(1, 0).unwrap();
+    let Entry::Replication(replication) = &subset.entries()[0] else {
+        panic!("{:?}", subset.entries()[0]);
+    };
+    assert_eq!(replication.repetitions().len(), 255);
+    assert!(replication.repetitions().iter().all(Vec::is_empty));
+    assert!((number(&reader, 1) - 113.4).abs() < 1e-9);
+}
+
+/// The scan refuses a message that names the tree of
+/// [`empty_sequence_tree`] at its budget, and `expanded_descriptors`
+/// returns that refusal at once rather than expanding it again.
+#[test]
+fn expanded_descriptors_returns_the_scans_refusal_at_once() {
+    let reader = open(&[
+        empty_sequence_tree(),
+        message(7, 3, 0, 2, &[363000], 1, &Bits::default()),
+    ]);
+    let listed = reader.message(1).unwrap().refusal().expect("refused");
+    let scan = format!("more than {MAX_SCAN_DESCRIPTORS} descriptor visits");
+    assert!(listed.reason().contains(&scan), "{}", listed.reason());
+    let error = at_once("expanded_descriptors", || reader.expanded_descriptors(1)).unwrap_err();
+    assert!(
+        matches!(error.kind(), FieldglassError::UnsupportedSection(_)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains(&scan), "{error}");
+    let error = at_once("the subset", || reader.subset(1, 0)).unwrap_err();
+    assert!(error.to_string().contains(&scan), "{error}");
+}
+
+/// A message refused before the scan expands it, here because a tables
+/// message of its run can't be read, still has a list `expanded_descriptors`
+/// expands: the same tree. Each call has a budget of its own, and past it
+/// returns the message's refusal.
+#[test]
+fn expanded_descriptors_is_bounded_when_the_scan_did_not_expand() {
+    let mut broken = tables_message(&[VALID], &[]);
+    let end = broken.len() - 1;
+    broken[end] = b'8';
+    let reader = open(&[
+        empty_sequence_tree(),
+        broken,
+        tables_message(&[VALID], &[]),
+        message(7, 3, 0, 2, &[363000], 1, &Bits::default()),
+    ]);
+    let data = reader.message(3).unwrap();
+    assert_eq!(data.file_tables(), Some(0..=2));
+    let listed = data.refusal().expect("refused").reason();
+    assert!(
+        listed.contains("tables message 1 can't be read"),
+        "{listed}"
+    );
+    let error = reader.expanded_descriptors(3).unwrap_err();
+    assert!(
+        error.to_string().contains("tables message 1 can't be read"),
+        "{error}"
+    );
+}
+
+/// The bytes of the fuzz seed `empty_sequence.bufr`, under both
+/// `fuzz/corpus/scan` and `fuzz/corpus/decode`: a DX tables message
+/// defining 3 63 001 with no members, then a compressed message counting
+/// 2^63 repetitions of it, nested delayed repetitions of it, and a fixed
+/// replication of it that reads.
+fn empty_sequence_seed() -> Vec<u8> {
+    let huge = Bits::default().put(0, 8).put(63, 6).put(u64::MAX >> 1, 63);
+    [
+        tables_message(&[VALID], &[("363001", &[])]),
+        compressed(message(7, 3, 0, 2, &[101000, 31001, 363001], 1, &huge)),
+        message(
+            7,
+            3,
+            0,
+            2,
+            &[103000, 31012, 101000, 31012, 363001],
+            1,
+            &Bits::default().put(0xFFFF, 16).put(0xFFFF, 16),
+        ),
+        message(
+            7,
+            3,
+            0,
+            2,
+            &[101255, 363001, 63000],
+            1,
+            &Bits::default().put(1234, 16),
+        ),
+    ]
+    .concat()
+}
+
+/// The fuzz seed reads as the tests above say: the two hostile counts are
+/// refused at once, and the fixed replication reads.
+#[test]
+fn the_empty_sequence_fuzz_seed_reads_bounded() {
+    let reader = BufrReader::from_bytes(empty_sequence_seed()).unwrap();
+    assert_eq!(reader.message_count(), 4);
+    assert!(reader.messages().iter().all(|m| m.refusal().is_none()));
+    for index in [1, 2] {
+        let error = at_once("the subset", || reader.subset(index, 0)).unwrap_err();
+        past_the_subset_limit(&format!("message {index}"), &error);
+    }
+    assert!((number(&reader, 3) - 113.4).abs() < 1e-9);
 }
