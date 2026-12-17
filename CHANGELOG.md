@@ -57,6 +57,7 @@ Versioning is plain [Semantic Versioning](https://semver.org/spec/v2.0.0.html), 
 
 ### Fixed
 
+- **The extension's and the npm package's NOTICE files now credit the BUFR and EPSG tables.** Both are compiled into the extension and the npm package, but neither NOTICE named them. See #2244.
 - **Cancel no longer leaves arrows, contours or a plot of the field before on the map.** Pressing Cancel while arrows, contours or the zonal average were being drawn for another step, a new U or V, or a changed color range or interval left the old ones, their key or the note on their pair with the new map, and Export PNG drew them. Cancel now keeps only what still fits the map and the next map asks for the rest again. Closes #2131.
 - **Picking an ICON field no longer takes the next message off the source view.** An ICON field placed by its CLAT and CLON can't be drawn in the source view, so picking one moves the projection picker to a map, and the next ordinary message was then drawn on that map. It is now drawn in the source view again. Closes #2134.
 - **Canceling a message you picked in the GRIB editor now keeps the message drawn before.** The picture stayed, but the next control you changed drew the canceled message, and Export PNG refused the picture as if its render had failed. A canceled pick now leaves the picture current. Closes #2143.
