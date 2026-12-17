@@ -136,6 +136,12 @@ HAND_WRITTEN = {
     # (async_calls.rs). An input type, with no schema type inside.
     "AsyncOptions": "async_calls.rs",
 }
+# The browser host's own classes, which wasm-bindgen generates from an
+# exported Rust struct rather than from the schema. An `*Async` twin that
+# resolves to one names it in its `unchecked_return_type` (#1085), as
+# `Promise<FieldHandle>`. A class has no schema definition to classify; its
+# methods are held by tools/check_js_api.py, which also fails a rename.
+WASM_CLASSES = {"FieldHandle", "DisplayFieldHandle"}
 
 # The setting the Public API job reads for the next release's bump.
 RELEASE_TYPE = "tools/semver-release-type"
@@ -302,11 +308,11 @@ def directions(schema: dict, roots: HostRoots, where: str) -> tuple[set[str], se
     missing = sorted(roots.sent - set(defs))
     if missing:
         raise CheckError(f"{where}: SENT names {missing}, which are not definitions")
-    unknown = sorted((roots.params | roots.returns) - set(defs) - set(HAND_WRITTEN))
+    unknown = sorted((roots.params | roots.returns) - set(defs) - set(HAND_WRITTEN) - WASM_CLASSES)
     if unknown:
         raise CheckError(
             f"{where}: the wasm crate's unchecked_param_type/unchecked_return_type name {unknown}, "
-            "which are not schema definitions, TypeScript builtins or HAND_WRITTEN types"
+            "which are not schema definitions, TypeScript builtins, HAND_WRITTEN types or WASM_CLASSES"
         )
     features = {r for names in feature_roots(schema, where).values() for r in names}
     inputs = reach(defs, roots.sent | roots.params, where)

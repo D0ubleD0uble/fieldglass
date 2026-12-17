@@ -395,6 +395,14 @@ class TypeScriptNames(unittest.TestCase):
         self.assertIn("WindowRequest", inputs)
         self.assertIn("PlanItem", inputs & outputs)
 
+    def test_a_class_a_twin_resolves_to_is_known_and_an_unknown_name_is_not(self):
+        schema = json.loads((chk.REPO / chk.SCHEMA).read_text(encoding="utf-8"))
+        returns = chk.ts_type_names("Promise<FieldHandle>") | chk.ts_type_names("Promise<DisplayFieldHandle>")
+        chk.directions(schema, chk.HostRoots([], [], returns), "schema")
+        with self.assertRaises(chk.CheckError) as e:
+            chk.directions(schema, chk.HostRoots([], [], {"NoSuchHandle"}), "schema")
+        self.assertIn("NoSuchHandle", str(e.exception))
+
 
 class ReleaseType(unittest.TestCase):
     def test_the_mapping_mirrors_the_public_api_job(self):
