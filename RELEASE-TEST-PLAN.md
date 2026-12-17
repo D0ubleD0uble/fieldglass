@@ -2294,6 +2294,30 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
 
 ---
 
+## 41. A BUFR file with other bytes before its message opens (#2245)
+
+`crates/fieldglass/tests/bulletin_leading_bytes.rs` opens both files below,
+a FORTRAN-blocked NCEP file and GRIB files with the same leading bytes
+through `Session::open` and `Session::open_source`, and holds the finding
+that names the bytes skipped. The extension doesn't show findings yet, so
+the only thing to see is that the file opens.
+
+**`F: crates/fieldglass/tests/fixtures/goes16_nm.bufr`**, NESDIS GOES-16
+winds with four octets between the heading and the message;
+**`srals3_eumetsat.bufr`**, EUMETSAT altimetry under a heading whose day is
+55.
+
+- [ ] **GOES-16 opens.** Open `goes16_nm.bufr` from the Explorer. It opens
+      on the `BUFR` page with *Message 0* of 461 subsets, and subset 0's
+      report shows in the table. Failure looks like an `Unknown` page or VS
+      Code's binary-file warning.
+- [ ] **EUMETSAT opens, and says what it lacks.** Open
+      `srals3_eumetsat.bufr`. It opens on the `BUFR` page with one message,
+      refused for a local table Fieldglass doesn't have (center 254, local
+      version 1). Failure looks like an `Unknown` page.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
@@ -2317,6 +2341,21 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `a_limit_past_four_gib_is_applied_as_given` and
   `a_limit_that_is_no_byte_count_is_refused` (`file_source.rs`) check the
   read limit, the decoded-size limit and every refused value.
+
+- **#2260, more HDF5, Zarr, classic NetCDF and GeoTIFF version fields follow
+  #1061's rule.** A change to the code an error carries, on files no sample
+  has: each needs one version byte changed by hand. The one thing a screen
+  shows is the note on a variable whose dimension scale has a `CLASS` in a
+  newer datatype version, or is itself left out for a newer version, which
+  now says "written in a version Fieldglass doesn't read" where it said
+  "damaged". The `version_tests` module in
+  `crates/fieldglass-netcdf/src/hdf5.rs` patches each HDF5 structure's
+  version in a committed fixture, and `a_scale_whose_class_is_in_a_newer_version_is_not_called_damaged`
+  (`crates/fieldglass/tests/damaged_dimension_list.rs`) checks the note
+  through `Session`. The Zarr, classic NetCDF and GeoTIFF cases are
+  `an_array_documents_zarr_format_follows_the_edition_rule`,
+  `a_version_byte_follows_the_specification` and
+  `a_directory_version_of_0_is_damaged`.
 
 - **#2198 and #2251, the Vectors row starting on winds at the map's time and
   nearest its level.** The samples have one forecast step, so a manual pass
@@ -2682,6 +2721,15 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **#2243, a BUFR file whose own tables define an empty sequence.** Only a
+  crafted file replicates an empty sequence by a huge count, and no sample
+  in this plan has one; a real file reads as before.
+  `crates/fieldglass-bufr/tests/local.rs` builds each case, a compressed
+  count of 2^63 for every delayed factor, nested delayed repetitions and
+  replications, fixed replications, and `expanded_descriptors` on a sequence
+  tree, and checks each is refused within a second. The fuzz seed
+  `empty_sequence.bufr` keeps the inputs.
+
 - **A chunk B-tree read once per node** (#2126). Only a damaged or
   hand-built index has a node named twice or at the wrong level, and no
   fixture of a manual pass has one; a valid file reads as before.
@@ -2774,6 +2822,11 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   renders the masked reduced 10° lat/lon fixture over the budget and checks
   its `maskedPixels` and RGBA against a draw off a kept plan. Section 33's
   swatch checks cover the ordinary path.
+
+- **#2244, the BUFR and EPSG notices in the extension's and the npm package's
+  NOTICE files.** The files are text, and
+  `crates/fieldglass/tests/third_party_notices.rs` holds each to its credits
+  and license texts and holds the list to the features each host builds.
 
 ## Recording the outcome
 
