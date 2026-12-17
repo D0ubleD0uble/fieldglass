@@ -132,14 +132,16 @@ pub fn find_hdf5_signature<S: ByteSource + ?Sized>(
     Ok(None)
 }
 
-/// [`detect_from_bytes`] over a [`ByteSource`]: the format of `source`, read
-/// in as few bytes as the answer needs.
+/// [`detect_from_bytes`] over a [`ByteSource`]: the format of `source`.
 ///
 /// When it returns `Ok`, the answer is the one [`detect_from_bytes`] gives on
-/// the first [`DETECT_WINDOW`] bytes of `source`. It reads the first eight
-/// bytes, then the HDF5 signature's offsets, and the whole window only when
-/// those eight bytes may start WMO bulletin framing, so a file that is none of
-/// the formats costs a handful of small reads.
+/// the first [`DETECT_WINDOW`] bytes of `source`.
+///
+/// Which bytes it reads to get there is not part of that promise. In this
+/// release it reads the first eight bytes, then the HDF5 signature's offsets,
+/// and the whole window only when those eight bytes may start WMO bulletin
+/// framing, so a file that is none of the formats costs a handful of small
+/// reads.
 ///
 /// # Errors
 ///
@@ -350,10 +352,11 @@ impl Bulletin {
     /// message whose section 0 states no length (BUFR editions 0 and 1), or
     /// states it past the end of the bytes, is not checked.
     ///
-    /// A GRIB1 message over 8 MiB uses a scaled length in the same three
-    /// octets (ECMWF's large-GRIB convention), which reads here as less
-    /// than the true length, so such a message is checked leniently, never
-    /// refused for it.
+    /// A GRIB1 length with its top bit (bit 23) set is not checked. eccodes
+    /// writes a message of 8 MiB or more that way, as `0x800000` plus the
+    /// length less 4 over 120, rounded up, and the true length is only
+    /// known from the end of section 4. Read as a plain number, that is too
+    /// large just above 8 MiB, and would refuse a bulletin that fits.
     fn holds(&self, text: &[u8], format: Format) -> bool {
         let Some(end) = self.end else {
             return true;
@@ -361,7 +364,7 @@ impl Bulletin {
         let u24 = |b: &[u8]| u64::from(b[0]) << 16 | u64::from(b[1]) << 8 | u64::from(b[2]);
         let stated = match format {
             Format::Bufr if text[7] >= 2 => Some(u24(&text[4..7])),
-            Format::Grib1 => Some(u24(&text[4..7])),
+            Format::Grib1 if text[4] & 0x80 == 0 => Some(u24(&text[4..7])),
             Format::Grib2 => text
                 .get(8..16)
                 .map(|b| u64::from_be_bytes(b.try_into().expect("eight bytes"))),
@@ -1224,6 +1227,17 @@ mod tests {
         assert_eq!(
             detect_from_bytes(&framed(31 + 0x1f, grib1)),
             Format::Unknown
+        );
+        // A large GRIB1 message in eccodes' encoding, its top bit set, is not
+        // checked: a true length of 8,388,700 is written 0x800000 | 69906,
+        // which as a plain number is 8,458,514.
+        let large = 0x80_0000 | (8_388_700u64 - 4).div_ceil(120);
+        assert_eq!(large, 8_458_514);
+        let mut grib1_large = *b"GRIB\0\0\0\x01";
+        grib1_large[4..7].copy_from_slice(&large.to_be_bytes()[5..]);
+        assert_eq!(
+            detect_from_bytes(&framed(31 + 8_388_700, &grib1_large)),
+            Format::Grib1
         );
         // BUFR editions 0 and 1 state no total length, so there is nothing
         // to check; edition 2 states one.
