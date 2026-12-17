@@ -758,7 +758,7 @@
             },
             "rule": {
               "default": null,
-              "description": "The [`id`](crate::Rule::id) of the rule this refusal cites, to\nlook up in [`rules`](crate::rules); `null` when it cites none\n(ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).",
+              "description": "The [`id`](crate::Rule::id) of the rule this refusal cites, to\nlook up in [`rules`](crate::rules), or `null` when the refusal\ncites none.",
               "type": [
                 "string",
                 "null"
@@ -1427,7 +1427,7 @@
           "description": "How bad it is. A finding [`Session::findings`](crate::Session::findings)\nreturns has the severity its [`action`](Self::action) implies\n([`ReaderAction::severity`])."
         },
         "unlisted": {
-          "description": "How many more findings of this rule the reader found in the file and\ndid not list, past the most it lists of one rule. 0 but on the last\nfinding listed of a rule that had more.",
+          "description": "How many more findings of this rule and kind the reader found in the\nfile and did not list, past the most it lists. A rule's refusals and\nits other findings are capped apart, so a refusal is never lost behind\nrepairs. 0 but on the last finding listed of a rule and kind that had\nmore.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"

@@ -26,13 +26,14 @@ import { nativeNotLoaded, reportProblem } from "./problems";
 
 export { nativeBinaryName } from "./native-path";
 
-import type { Addressing, AxisValues, ColorRange, ComponentFrame, DecodeOptions, DimensionInfo, DisplayDecodeOptions, FeatureType, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, PointFeatures, PointsRequest, ProbeProvenance, Report, ReportElements, ReportMessage, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical, ViewSpec } from "./api.generated";
+import type { Addressing, AxisValues, ColorRange, ComponentFrame, DecodeOptions, DimensionInfo, DisplayDecodeOptions, FeatureType, Finding, Georef, GridSupport, LeftOutArray, LineRequest, MessageFilter, MessageInfo, MessageListing, PaletteDefault, PaletteSubject, Placement, PointFeatures, PointsRequest, ProbeProvenance, Report, ReportElements, ReportMessage, Rule, SliceRequest, SourceFormat, Stats, Unreadable, VariableInfo, VectorMismatch, VectorPairing, Vertical, ViewSpec } from "./api.generated";
 
 export type {
   Addressing,
   AxisValues,
   ColorRange,
   ComponentFrame,
+  Finding,
   Georef,
   GridSupport,
   Identification,
@@ -54,6 +55,8 @@ export type {
   RangeRefusal,
   Pick,
   Selection,
+  Reference,
+  Rule,
   SliceRequest,
   SourceFormat,
   Unreadable,
@@ -673,6 +676,11 @@ export interface Handle {
    *  read's refusal (#1855). Each is still in the variable list or
    *  {@link undrawable}; none is offered for drawing. */
   undecodable(): LeftOutArray[];
+  /** What the reader found wrong in the file and read anyway, each with the
+   *  rule it broke, where, and what the reader did (ADR-0022): a GRIB2 file's
+   *  repairs and a GeoTIFF's problems. Empty for a format whose reader reports
+   *  none yet. Look a finding's `rule` up in {@link FieldglassNative.rules}. */
+  findings(): Finding[];
   /** A NetCDF file's dimensions, attributes and variables, for the metadata
    *  view. Throws for any other container. */
   metadata(): DatasetMeta;
@@ -787,6 +795,11 @@ export interface FieldglassNative {
   parseColorTable(text: string): ParsedColorTable;
   /** The field-combine op vocabulary, in menu order (#342). */
   combineOps(): CombineOpInfo[];
+  /** Every finding a GRIB2 file gives, read past each message the reader
+   *  refuses (#2004), for a file `open` refuses at its first bad message. */
+  validateGrib2(bytes: Uint8Array): Finding[];
+  /** Every rule a finding can cite, by `id`, with its title and references. */
+  rules(): Rule[];
   /** The palette a field is drawn with when the user has chosen none, or
    *  `null` when it has none of its own (#1972): a difference gets `balance`
    *  centered on 0, a direction `phase` over 0 to 360. Rust's rule, which the

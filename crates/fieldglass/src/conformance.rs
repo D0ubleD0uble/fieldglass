@@ -249,9 +249,15 @@ pub enum Op {
     Variable,
     /// [`Session::findings`]: what the reader found wrong in the file and
     /// read anyway, each with its rule, place and what the reader did
-    /// (ADR-0022, #2003). Neither host binds it yet, and both skip it with
-    /// that reason.
+    /// (ADR-0022, #2003). Bound as `findings()` on both hosts (#2004).
     Findings,
+    /// [`crate::validate_grib2`] of the fixture: every finding a GRIB2 file
+    /// gives, read past each message the reader refuses (#2004). No session
+    /// is opened. Bound as `validateGrib2(bytes)` on both hosts.
+    ValidateGrib2,
+    /// [`crate::rules`]: every rule a finding can cite (ADR-0022). The
+    /// fixture is not read. Bound as `rules()` on both hosts (#2004).
+    Rules,
     /// [`crate::read_view`] of the fixture, a view document (#1528): the
     /// view as the reader returns it, every key present, or its refusal. No
     /// session is opened. [`Args::truncate`] cuts the document first.
@@ -2418,7 +2424,66 @@ pub fn cases() -> Vec<Case> {
     }
     out.extend(view_cases());
     out.extend(bufr_cases());
+    out.extend(validator_cases());
     out
+}
+
+/// GRIB2's validator through both hosts (#2004): `findings()` on a file a
+/// session opens and reads past a repair in, and `validateGrib2` on files a
+/// session refuses, reads cleanly, or does not take for GRIB2 at all; and the
+/// rule table a host looks a finding's rule up in. The fixtures are the
+/// reader's own (`fieldglass-grib2/tests/validator_fixtures`, provenance in
+/// that crate's `tests/fixtures/NOTICE.md`).
+fn validator_cases() -> Vec<Case> {
+    const V: &str = "fieldglass-grib2/tests/validator_fixtures/";
+    let case = |id: &str, fixture: String, op: Op| Case {
+        id: format!("validator/{id}"),
+        fixture,
+        op,
+        args: Args::default(),
+    };
+    let v = |name: &str| format!("{V}{name}.grib2");
+    vec![
+        // On open: a stale count of values repaired, and three reserved
+        // template numbers read as written.
+        case(
+            "count_repaired/findings",
+            v("values_count_no_bitmap"),
+            Op::Findings,
+        ),
+        case(
+            "templates_reserved/findings",
+            v("templates_reserved"),
+            Op::Findings,
+        ),
+        // A file `open` refuses, read past: a broken message stepped over at
+        // its end, one searched past to the next `GRIB`, and a field whose
+        // §7 is short.
+        case(
+            "resume_after_delimited/validate",
+            v("resume_after_delimited"),
+            Op::ValidateGrib2,
+        ),
+        case(
+            "resume_by_search/validate",
+            v("resume_by_search"),
+            Op::ValidateGrib2,
+        ),
+        case("data_short/validate", v("data_short"), Op::ValidateGrib2),
+        // Bytes outside any message, and a file that decodes cleanly.
+        case(
+            "outside_message/validate",
+            v("outside_message"),
+            Op::ValidateGrib2,
+        ),
+        case(
+            "clean/validate",
+            "fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2".to_string(),
+            Op::ValidateGrib2,
+        ),
+        // Every rule a finding can cite; the fixture is not read.
+        case("rules", v("first_field_base"), Op::Rules),
+    ]
 }
 
 /// BUFR fixtures, relative to `crates/`.
@@ -3672,6 +3737,12 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
         let field = Session::decode_display_prefix(truncated.to_vec(), &options)?;
         return Ok(display_field_value(&field));
     }
+    // A file validated, and the rule table: no session is opened (#2004).
+    match case.op {
+        Op::ValidateGrib2 => return Ok(value_of(&crate::validate_grib2(truncated.to_vec())?)),
+        Op::Rules => return Ok(value_of(&crate::rules())),
+        _ => {}
+    }
     // A view, or a PNG: no session is opened on either (#1528).
     match case.op {
         Op::ReadView => {
@@ -3863,6 +3934,9 @@ fn run(bytes: &[u8], attached: &[Vec<u8>], case: &Case) -> Result<Value, Error> 
         // Answered above, before a session is opened.
         Op::ReadView | Op::ViewInPng | Op::PngWithView => {
             unreachable!("a view case is answered before the session opens")
+        }
+        Op::ValidateGrib2 | Op::Rules => {
+            unreachable!("a validate or rules case is answered before the session opens")
         }
         Op::Undrawable => value_of(&session.undrawable()),
         Op::DecodeSlice => {

@@ -191,7 +191,9 @@ In decoder mode, the code that checks a rule is the code that reports it:
   fault, kept in the reader's own form (GeoTIFF's `Problem`), up to
   `FINDINGS_PER_RULE` (100 today, a value that may change in any release)
   of one rule; the reader counts the rest by rule and builds no record for
-  them. Findings are built from those records when a host asks, not on
+  them. A rule's refusals are capped apart from its other findings, each at
+  that many, so a `fatal` finding is never lost behind a hundred repairs of
+  its rule met before it (#2004). Findings are built from those records when a host asks, not on
   open, so a session holds no second copy. The last finding listed of a
   rule counts the rest in `unlisted`, so nothing is dropped unsaid
   (`fieldglass_core::listed`), and `Session::findings` applies the same cap
@@ -321,9 +323,10 @@ silent repairs made `Problem`s; the umbrella's `Finding`, `Rule`,
 problems and an empty list for every other format; the schema, both hosts'
 generated types, and a `findings` op in the conformance suite with five
 cases. Neither JavaScript
-host binds `findings()` yet: a method both hosts share is first added to
-`tools/check_js_api.py`'s `SHARED` list, which is the owner's file. Both
-suite runners skip the op and say so.
+host bound `findings()` at first: a method both hosts share is first added
+to `tools/check_js_api.py`'s `SHARED` list, which is the owner's file. #2004
+binds it on both hosts, with `validateGrib2(bytes)` and `rules()` as module
+functions, and both suite runners compare the three ops.
 
 Each later step adds to that and changes none of it:
 
@@ -332,7 +335,8 @@ Each later step adds to that and changes none of it:
   entry point that runs it on bytes a `Session` could not open.
 - GRIB1, Zarr, NetCDF and HDF5: their rules and inventories, in #1971's
   order. Zarr's `metadata_repairs` becomes findings there.
-- The extension's findings panel and section map, and the hosts' bindings.
+- The extension's findings panel and section map. The hosts' bindings came
+  with #2004.
 
 ## What was rejected
 

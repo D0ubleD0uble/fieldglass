@@ -876,8 +876,8 @@ export type ApiError =
     location: ErrorLocation;
     /**
      * The `id` of the rule this refusal cites, to
-     * look up in `rules`; `null` when it cites none
-     * (ADR-0022). Today a GRIB2 reader's refusals cite one (#2004).
+     * look up in `rules`, or `null` when the refusal
+     * cites none.
      */
     rule: string | null;
   }
@@ -1430,9 +1430,11 @@ export interface Finding {
    */
   used: string | null;
   /**
-   * How many more findings of this rule the reader found in the file and
-   * did not list, past the most it lists of one rule. 0 but on the last
-   * finding listed of a rule that had more.
+   * How many more findings of this rule and kind the reader found in the
+   * file and did not list, past the most it lists. A rule's refusals and
+   * its other findings are capped apart, so a refusal is never lost behind
+   * repairs. 0 but on the last finding listed of a rule and kind that had
+   * more.
    */
   unlisted: number;
   /**

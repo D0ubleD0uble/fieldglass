@@ -370,8 +370,6 @@ function cancelPaths(handle) {
 
 /** Suite ops this binding has no call for, each with the reason.
  *
- *  `findings` (ADR-0022, #2003): neither host binds `Session::findings` yet.
- *
  *  `axisValues` (#1575): the browser module does not bind
  *  `Session::axis_values`, so a page has no way to ask it for an axis's
  *  coordinates. The calendar and the vertical orientation still cross this
@@ -385,9 +383,6 @@ function cancelPaths(handle) {
  *  still skip its cases and pass while comparing nothing. */
 const OPS_THIS_BINDING_DOES_NOT_BIND = new Map([
   ['axisValues', 'the browser module has no axisValues call'],
-  // ADR-0022: a method both hosts share is added to tools/check_js_api.py's
-  // SHARED list before either host binds it.
-  ['findings', 'the browser module does not bind Session::findings yet'],
   // #1528: the view document and its PNG chunk are read and written by the
   // Node addon only; the browser module builds without the `view` feature.
   ['readView', 'the browser module does not bind fieldglass::read_view'],
@@ -466,6 +461,12 @@ function namedCalls(e) {
 }
 
 function run(caseSpec, bytes) {
+  // A file validated, and the rule table (#2004): the module's own
+  // functions, with no handle opened.
+  if (caseSpec.op === 'validateGrib2') {
+    return wire(wasm.validateGrib2(bytes), `${current}: validateGrib2`);
+  }
+  if (caseSpec.op === 'rules') return wire(wasm.rules(), `${current}: rules`);
   // The start of a message streaming in (#1785): there is no handle to open
   // on it, so the field comes from the module's prefix decode.
   const { args } = caseSpec;
@@ -544,6 +545,8 @@ function withHandle(caseSpec, handle) {
   // What the listing leaves out and why (#1073): the same two lists the Node
   // addon's `leftOut()` and `undrawable()` return, held to one recording.
   if (op === 'leftOut') return wire(handle.leftOut(), `${current}: leftOut`);
+  // What the reader read past (ADR-0022, #2004), compared whole.
+  if (op === 'findings') return wire(handle.findings(), `${current}: findings`);
   if (op === 'undrawable') return wire(handle.undrawable(), `${current}: undrawable`);
   if (op === 'decodeSlice') {
     const slice = handle.decodeSlice(
