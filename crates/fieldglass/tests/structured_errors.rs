@@ -11,6 +11,7 @@
 use std::error::Error as _;
 use std::path::Path;
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, Error, FieldglassError, PrefetchedObjects, Session};
 
 const GRIB2: &str = "../fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2";
@@ -252,7 +253,8 @@ fn a_read_short_of_chunks_names_them_and_succeeds_once_given() {
         .find(|v| v.dims.len() >= 2)
         .expect("a 2-D variable");
     let (y, x) = (var.dims.len() - 2, var.dims.len() - 1);
-    let fixed = vec![0; var.dims.len()];
+    let fixed = Selection::from_indices(&var.dims, &[y as u32, x as u32], &vec![0; var.dims.len()])
+        .expect("one index per axis");
     let decode = |s: &Session| {
         s.decode_slice(
             var.index,

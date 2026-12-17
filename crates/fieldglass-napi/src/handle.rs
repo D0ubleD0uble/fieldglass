@@ -258,7 +258,7 @@ fn shared(inner: Inner) -> Mutex<Option<Arc<RwLock<Inner>>>> {
 }
 
 /// A field a pipeline call draws: a message index, or one slice of a variable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum GridField {
     /// A message of a GRIB file.
     Message(u32),
@@ -267,7 +267,7 @@ pub(crate) enum GridField {
 }
 
 /// What a pipeline call draws: one field, or two combined cell by cell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum GridTarget {
     /// One field.
     One(GridField),
@@ -324,7 +324,7 @@ pub struct ContourSpacing {
 #[derive(Debug)]
 pub struct VectorPair {
     /// The field holding the eastward (or grid-`x`) component: a message
-    /// index, or a slice `{ variable, yDim, xDim, sliceIndices }`.
+    /// index, or a slice `{ variable, yDim, xDim, selection }`.
     #[napi(ts_type = "GridField")]
     pub u: serde_json::Value,
     /// The field holding the northward (or grid-`y`) component, addressed as
@@ -659,10 +659,10 @@ fn wrong_target(inner: &Inner, called: &str) -> RenderError {
     let mode = mode_of(inner);
     let hint = match mode {
         Addressing::Messages => {
-            "pass a message index, not a slice { variable, yDim, xDim, sliceIndices }"
+            "pass a message index, not a slice { variable, yDim, xDim, selection }"
         }
         Addressing::Variables => {
-            "pass a slice { variable, yDim, xDim, sliceIndices }, not a message index"
+            "pass a slice { variable, yDim, xDim, selection }, not a message index"
         }
         // A BUFR file's reports (#1997) are neither.
         _ => "this session holds reports, which have no map target",
@@ -701,12 +701,9 @@ fn byte_limit(limit: f64) -> Result<u64, RenderError> {
 /// this handle reads goes through this first (#1073).
 ///
 /// Both hosts do the same: an array, a string or a number is `invalid_option`,
-/// and `null` or `undefined` is the default (#1210). The one input they take
-/// beyond that is a plain object keyed `"0"`, `"1"`, … as `sliceIndices`: napi
-/// hands a `Uint32Array` over as exactly that object, so it cannot be told from
-/// a typed array here, and the browser module reads it as the array too. A
-/// typed array as the argument itself never gets this far: [`object_arg`] and
-/// [`target_arg`] refuse it while it is still a JavaScript value (#1239).
+/// and `null` or `undefined` is the default (#1210). A typed array as the
+/// argument itself never gets this far: [`object_arg`] and [`target_arg`]
+/// refuse it while it is still a JavaScript value (#1239).
 pub(crate) fn object_or_absent(
     value: Option<serde_json::Value>,
     what: &str,
@@ -766,8 +763,8 @@ fn is_binary(env: &Env, value: Unknown<'_>) -> napi::Result<bool> {
 /// So this refuses what the browser module's `refuse_non_object` refuses: a
 /// value that is not an object, an array, and binary data ([`is_binary`]).
 /// Each is `invalid_option` with the same words, `it is not an object`. Only
-/// the top level is checked: a `Uint32Array` of `sliceIndices` inside a
-/// request is read as before.
+/// the top level is checked: a value inside a request is the request type's
+/// to refuse.
 ///
 /// A `GridTarget` or `GridField` may be a message index, a number, so it is
 /// read by [`target_arg`] instead.
@@ -874,7 +871,7 @@ pub(crate) fn target_arg(
         return Err(unreadable(
             what,
             &"binary data is neither a message index nor a slice { variable, yDim, xDim, \
-              sliceIndices }",
+              selection }",
         ));
     }
     Ok(serde_json::Value::from_unknown(value)?)
@@ -945,50 +942,53 @@ fn decode_options(value: Option<serde_json::Value>) -> Result<DecodeOptions, Ren
     }
 }
 
-/// A slice or line request read strictly, with a typed array of slice indices
-/// taken as the array it holds.
-///
-/// napi hands a `Uint32Array` to `serde_json` as an object keyed `"0"`, `"1"`,
-/// …, which a `Vec<u32>` refuses. The browser module reads one as an array, so
-/// this host does too, rather than the two refusing different inputs (#1073).
+/// A request read strictly: anything but an object is refused, and so is a
+/// key the type does not read, in the words the browser module uses.
 pub(crate) fn read_request<T: RequestType>(
     value: serde_json::Value,
     what: &str,
 ) -> Result<T, RenderError> {
     // Anything but an object is refused first, as on the browser module: see
     // `object_or_absent`. A request is never optional, so `null` is refused too.
-    let Some(mut value) = object_or_absent(Some(value), what)? else {
+    let Some(value) = object_or_absent(Some(value), what)? else {
         return Err(unreadable(what, &"it is not an object"));
     };
-    if let Some(indices) = value.get_mut("sliceIndices")
-        && let serde_json::Value::Object(map) = indices
-        && (0..map.len()).all(|i| map.contains_key(&i.to_string()))
-    {
-        let array = (0..map.len())
-            .map(|i| {
-                map.remove(&i.to_string())
-                    .unwrap_or(serde_json::Value::Null)
-            })
-            .collect();
-        *indices = serde_json::Value::Array(array);
+    if let Some(fields) = T::FIELDS {
+        // Named before serde's own refusal, so the 0.6 `sliceIndices` says
+        // what replaced it (#1075).
+        refuse_unknown_keys(&value, fields)?;
     }
     T::from_wire(value).map_err(|e| unreadable(what, &e))
 }
 
-/// The two request types [`read_request`] reads; a trait rather than serde's
+/// The request types [`read_request`] reads; a trait rather than serde's
 /// own bound because this crate names no `serde` (only `serde_json`).
 pub(crate) trait RequestType: Sized {
+    /// The keys the type reads, when [`read_request`] refuses the others by
+    /// name; `None` leaves them to serde.
+    const FIELDS: Option<&'static [&'static str]> = None;
+
     /// `serde_json::from_value` for this type.
     fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error>;
 }
 
+/// The keys a `SliceRequest` reads (#1075).
+pub(crate) const SLICE_REQUEST_FIELDS: &[&str] = &["variable", "yDim", "xDim", "selection"];
+
+/// The keys a `LineRequest` reads (#1075).
+pub(crate) const LINE_REQUEST_FIELDS: &[&str] = &["variable", "alongDim", "selection"];
+
 impl RequestType for SliceRequest {
+    const FIELDS: Option<&'static [&'static str]> = Some(SLICE_REQUEST_FIELDS);
+
     fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         serde_json::from_value(value)
     }
 }
 
 impl RequestType for LineRequest {
+    const FIELDS: Option<&'static [&'static str]> = Some(LINE_REQUEST_FIELDS);
+
     fn from_wire(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         serde_json::from_value(value)
     }
@@ -1044,7 +1044,7 @@ fn grid_field(value: serde_json::Value) -> Result<GridField, RenderError> {
             "field",
             &format!(
                 "{other} is neither a message index nor a slice {{ variable, yDim, xDim, \
-                 sliceIndices }}"
+                 selection }}"
             ),
         )),
     }
@@ -1533,9 +1533,9 @@ impl Handle {
     /// Decode one 2-D slice of a variable into the same object `decode`
     /// returns: the browser module's `decodeSlice`.
     ///
-    /// `slice` names the variable, its two image axes and a position on every
-    /// axis, the two image entries ignored. A `sliceIndices` of the wrong length
-    /// is refused rather than padded.
+    /// `slice` names the variable, its two image axes and, in `selection`, the
+    /// step on every other axis by its name (#1075). A held axis of more than
+    /// one step left out is refused rather than guessed.
     #[napi(js_name = "decodeSlice")]
     pub fn decode_slice_for_js(
         &self,
@@ -1550,7 +1550,7 @@ impl Handle {
     }
 
     /// One line through a variable: its values along `line.alongDim`, every
-    /// other axis held at `line.sliceIndices` (#172). The browser module's
+    /// other axis held where `line.selection` says (#172, #1075). The browser module's
     /// `decodeLine`, with this host's line object.
     #[napi(js_name = "decodeLine")]
     pub fn decode_line_for_js(
@@ -1616,7 +1616,7 @@ impl Handle {
     /// Decode, project and paint a field into an RGBA raster under `options`.
     ///
     /// `target` is a message index, a slice `{ variable, yDim, xDim,
-    /// sliceIndices }`, or `{ a, b, op }`: two of either combined cell by cell
+    /// selection }`, or `{ a, b, op }`: two of either combined cell by cell
     /// under `op`, a `value` from `combineOps()`, painted against `a`'s grid.
     /// The two must sit on the same grid, and two slices on the same axes.
     #[napi(js_name = "renderGrid")]
@@ -2221,7 +2221,7 @@ impl Handle {
         on_slices!(&*self.inner()?.read(), |h| h.line(
             line.variable,
             line.along_dim,
-            line.slice_indices.clone(),
+            &line.selection,
             &options
         ))
         .ok_or_else(|| {
@@ -2401,10 +2401,10 @@ impl Handle {
                 (Inner::Grib2(h), GridField::Message(i)) => Ok(h.zonal_mean(i)?),
                 (Inner::Netcdf(h), GridField::Slice(s)) => {
                     Ok(h.store()?
-                        .zonal_mean(s.variable, s.y_dim, s.x_dim, s.slice_indices)?)
+                        .zonal_mean(s.variable, s.y_dim, s.x_dim, h.store()?.held(&s)?)?)
                 }
                 (Inner::Zarr(h), GridField::Slice(s)) => {
-                    Ok(h.zonal_mean(s.variable, s.y_dim, s.x_dim, s.slice_indices)?)
+                    Ok(h.zonal_mean(s.variable, s.y_dim, s.x_dim, h.held(&s)?)?)
                 }
                 (inner, _) => Err(wrong_target(inner, "zonal_mean")),
             },
@@ -2444,10 +2444,10 @@ impl Handle {
             (Inner::Grib2(h), GridField::Message(i)) => h.export_csv(i, format)?,
             (Inner::Netcdf(h), GridField::Slice(s)) => {
                 h.store()?
-                    .export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
+                    .export_csv(s.variable, s.y_dim, s.x_dim, h.store()?.held(&s)?, format)?
             }
             (Inner::Zarr(h), GridField::Slice(s)) => {
-                h.export_csv(s.variable, s.y_dim, s.x_dim, s.slice_indices, format)?
+                h.export_csv(s.variable, s.y_dim, s.x_dim, h.held(&s)?, format)?
             }
             (inner, _) => return Err(wrong_target(inner, "export_csv")),
         })
@@ -2666,12 +2666,15 @@ impl Handle {
             GridTarget::One(field) => match (inner, field) {
                 (Inner::Grib1(h), GridField::Message(i)) => h.render_grid(i, options),
                 (Inner::Grib2(h), GridField::Message(i)) => h.render_grid(i, options),
-                (Inner::Netcdf(h), GridField::Slice(s)) => {
-                    h.store()?
-                        .render_slice(s.variable, s.y_dim, s.x_dim, s.slice_indices, options)
-                }
+                (Inner::Netcdf(h), GridField::Slice(s)) => h.store()?.render_slice(
+                    s.variable,
+                    s.y_dim,
+                    s.x_dim,
+                    h.store()?.held(&s)?,
+                    options,
+                ),
                 (Inner::Zarr(h), GridField::Slice(s)) => {
-                    h.render_slice(s.variable, s.y_dim, s.x_dim, s.slice_indices, options)
+                    h.render_slice(s.variable, s.y_dim, s.x_dim, h.held(&s)?, options)
                 }
                 (inner, _) => Err(wrong_target(inner, "render_grid")),
             },
@@ -2688,9 +2691,9 @@ impl Handle {
                         a.variable,
                         a.y_dim,
                         a.x_dim,
-                        a.slice_indices,
+                        h.store()?.held(&a)?,
                         b.variable,
-                        b.slice_indices,
+                        h.store()?.held(&b)?,
                         op,
                         options,
                     )
@@ -2701,9 +2704,9 @@ impl Handle {
                         a.variable,
                         a.y_dim,
                         a.x_dim,
-                        a.slice_indices,
+                        h.held(&a)?,
                         b.variable,
-                        b.slice_indices,
+                        h.held(&b)?,
                         op,
                         options,
                     )
@@ -2735,18 +2738,13 @@ impl Handle {
                     s.variable,
                     s.y_dim,
                     s.x_dim,
-                    s.slice_indices,
+                    h.store()?.held(&s)?,
                     options,
                     interval,
                 ),
-                (Inner::Zarr(h), GridField::Slice(s)) => h.project_contours(
-                    s.variable,
-                    s.y_dim,
-                    s.x_dim,
-                    s.slice_indices,
-                    options,
-                    interval,
-                ),
+                (Inner::Zarr(h), GridField::Slice(s)) => {
+                    h.project_contours(s.variable, s.y_dim, s.x_dim, h.held(&s)?, options, interval)
+                }
                 (inner, _) => Err(wrong_target(inner, "project_contours")),
             },
             GridTarget::Combined { a, b, op } => match (inner, a, b) {
@@ -2762,9 +2760,9 @@ impl Handle {
                         a.variable,
                         a.y_dim,
                         a.x_dim,
-                        a.slice_indices,
+                        h.store()?.held(&a)?,
                         b.variable,
-                        b.slice_indices,
+                        h.store()?.held(&b)?,
                         op,
                         options,
                         interval,
@@ -2776,9 +2774,9 @@ impl Handle {
                         a.variable,
                         a.y_dim,
                         a.x_dim,
-                        a.slice_indices,
+                        h.held(&a)?,
                         b.variable,
-                        b.slice_indices,
+                        h.held(&b)?,
                         op,
                         options,
                         interval,
@@ -2808,20 +2806,14 @@ impl Handle {
                     s.variable,
                     s.y_dim,
                     s.x_dim,
-                    s.slice_indices,
+                    h.store()?.held(&s)?,
                     options,
                     px,
                     py,
                 ),
-                (Inner::Zarr(h), GridField::Slice(s)) => h.probe(
-                    s.variable,
-                    s.y_dim,
-                    s.x_dim,
-                    s.slice_indices,
-                    options,
-                    px,
-                    py,
-                ),
+                (Inner::Zarr(h), GridField::Slice(s)) => {
+                    h.probe(s.variable, s.y_dim, s.x_dim, h.held(&s)?, options, px, py)
+                }
                 (inner, _) => Err(wrong_target(inner, "probe_pixel")),
             },
             GridTarget::Combined { a, b, op } => match (inner, a, b) {
@@ -2837,9 +2829,9 @@ impl Handle {
                         a.variable,
                         a.y_dim,
                         a.x_dim,
-                        a.slice_indices,
+                        h.store()?.held(&a)?,
                         b.variable,
-                        b.slice_indices,
+                        h.store()?.held(&b)?,
                         op,
                         options,
                         px,
@@ -2852,9 +2844,9 @@ impl Handle {
                         a.variable,
                         a.y_dim,
                         a.x_dim,
-                        a.slice_indices,
+                        h.held(&a)?,
                         b.variable,
-                        b.slice_indices,
+                        h.held(&b)?,
                         op,
                         options,
                         px,
@@ -2874,6 +2866,7 @@ mod tests {
 
     use super::*;
     use crate::netcdf_slice_tests::opts;
+    use fieldglass::Selection;
     use serde_json::json;
 
     const GRIB1: &[u8] =
@@ -2972,8 +2965,28 @@ mod tests {
         (handle, index("sst"), index("ssta"))
     }
 
+    /// A `lat × lon` plane of an ERSST variable: `time` and `lev` have one
+    /// step each, so the selection names neither.
     fn slice(variable: u32) -> serde_json::Value {
-        json!({ "variable": variable, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0, 0, 0] })
+        json!({ "variable": variable, "yDim": 2, "xDim": 3, "selection": {} })
+    }
+
+    /// `indices`, one per axis of `variable`, as the selection naming them,
+    /// the `drawn` axes left out.
+    fn steps(handle: &Handle, variable: u32, drawn: &[u32], indices: &[u32]) -> Selection {
+        let listed = handle.variables().expect("lists");
+        let v = listed.iter().find(|v| v.index == variable).expect("listed");
+        Selection::from_indices(&v.dims, drawn, indices).expect("one index per axis")
+    }
+
+    /// [`steps`] as a host sends it.
+    fn steps_json(
+        handle: &Handle,
+        variable: u32,
+        drawn: &[u32],
+        indices: &[u32],
+    ) -> serde_json::Value {
+        serde_json::to_value(steps(handle, variable, drawn, indices)).expect("serializes")
     }
 
     #[test]
@@ -3004,12 +3017,18 @@ mod tests {
         for band in 0..3u32 {
             let ours = handle
                 .decode_slice(
-                    json!({ "variable": 0, "yDim": 1, "xDim": 2, "sliceIndices": [band, 0, 0] }),
+                    json!({ "variable": 0, "yDim": 1, "xDim": 2, "selection": { "band": { "index": band } } }),
                     None,
                 )
                 .expect("a band decodes");
             let theirs = session
-                .decode_slice(0, 1, 2, &[band, 0, 0], &DecodeOptions::default())
+                .decode_slice(
+                    0,
+                    1,
+                    2,
+                    &Selection::new().with_index("band", band),
+                    &DecodeOptions::default(),
+                )
                 .unwrap();
             assert_eq!((ours.ni, ours.nj), (64, 48));
             assert_eq!(
@@ -3042,7 +3061,7 @@ mod tests {
         assert!(reason.contains("HDF5 filter id 307"), "{reason}");
         let e = handle
             .decode_slice(
-                json!({ "variable": bz["index"], "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
+                json!({ "variable": bz["index"], "yDim": 0, "xDim": 1, "selection": {} }),
                 None,
             )
             .expect_err("refused");
@@ -3089,26 +3108,27 @@ mod tests {
 
     /// The addon's own refusals carry an API code (#1203), the same one the
     /// browser module gives for the same input: a position the file does not
-    /// list, a `sliceIndices` of the wrong length, an axis the variable lacks.
+    /// list, a selection naming an axis the variable lacks, a drawn axis
+    /// or one the variable lacks.
     #[test]
     fn the_addons_own_refusals_carry_an_api_code() {
         let (handle, sst, _) = ersst();
         let slice_of = |value: serde_json::Value| handle.decode_slice(value, None);
         let e = slice_of(slice(99)).expect_err("a variable the file does not list");
         assert_eq!(code(&e), Some("no_such_message"), "{e}");
-        let short = json!({ "variable": sst, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0] });
-        let e = slice_of(short).expect_err("a sliceIndices of the wrong length");
+        let typo = json!({ "variable": sst, "yDim": 2, "xDim": 3, "selection": { "tme": { "index": 0 } } });
+        let e = slice_of(typo).expect_err("a selection naming an axis sst lacks");
         assert_eq!(code(&e), Some("invalid_option"), "{e}");
+        assert!(e.to_string().contains(r#"did you mean "time"?"#), "{e}");
         // An axis the variable lacks, or one axis named twice: the reader
         // refuses these, so the code is whatever `Session` gives the same
         // request, and the two hosts agree on it.
         let session = fieldglass::Session::open(ERSST.to_vec()).expect("opens");
         for (y, x) in [(9, 3), (3, 3)] {
-            let request =
-                json!({ "variable": sst, "yDim": y, "xDim": x, "sliceIndices": [0, 0, 0, 0] });
+            let request = json!({ "variable": sst, "yDim": y, "xDim": x, "selection": {} });
             let e = slice_of(request.clone()).expect_err("a bad axis");
             let theirs = session
-                .decode_slice(sst, y, x, &[0, 0, 0, 0], &DecodeOptions::default())
+                .decode_slice(sst, y, x, &Selection::new(), &DecodeOptions::default())
                 .expect_err("the session refuses it too");
             assert_eq!(code(&e), Some(theirs.code()), "{e}");
             // The map pipeline checks them first, and names the same kind of
@@ -3121,10 +3141,10 @@ mod tests {
         // The map pipeline reaches the same checks by another route.
         let e = handle
             .render_grid(
-                json!({ "variable": sst, "yDim": 2, "xDim": 3, "sliceIndices": [0] }),
+                json!({ "variable": sst, "yDim": 2, "xDim": 3, "selection": { "lat": { "index": 0 } } }),
                 opts("source"),
             )
-            .expect_err("a sliceIndices of the wrong length");
+            .expect_err("a selection naming a drawn axis");
         assert_eq!(code(&e), Some("invalid_option"), "{e}");
     }
 
@@ -3201,7 +3221,7 @@ mod tests {
                 4,
                 2,
                 3,
-                vec![0, 0, 0, 0]
+                Selection::new()
             )))
         );
         assert_eq!(
@@ -3219,7 +3239,9 @@ mod tests {
             json!({ "a": 1, "b": 2 }),
             json!({ "a": 1, "b": 2, "op": "a_minus_b", "c": 3 }),
             json!({ "variable": 0, "yDim": 2, "xDim": 3 }),
-            json!({ "variable": 0, "yDim": 2, "xDim": 3, "sliceIndices": [0], "sliceIndex": 0 }),
+            json!({ "variable": 0, "yDim": 2, "xDim": 3, "selection": {}, "sliceIndex": 0 }),
+            json!({ "variable": 0, "yDim": 2, "xDim": 3, "selection": { "time": 0 } }),
+            json!({ "variable": 0, "yDim": 2, "xDim": 3, "selection": [0, 0, 0, 0] }),
         ] {
             let e = grid_target(bad.clone()).expect_err("refused");
             assert_eq!(code(&e), Some("invalid_option"), "{bad}: {e}");
@@ -3290,36 +3312,47 @@ mod tests {
         assert_ne!(&forward.rgba[..], &backward.rgba[..]);
     }
 
-    /// A `Uint32Array` reaches `serde_json` as an index-keyed object, and is
-    /// read as the array it is, as the browser module reads it. A plain
-    /// `{ "0": 0, … }` is taken the same way on both hosts (#1210).
+    /// The 0.6 `sliceIndices` list is refused naming the `selection` that
+    /// replaced it, as the browser module refuses it, whatever it holds: a
+    /// plain array, or the index-keyed object napi hands a `Uint32Array` over
+    /// as (#1075).
     #[test]
-    fn a_typed_array_of_slice_indices_reads_as_its_array() {
-        let as_napi_hands_it = json!({
-            "variable": 4, "yDim": 2, "xDim": 3,
-            "sliceIndices": { "0": 0, "1": 1, "2": 0, "3": 0 },
-        });
+    fn the_slice_indices_of_0_6_are_refused_naming_selection() {
+        let want =
+            "the option \"sliceIndices\" was replaced by \"selection\" and is no longer read";
+        for indices in [
+            json!([0, 0, 0, 0]),
+            json!({ "0": 0, "1": 1, "2": 0, "3": 0 }),
+        ] {
+            let e = grid_target(
+                json!({ "variable": 4, "yDim": 2, "xDim": 3, "sliceIndices": indices }),
+            )
+            .expect_err("refused");
+            assert_eq!(code(&e), Some("invalid_option"), "{e}");
+            assert_eq!(e.api().map(|a| a.message()).as_deref(), Some(want));
+            let e = read_request::<LineRequest>(
+                json!({ "variable": 4, "alongDim": 0, "sliceIndices": indices }),
+                "line",
+            )
+            .expect_err("refused");
+            assert_eq!(e.api().map(|a| a.message()).as_deref(), Some(want));
+        }
+        // A selection by name reads as the request it names.
         assert_eq!(
-            grid_target(as_napi_hands_it).unwrap(),
+            grid_target(json!({
+                "variable": 4, "yDim": 2, "xDim": 3,
+                "selection": { "time": { "index": 1 }, "lev": { "value": 0.0 } },
+            }))
+            .unwrap(),
             GridTarget::One(GridField::Slice(SliceRequest::new(
                 4,
                 2,
                 3,
-                vec![0, 1, 0, 0]
+                Selection::new()
+                    .with_index("time", 1)
+                    .with_value("lev", 0.0)
             )))
         );
-        // An object that is not index-keyed is still refused.
-        let e = grid_target(json!({
-            "variable": 4, "yDim": 2, "xDim": 3, "sliceIndices": { "time": 0 },
-        }))
-        .expect_err("refused");
-        assert_eq!(code(&e), Some("invalid_option"), "{e}");
-        // So is one with a gap, as on the browser module (#1210).
-        let e = grid_target(json!({
-            "variable": 4, "yDim": 2, "xDim": 3, "sliceIndices": { "0": 0, "2": 0 },
-        }))
-        .expect_err("refused");
-        assert_eq!(code(&e), Some("invalid_option"), "{e}");
     }
 
     /// The listing is the API's own, numbered by position as `Session` numbers
@@ -3332,7 +3365,7 @@ mod tests {
         let past = u32::try_from(session.variables().len()).unwrap();
         let e = handle
             .decode_slice(
-                json!({ "variable": past, "yDim": 2, "xDim": 3, "sliceIndices": [0, 0, 0, 0] }),
+                json!({ "variable": past, "yDim": 2, "xDim": 3, "selection": {} }),
                 None,
             )
             .expect_err("past the list");
@@ -3528,7 +3561,7 @@ mod tests {
                 serde_json::json!({
                     "variable": tas.index,
                     "alongDim": 0,
-                    "sliceIndices": [0, 1, 1],
+                    "selection": steps_json(&handle, tas.index, &[0], &[0, 1, 1]),
                 }),
                 None,
             )
@@ -3558,7 +3591,7 @@ mod tests {
                     serde_json::json!({
                         "variable": index,
                         "alongDim": 0,
-                        "sliceIndices": [0, 0, 0],
+                        "selection": steps_json(&handle, index, &[0], &[0, 0, 0]),
                     }),
                     None,
                 )
@@ -3596,7 +3629,12 @@ mod tests {
             "variable": v.index,
             "yDim": v.default_y_dim,
             "xDim": v.default_x_dim,
-            "sliceIndices": vec![0; v.dims.len()],
+            "selection": steps_json(
+                &handle,
+                v.index,
+                &[v.default_y_dim, v.default_x_dim],
+                &vec![0; v.dims.len()],
+            ),
         });
         let err = handle
             .render_grid(target, opts("source"))
@@ -3625,10 +3663,10 @@ mod tests {
         );
         for v in &listed {
             let (y, x) = (v.default_y_dim, v.default_x_dim);
-            let indices = vec![0; v.dims.len()];
+            let indices = steps(&handle, v.index, &[y, x], &vec![0; v.dims.len()]);
             let ours = handle
                 .decode_slice(
-                    json!({ "variable": v.index, "yDim": y, "xDim": x, "sliceIndices": indices }),
+                    json!({ "variable": v.index, "yDim": y, "xDim": x, "selection": indices }),
                     Some(json!({ "dtype": "f64" })),
                 )
                 .unwrap_or_else(|e| panic!("{}: {e}", v.name));
@@ -3653,7 +3691,7 @@ mod tests {
     #[test]
     fn two_slices_on_different_axes_are_not_combined() {
         let (handle, sst, _) = ersst();
-        let other = json!({ "variable": sst, "yDim": 3, "xDim": 2, "sliceIndices": [0, 0, 0, 0] });
+        let other = json!({ "variable": sst, "yDim": 3, "xDim": 2, "selection": {} });
         let e = handle
             .render_grid(
                 json!({ "a": slice(sst), "b": other, "op": "a_plus_b" }),
@@ -3787,7 +3825,7 @@ mod tests {
     /// `sst` less `ssta` along latitude row `j`, from the two single lines.
     fn row_difference(handle: &Handle, sst: u32, ssta: u32, j: u32) -> Vec<Option<f64>> {
         let row = |variable: u32| {
-            let line = json!({ "variable": variable, "alongDim": 3, "sliceIndices": [0, 0, j, 0] });
+            let line = json!({ "variable": variable, "alongDim": 3, "selection": { "lat": { "index": j } } });
             points(&handle.decode_line(line, None).expect("a row"))
         };
         row(sst)
@@ -3803,7 +3841,7 @@ mod tests {
     #[test]
     fn a_combined_line_and_zonal_mean_read_the_combined_map() {
         let (handle, sst, ssta) = ersst();
-        let line = |variable: u32, j: u32| json!({ "variable": variable, "alongDim": 3, "sliceIndices": [0, 0, j, 0] });
+        let line = |variable: u32, j: u32| json!({ "variable": variable, "alongDim": 3, "selection": { "lat": { "index": j } } });
         let combined = handle
             .decode_line_combined(
                 json!({ "a": line(sst, 40), "b": line(ssta, 40), "op": "a_minus_b", "readB": "along" }),
@@ -3871,7 +3909,10 @@ mod tests {
             let (t, a) = (index(handle, "t"), index(handle, "a"));
             let mut out = Vec::new();
             for (along, at) in [(1u32, [2u32, 0u32]), (0, [0, 3])] {
-                let line = |variable: u32| json!({ "variable": variable, "alongDim": along, "sliceIndices": at });
+                let line = |variable: u32| json!({ "variable": variable, "alongDim": along, "selection": steps_json(handle, variable, &[along], &at) });
+                // A held B reads one cell, so its selection names every axis,
+                // the one A reads along included (#1075).
+                let cell = |variable: u32| json!({ "variable": variable, "alongDim": along, "selection": steps_json(handle, variable, &[], &at) });
                 let combined = handle
                     .decode_line_combined(
                         json!({ "a": line(t), "b": line(a), "op": "a_minus_b", "readB": "along" }),
@@ -3893,7 +3934,7 @@ mod tests {
                 // point of its line at its own entry for the axis.
                 let held = handle
                     .decode_line_combined(
-                        json!({ "a": line(t), "b": line(a), "op": "a_minus_b", "readB": "held" }),
+                        json!({ "a": line(t), "b": cell(a), "op": "a_minus_b", "readB": "held" }),
                         None,
                     )
                     .expect("the held combined line");
@@ -3906,7 +3947,7 @@ mod tests {
                 assert_eq!(points(&held), want, "held, along {along}");
                 out.push(points(&held));
             }
-            let slice = |variable: u32| json!({ "variable": variable, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+            let slice = |variable: u32| json!({ "variable": variable, "yDim": 0, "xDim": 1, "selection": {} });
             let zonal = handle
                 .zonal_mean(json!({ "a": slice(t), "b": slice(a), "op": "a_minus_b" }))
                 .expect("the combined zonal mean");
@@ -3963,7 +4004,7 @@ mod tests {
         assert!(render.to_string().contains("different grids"), "{render}");
 
         let (handle, sst, _) = ersst();
-        let other = json!({ "variable": sst, "yDim": 3, "xDim": 2, "sliceIndices": [0, 0, 0, 0] });
+        let other = json!({ "variable": sst, "yDim": 3, "xDim": 2, "selection": {} });
         let e = handle
             .zonal_mean(json!({ "a": slice(sst), "b": other, "op": "a_minus_b" }))
             .expect_err("two slices on other axes");
@@ -3987,12 +4028,17 @@ mod tests {
             .find(|v| v.name == "temperature")
             .map(|v| v.index)
             .expect("listed");
-        let line = |at: [u32; 3]| json!({ "variable": t, "alongDim": 0, "sliceIndices": at });
+        let line = |at: [u32; 3]| json!({ "variable": t, "alongDim": 0, "selection": steps_json(&handle, t, &[0], &at) });
+        // A held B names every axis, the one A reads along included (#1075).
+        let b = |read_b: &str, at: [u32; 3]| {
+            let drawn: &[u32] = if read_b == "held" { &[] } else { &[0] };
+            json!({ "variable": t, "alongDim": 0, "selection": steps_json(&handle, t, drawn, &at) })
+        };
         let combined = |read_b: &str| {
             points(
                 &handle
                     .decode_line_combined(
-                        json!({ "a": line([1, 1, 2]), "b": line([0, 1, 2]), "op": "a_minus_b", "readB": read_b }),
+                        json!({ "a": line([1, 1, 2]), "b": b(read_b, [0, 1, 2]), "op": "a_minus_b", "readB": read_b }),
                         None,
                     )
                     .expect("the line"),
@@ -4045,7 +4091,16 @@ mod tests {
     #[test]
     fn a_combined_line_reads_strictly() {
         let (handle, sst, ssta) = ersst();
-        let line = |variable: u32, along: u32| json!({ "variable": variable, "alongDim": along, "sliceIndices": [0, 0, 0, 0] });
+        // The held horizontal axis named, so each line is refused for the
+        // fault it is written to have.
+        let held = |along: u32| {
+            if along == 3 {
+                json!({ "lat": { "index": 0 } })
+            } else {
+                json!({ "lon": { "index": 0 } })
+            }
+        };
+        let line = |variable: u32, along: u32| json!({ "variable": variable, "alongDim": along, "selection": held(along) });
         for bad in [
             line(sst, 3),
             json!({ "a": line(sst, 3), "b": line(ssta, 3), "readB": "along" }),
@@ -4349,9 +4404,7 @@ mod tests {
         let e = grib
             .project_vectors(
                 VectorPair {
-                    over: Some(
-                        json!({ "variable": 0, "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] }),
-                    ),
+                    over: Some(json!({ "variable": 0, "yDim": 0, "xDim": 1, "selection": {} })),
                     ..pair(None)
                 },
                 opts("source"),
@@ -4504,7 +4557,8 @@ mod tests {
                 .map(|v| v.index)
                 .expect("listed")
         };
-        let slice = |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+        let slice =
+            |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "selection": {} });
         let draw = |u: &str, v: &str, frame: Option<&str>| {
             handle.project_vectors(
                 VectorPair {
@@ -4606,7 +4660,8 @@ mod tests {
                 .map(|v| v.index)
                 .expect("listed")
         };
-        let slice = |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "sliceIndices": [0, 0] });
+        let slice =
+            |name: &str| json!({ "variable": at(name), "yDim": 0, "xDim": 1, "selection": {} });
         let pair = |u: &str, v: &str, over: Option<&str>| VectorPair {
             u: slice(u),
             v: slice(v),

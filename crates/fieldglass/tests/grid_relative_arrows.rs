@@ -26,7 +26,7 @@
 //! `polar_south_k` cells, and within 0.1° on the CMC grid.
 
 use fieldglass::render::{ARROW_VERTICES, VectorArrows, VectorOptions, vector_polylines};
-use fieldglass::{ComponentFrame, DecodeOptions, RenderOptions, Scan, Session, Source};
+use fieldglass::{ComponentFrame, DecodeOptions, RenderOptions, Scan, Selection, Session, Source};
 use fieldglass_core::{GridGeometry, LatLonParams};
 
 /// Embedded rather than read, so the tests run under wasm32 too, where only
@@ -274,14 +274,12 @@ fn x_and_y_winds_on_a_wrf_grid_point_along_its_axes() {
     for (what, bytes) in [("wrf_lambert", WRF_LAMBERT), ("wrf_polar", WRF_POLAR)] {
         let session = Session::open(bytes.to_vec()).expect("opens");
         let read = |name: &str| {
+            let v = variable(&session, name);
+            let dims = &session.variables()[v as usize].dims;
+            let first = Selection::from_indices(dims, &[1, 2], &vec![0; dims.len()])
+                .expect("one index per axis");
             let field = session
-                .decode_slice(
-                    variable(&session, name),
-                    1,
-                    2,
-                    &[0, 0, 0],
-                    &DecodeOptions::default(),
-                )
+                .decode_slice(v, 1, 2, &first, &DecodeOptions::default())
                 .expect("decodes");
             (0..field.values.len())
                 .map(|k| field.values.get(k).expect("a value"))

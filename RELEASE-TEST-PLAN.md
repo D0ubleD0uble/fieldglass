@@ -2318,12 +2318,29 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `a_limit_that_is_no_byte_count_is_refused` (`file_source.rs`) check the
   read limit, the decoded-size limit and every refused value.
 
-- **#2198, the Vectors row starting on winds at the map's time.** The samples
-  have one forecast step, so a manual pass could not see a wrong step. The
-  Electron tests in `extension/src/test/suite/vector-any-pair.test.ts` build
-  files with two forecast steps, with three levels, and with winds at another
-  time only, and check the pair the row starts on, the arrows drawn, and the
-  row's note.
+- **#2260, more HDF5, Zarr, classic NetCDF and GeoTIFF version fields follow
+  #1061's rule.** A change to the code an error carries, on files no sample
+  has: each needs one version byte changed by hand. The one thing a screen
+  shows is the note on a variable whose dimension scale has a `CLASS` in a
+  newer datatype version, or is itself left out for a newer version, which
+  now says "written in a version Fieldglass doesn't read" where it said
+  "damaged". The `version_tests` module in
+  `crates/fieldglass-netcdf/src/hdf5.rs` patches each HDF5 structure's
+  version in a committed fixture, and `a_scale_whose_class_is_in_a_newer_version_is_not_called_damaged`
+  (`crates/fieldglass/tests/damaged_dimension_list.rs`) checks the note
+  through `Session`. The Zarr, classic NetCDF and GeoTIFF cases are
+  `an_array_documents_zarr_format_follows_the_edition_rule`,
+  `a_version_byte_follows_the_specification` and
+  `a_directory_version_of_0_is_damaged`.
+
+- **#2198 and #2251, the Vectors row starting on winds at the map's time and
+  nearest its level.** The samples have one forecast step, so a manual pass
+  could not see a wrong step. The Electron tests in
+  `extension/src/test/suite/vector-any-pair.test.ts` build files with two
+  forecast steps, with three levels, and with winds at another time only, and
+  open `uv_steps.grib2`, a GFS file's shape over f000 and f024 with its
+  boundary-layer winds and momentum flux. They check the pair the row starts
+  on, the arrows drawn, and the row's note.
 
 - **#2004, GRIB2 rules, `validate_grib2` and GRIB2 findings.** Library only:
   the extension does not call `findings()` or `validate_grib2` yet, and a
@@ -2680,6 +2697,15 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   definitions. The manual check arrives with the extension's BUFR page
   (#1998).
 
+- **#2243, a BUFR file whose own tables define an empty sequence.** Only a
+  crafted file replicates an empty sequence by a huge count, and no sample
+  in this plan has one; a real file reads as before.
+  `crates/fieldglass-bufr/tests/local.rs` builds each case, a compressed
+  count of 2^63 for every delayed factor, nested delayed repetitions and
+  replications, fixed replications, and `expanded_descriptors` on a sequence
+  tree, and checks each is refused within a second. The fuzz seed
+  `empty_sequence.bufr` keeps the inputs.
+
 - **#2246, a BUFR element a file's tables make more than 64 bits wide.**
   Only a hand-built DX tables message has one, and no fixture of a manual
   pass does. `crates/fieldglass-bufr/tests/local.rs` builds a code table, a
@@ -2731,6 +2757,16 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   field is attached once, and that files the look tried and must not keep
   don't overrule the user's choice; `unstructured_attach_cost.rs` checks
   that the first listing after an attach builds nothing.
+
+- **#2208, CLAT and CLON beside the same grid's NetCDF file.** No grid
+  NetCDF file is in this plan's samples (ADR-0019 D10), and the synthetic one
+  the tests use is the only grid file with CLAT and CLON to match.
+  `crates/fieldglass/tests/icon_grid_netcdf.rs` attaches the grid file and
+  the CLAT and CLON in either order, and holds the agreement to one packing
+  step: just inside it is taken, just past it is refused. The Electron test
+  `icon-grid-files.test.ts` opens the field with all three beside it, in
+  either name order, and checks that it is placed and drawn with nothing to
+  choose.
 
 - **#2143, a canceled message pick in the GRIB editor.** Pressing Cancel
   while a picked message is being drawn depends on the machine's speed, so a

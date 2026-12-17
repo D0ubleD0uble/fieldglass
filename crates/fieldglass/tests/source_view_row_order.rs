@@ -26,7 +26,7 @@
 ))]
 
 use fieldglass::render::{overlay_polylines, probe_pixel};
-use fieldglass::{DecodeOptions, MemoryObjects, RenderOptions, Session};
+use fieldglass::{DecodeOptions, MemoryObjects, RenderOptions, Selection, Session};
 
 /// The array containers' committed fixtures, NetCDF, HDF5 and GeoTIFF.
 const DIRS: [&str; 4] = [
@@ -63,8 +63,9 @@ struct Seen {
 fn look(name: &str, session: &Session, out: &mut Vec<Seen>) {
     for v in session.variables() {
         let (y, x) = (v.default_y_dim, v.default_x_dim);
-        let zeros = vec![0u32; v.dims.len()];
-        let Ok(field) = session.decode_slice(v.index, y, x, &zeros, &DecodeOptions::default())
+        let first = Selection::from_indices(&v.dims, &[y, x], &vec![0; v.dims.len()])
+            .expect("one index per axis");
+        let Ok(field) = session.decode_slice(v.index, y, x, &first, &DecodeOptions::default())
         else {
             continue;
         };

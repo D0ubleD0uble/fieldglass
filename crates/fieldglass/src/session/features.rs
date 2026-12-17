@@ -688,8 +688,8 @@ fn report_message(message: &fieldglass_bufr::Message) -> ReportMessage {
         length_bytes: message.length(),
         edition: message.edition(),
         master_table: identification.map(fieldglass_bufr::Identification::master_table),
-        centre: identification.map(fieldglass_bufr::Identification::center),
-        sub_centre: identification.map(fieldglass_bufr::Identification::sub_center),
+        centre: identification.map(fieldglass_bufr::Identification::centre),
+        sub_centre: identification.map(fieldglass_bufr::Identification::sub_centre),
         data_category: identification.map(fieldglass_bufr::Identification::data_category),
         international_subcategory: identification
             .and_then(fieldglass_bufr::Identification::international_subcategory),

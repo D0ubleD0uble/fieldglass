@@ -155,7 +155,11 @@ impl<S: ByteSource> BufrReader<S> {
     /// [`Message::description`]), a master table other than 0, a sequence
     /// the tables don't define or can't expand, a replication the list
     /// doesn't complete, or a size past [`MAX_NESTING`](crate::MAX_NESTING) or
-    /// [`MAX_EXPANDED_DESCRIPTORS`](crate::MAX_EXPANDED_DESCRIPTORS).
+    /// [`MAX_EXPANDED_DESCRIPTORS`](crate::MAX_EXPANDED_DESCRIPTORS). A
+    /// message the scan refused for [`MAX_SCAN_DESCRIPTORS`] fails with that
+    /// refusal, without being expanded again, and each call visits at most
+    /// [`MAX_SCAN_DESCRIPTORS`] descriptors, Table D sequences included, as
+    /// many as the scan could have spent on the message.
     ///
     /// A message whose list expands may still be refused: an element its
     /// tables don't define, an element its tables or operators make wider
@@ -182,11 +186,7 @@ impl<S: ByteSource> BufrReader<S> {
         let Some(lookup) = lookup(identification, message.file_tables.as_deref()) else {
             return Err(located(master_table_refusal(identification).to_error()));
         };
-        // Only the scan is bounded for the whole file.
-        let mut unbounded = u64::MAX;
-        expand::expand(descriptors, lookup, &mut unbounded)
-            .map(|(expansion, _)| expansion)
-            .map_err(|refusal| located(refusal.to_error()))
+        expand_listed(message, descriptors, lookup).map_err(|refusal| located(refusal.to_error()))
     }
 
     /// Subset `subset` of message `index`, counting both from 0: one
@@ -325,8 +325,7 @@ impl<S: ByteSource> BufrReader<S> {
                 "section 3 was not read".into(),
             )));
         };
-        let mut unbounded = u64::MAX;
-        let (expansion, _) = expand::expand(descriptors, lookup, &mut unbounded)
+        let expansion = expand_listed(message, descriptors, lookup)
             .map_err(|refusal| located(refusal.to_error()))?;
         Ok(Prepared {
             index,
@@ -662,8 +661,8 @@ impl Scan {
             }
         };
         let named = Origin::text(
-            identification.center,
-            identification.sub_center,
+            identification.centre,
+            identification.sub_centre,
             identification.local_table_version,
         );
         message.refusal = refusal.map(|mut refusal| {
@@ -674,14 +673,40 @@ impl Scan {
     }
 }
 
+/// Expand `message`'s `descriptors` with `lookup` again, after the scan.
+///
+/// A message the scan refused for its budget is refused so again at once,
+/// since its expansion may be one that takes far longer than a scan would
+/// spend on it. Any other expansion is bounded by a budget of its own,
+/// [`MAX_SCAN_DESCRIPTORS`] visits, which is no less than the scan gave it,
+/// so a list the scan expanded expands again. Past that bound, the message's
+/// refusal is returned, which the scan must have listed, or the scan's
+/// refusal when it listed none.
+fn expand_listed(
+    message: &Message,
+    descriptors: &[Descriptor],
+    lookup: Lookup<'_>,
+) -> Result<Expansion, Refusal> {
+    let spent = expand::scan_budget_spent();
+    if message.refusal.as_ref() == Some(&spent) {
+        return Err(spent);
+    }
+    let mut budget = MAX_SCAN_DESCRIPTORS;
+    match expand::expand(descriptors, lookup, &mut budget) {
+        Ok((expansion, _)) => Ok(expansion),
+        Err(_) if budget == 0 => Err(message.refusal.clone().unwrap_or(spent)),
+        Err(refusal) => Err(refusal),
+    }
+}
+
 /// Where a message's descriptors are looked up: the master table version
 /// it uses, the bundled local table it names, and `file`, the file's own
 /// tables it reads with. `None` for a master table other than 0.
 fn lookup<'t>(identification: &Identification, file: Option<&'t FileTables>) -> Option<Lookup<'t>> {
     let version = identification.master_table_version_used()?;
-    let (center, sub_center, local_version) = (
-        identification.center,
-        identification.sub_center,
+    let (centre, sub_centre, local_version) = (
+        identification.centre,
+        identification.sub_centre,
         identification.local_table_version,
     );
     Some(Lookup {
@@ -689,11 +714,11 @@ fn lookup<'t>(identification: &Identification, file: Option<&'t FileTables>) -> 
         local: tables::local_table(
             identification.master_table_version,
             local_version,
-            center,
-            sub_center,
+            centre,
+            sub_centre,
         ),
         file,
-        origin: Origin::Named(center, sub_center, local_version),
+        origin: Origin::Named(centre, sub_centre, local_version),
     })
 }
 
@@ -1023,8 +1048,8 @@ fn identification(s: &[u8], edition: u8) -> Identification {
     if edition == 3 {
         Identification {
             master_table: s[3],
-            sub_center: u16::from(s[4]),
-            center: u16::from(s[5]),
+            sub_centre: u16::from(s[4]),
+            centre: u16::from(s[5]),
             update_sequence: s[6],
             has_local_section: s[7] & 0x80 != 0,
             data_category: s[8],
@@ -1044,8 +1069,8 @@ fn identification(s: &[u8], edition: u8) -> Identification {
     } else {
         Identification {
             master_table: s[3],
-            center: u16::from_be_bytes([s[4], s[5]]),
-            sub_center: u16::from_be_bytes([s[6], s[7]]),
+            centre: u16::from_be_bytes([s[4], s[5]]),
+            sub_centre: u16::from_be_bytes([s[6], s[7]]),
             update_sequence: s[8],
             has_local_section: s[9] & 0x80 != 0,
             data_category: s[10],

@@ -555,7 +555,7 @@ function withHandle(caseSpec, handle) {
         variable: args.variable,
         yDim: args.yDim,
         xDim: args.xDim,
-        sliceIndices: args.sliceIndices ?? [],
+        selection: args.selection ?? {},
       },
       decodeOptions(args),
     );
@@ -568,7 +568,7 @@ function withHandle(caseSpec, handle) {
   if (op === 'decodeLine') {
     return lineObservation(
       handle.decodeLine(
-        { variable: args.variable, alongDim: args.alongDim, sliceIndices: args.sliceIndices ?? [] },
+        { variable: args.variable, alongDim: args.alongDim, selection: args.selection ?? {} },
         decodeOptions(args),
       ),
     );
@@ -1191,8 +1191,10 @@ let combinedCount = 0;
     f && typeof f.ni === 'function' ? { seen: fieldObservation(f), values: f.values(), mask: f.mask() } : f;
   try {
     const sst = netcdf.variables()[0];
-    const slice = { variable: sst.index, yDim: 2, xDim: 3, sliceIndices: [0, 0, 0, 0] };
-    const line = { variable: sst.index, alongDim: 3, sliceIndices: [0, 0, 0, 0] };
+    const held = (skip) =>
+      Object.fromEntries(sst.dims.filter((_, i) => !skip.includes(i)).map((d) => [d.name, { index: 0 }]));
+    const slice = { variable: sst.index, yDim: 2, xDim: 3, selection: held([2, 3]) };
+    const line = { variable: sst.index, alongDim: 3, selection: held([3]) };
     const field = grib.decode(0);
     const display = grib.decodeDisplay(0);
     const levels = Float64Array.of(270, 280, 290);
