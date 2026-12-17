@@ -541,10 +541,28 @@ fn a_section_1_length_below_its_header_is_refused_at_its_length_octets() {
     assert_eq!(range(f), expected);
 }
 
+/// A message whose §0 states 20 octets, §0 and §8 alone, has no room for
+/// §1: it is refused at its length, §0 octets 9-16, and not as a §1 header
+/// read from the `7777`.
+#[test]
+fn a_message_of_section_0_and_8_alone_is_refused_at_its_length() {
+    let mut bytes = fixture("section_1_length_short")[..16].to_vec();
+    bytes[8..16].copy_from_slice(&20u64.to_be_bytes());
+    bytes.extend_from_slice(b"7777");
+    let found = Grib2Reader::validate(bytes.clone()).expect("in memory");
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let f = one(&found, "grib2.message.length");
+    assert_eq!(severity(f), "fatal");
+    assert_eq!(f.location().section, Some(0));
+    assert_eq!(range(f), dump_key(&dump(R), 1, 0, 0, "totalLength"));
+    let err = Grib2Reader::from_bytes(bytes).expect_err("no section 1");
+    assert_eq!(err.rule().map(Rule::id), Some("grib2.message.length"));
+}
+
 /// A repeat that reaches §8 before its §6 is refused at §8, the four octets
 /// `7777`, and not at the byte after the message. Its `message_index` is
-/// the next entry read, the second message's 0, as
-/// [`Grib2Reader::validate`] says; its field is the repeat's (#2268).
+/// the entry field 2 would have been, 1, as the normal open's error says
+/// (ADR-0022 decision 5: the two carry the same facts) (#2268).
 ///
 /// eccodes 2.34.1 aborts on the cut message, so its dump does not place §8;
 /// the cut message ends where its §0 says, 258 bytes, and every §8 eccodes
@@ -561,7 +579,11 @@ fn a_repeat_cut_short_is_refused_at_section_8() {
     assert_eq!(severity(f), "fatal");
     assert_eq!(f.location().section, Some(8));
     assert_eq!(f.location().field_in_message, Some(2));
-    assert_eq!(f.location().message_index, Some(0));
+    assert_eq!(f.location().message_index, Some(1));
+    let err = Grib2Reader::from_bytes(bytes.clone()).expect_err("cut short");
+    let at = err.location().expect("located");
+    assert_eq!(at.message_index, f.location().message_index);
+    assert_eq!(at.field_in_message, f.location().field_in_message);
     assert_eq!(range(f), (total - 4, 4));
     assert_eq!(&bytes[254..258], b"7777");
     // The message after it is read: it is entry 0.

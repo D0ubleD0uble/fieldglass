@@ -308,7 +308,8 @@ impl Finding {
 /// as a packing it has no decoder for, gives no finding: the file broke no
 /// rule. Nor does a message whose sections state something the build does
 /// not read, such as a HEALPix ordering left to local use: it is stepped
-/// over to its end, and the messages after it are read. Bytes before,
+/// over to its end, the rest of it past that section is not checked, and
+/// the messages after it are read. Bytes before,
 /// between or after the messages are a finding each.
 ///
 /// The same checks as the session's, and the same caps: no message or field

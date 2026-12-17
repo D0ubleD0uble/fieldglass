@@ -534,9 +534,10 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// the reader refuses is one `fatal` finding. A template this build does
     /// not decode is not a finding, since the file breaks no rule; nor is a
     /// message whose sections state something this build does not read, such
-    /// as a HEALPix ordering Code Table 3.12 leaves to local use, which is
-    /// stepped over to its end as a refused message is and gives no entry
-    /// (#2266). With them
+    /// as a HEALPix ordering Code Table 3.12 leaves to local use. That
+    /// message is stepped over to its end, as a refused message is, and
+    /// gives no entry, and the rest of it past the section that states the
+    /// value is not checked (#2266). With them
     /// come the repairs and oddities [`findings`](Self::findings) lists, from
     /// the scan and from the decode of every field.
     ///
@@ -552,9 +553,13 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// reported: a Gaussian band whose rows sit on no Gaussian latitude, and
     /// Earth axes that describe no body.
     ///
-    /// A finding's `message_index` counts the entries read, so a refused
-    /// message has the index the next entry read takes; its `byte_offset`
-    /// tells the two apart.
+    /// A finding's `message_index` counts the entries read. A refused
+    /// message's finding names the entry its failing field would have been,
+    /// as the error a normal open returns does: the index the next entry
+    /// read takes, plus one for each field of the message before the one
+    /// that failed, with
+    /// [`field_in_message`](fieldglass_core::FieldglassErrorLocation::field_in_message)
+    /// naming which. Its `byte_offset` tells it from the entry read there.
     ///
     /// # Errors
     ///
@@ -2185,14 +2190,7 @@ fn scan_messages<S: ByteSource + ?Sized>(
                 messages.extend(fields);
                 store.extend(found);
             }
-            Err(mut e) if validate && rules::is_finding(&e) => {
-                // A refused message reads no entry, so its finding names the
-                // index the next entry read takes, even where a failure in a
-                // repeated field named the entry that field would have been
-                // (#2268).
-                if let FieldglassError::Located { location, .. } = &mut e {
-                    location.message_index = Some(messages.len());
-                }
+            Err(e) if validate && rules::is_finding(&e) => {
                 let finding = rules::refused(&e, source);
                 if let Some(end) = delimited_end(source, offset) {
                     store.keep(finding);
@@ -2205,7 +2203,7 @@ fn scan_messages<S: ByteSource + ?Sized>(
             // A message whose sections state something this build does not
             // read, such as a HEALPix ordering a code table leaves to local
             // use (#2266), breaks no rule: it is stepped over with no
-            // finding, as a field the build does not decode is. Every such
+            // finding, and what follows that section is not checked. Every such
             // statement is checked after the message's length and its
             // `7777`, so its end is known; were it not, the search from its
             // second byte names what it passes as not read.
@@ -2386,6 +2384,17 @@ fn read_sections<S: ByteSource + ?Sized>(
     if is.total_length < INDICATOR_SECTION_LEN as u64 + END_SECTION_LEN as u64 {
         return Err(FieldglassError::Parse(format!(
             "message at offset {offset} declares an impossibly small length {}",
+            is.total_length
+        ))
+        .at(section_0)
+        .citing(&rules::MESSAGE_LENGTH));
+    }
+    // Exactly §0 and §8: no octet is left for §1, whose header would be read
+    // from the `7777`. The length is what is wrong, so it is refused there.
+    if is.total_length == INDICATOR_SECTION_LEN as u64 + END_SECTION_LEN as u64 {
+        return Err(FieldglassError::Parse(format!(
+            "message at offset {offset} declares length {}, Section 0 and Section 8 alone, \
+             which leaves no room for Section 1",
             is.total_length
         ))
         .at(section_0)
