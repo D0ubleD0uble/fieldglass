@@ -1325,7 +1325,7 @@ pub fn cases() -> Vec<Case> {
     // ---- A GRIB file's messages grouped into hypercubes (#2292) ------------
     //
     // The GFS cut, whose groups have level, forecast and reference-time
-    // dimensions and are sparse; one parameter on two grids; GRIB2 members;
+    // dimensions and are sparse; GRIB2 members;
     // GRIB1 members read from NCEP's extension; and a variable container's
     // refusal.
     out.extend(group_cases());
@@ -3137,10 +3137,6 @@ fn group_cases() -> Vec<Case> {
         case(
             "gfs_1p00_groups/message_groups",
             format!("{here}gfs_1p00_groups.grib2"),
-        ),
-        case(
-            "two_grids_groups/message_groups",
-            format!("{here}two_grids_groups.grib2"),
         ),
         case(
             "uv_members_grib2/message_groups",

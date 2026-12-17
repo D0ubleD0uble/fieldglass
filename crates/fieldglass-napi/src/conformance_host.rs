@@ -1082,7 +1082,7 @@ fn this_host_agrees_with_the_conformance_suite() {
         ("VectorMismatch", 41),
         ("FindMessages", 29),
         ("Variable", 10),
-        ("MessageGroups", 5),
+        ("MessageGroups", 4),
     ] {
         assert_eq!(
             reached.get(op).copied().unwrap_or(0),

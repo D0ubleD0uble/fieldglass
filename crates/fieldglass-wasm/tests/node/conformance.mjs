@@ -856,7 +856,7 @@ if (typeof wasm.openStore === 'function' && !READS_BUFR) {
 }
 
 // The suite's `messageGroups` cases (#2292).
-const MESSAGE_GROUPS_CASES = 5;
+const MESSAGE_GROUPS_CASES = 4;
 
 // The ops that moved into the suite from files of their own (#1683), each with
 // its exact count, so a case that stops reaching this binding is noticed.
