@@ -5354,7 +5354,7 @@ export interface VectorLevel {
 }
 
 /** What {@link defaultVectorPair} ranks a field by (#2251). `wind` is whether
- *  it is a wind component ({@link isWindComponent}). `validAt` is when it is
+ *  it is a wind ({@link isWind}). `validAt` is when it is
  *  valid, in milliseconds since 1970: its instant, or the end of the window
  *  a statistic covers; `null` when the field does not say. `level` is
  *  `null` for a field whose level is not read here (a NetCDF or Zarr
@@ -5365,15 +5365,16 @@ export interface VectorCandidate {
   level: VectorLevel | null;
 }
 
-/** Whether a field named `name` in `units` is a component of the wind
- *  (#2251), so the Vectors row prefers it to other u/v pairs, such as the
+/** Whether a field named `name` in `units` is a wind (#2251), so the
+ *  Vectors row prefers a pair of them to other u/v pairs, such as the
  *  momentum flux (`Momentum flux, u-component`, N m⁻²) GFS writes beside its
  *  winds. Rust reads two names as a u/v pair by their direction words
  *  (`fieldglass_core::vector_pair`); this reads the same name, a GRIB
  *  parameter's table name or a CF `standard_name`, for the word `wind`, and
  *  its units for a speed, so a wind stress or a wind tendency is not one.
- *  Units left unstated do not count against it. */
-export function isWindComponent(name: string | null | undefined, units: string | null | undefined): boolean {
+ *  Units left unstated do not count against it. A wind speed is a wind too,
+ *  and no component, so Rust pairs it with nothing. */
+export function isWind(name: string | null | undefined, units: string | null | undefined): boolean {
   if (!name) return false;
   const words = name.toLowerCase().split(/[^\p{L}\p{N}]+/u);
   if (!words.includes("wind")) return false;
@@ -5458,13 +5459,13 @@ function messageLevel(m: Pick<MessageListing, "fingerprint">): VectorLevel | nul
 export function messageCandidate(
   m: Pick<MessageListing, "parameter" | "units" | "referenceTime" | "forecastHours" | "fingerprint">,
 ): VectorCandidate {
-  return { wind: isWindComponent(m.parameter, m.units), validAt: messageValidAt(m), level: messageLevel(m) };
+  return { wind: isWind(m.parameter, m.units), validAt: messageValidAt(m), level: messageLevel(m) };
 }
 
 /** {@link VectorCandidate} for a NetCDF or Zarr variable: whether its CF
  *  `standard_name` names a wind. Its time and level are the map's slice. */
 export function variableCandidate(v: Pick<VariableInfo, "standardName" | "units">): VectorCandidate {
-  return { wind: isWindComponent(v.standardName, v.units), validAt: null, level: null };
+  return { wind: isWind(v.standardName, v.units), validAt: null, level: null };
 }
 
 /** Whether a map at `level` is at the ground for {@link defaultVectorPair}:
@@ -5499,11 +5500,10 @@ function ranksBefore(a: readonly number[], b: readonly number[]): boolean {
  *  Looked for in this order, the first two passes in time linear in the file:
  *  `shown` as the u against every other field, then as the v, as the arrows'
  *  u was always the map's own before it could be picked. When `shown` is
- *  neither (#2198), the search runs over the wind components
- *  ({@link isWindComponent}) first, and over every field only when it finds
- *  no wind pair (#2251), so a wind at another time beats a momentum flux at
- *  the map's. Each of the two runs these steps, and the first step that finds
- *  a pair wins:
+ *  neither (#2198), the search runs over the winds ({@link isWind}) first,
+ *  and over every field only when it finds no wind pair (#2251), so a wind
+ *  at another time beats a momentum flux at the map's. Each of the two runs
+ *  these steps, and the first step that finds a pair wins:
  *
  *  1. each field against the {@link VECTOR_PAIR_NEIGHBORS} after it in file
  *     order, which is where a GRIB file puts a v, among the fields at the

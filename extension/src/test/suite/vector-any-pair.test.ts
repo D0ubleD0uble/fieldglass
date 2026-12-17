@@ -1116,22 +1116,99 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     assert.deepStrictEqual(prate.pair, ["13", "14"], "not UFLX/VFLX #9/#10");
   });
 
-  test("a map of a window with no winds at its end starts on the nearest, the earlier of two as near", async () => {
-    // #0-#1 winds +0h, #2-#3 +12h, #4-#5 +30h, #6 TMP 18-24h max: +30h is 6 h
-    // from the window's end, +12h 12 h.
-    const winds = (hours: number, shift: number) =>
-      [2, 3].map((n) => forecast(aboveGround(as(GFS(), 2, n, shift), 10), hours));
-    const tmax = aboveGround(overWindow(as(GFS(), 0, 4, 40), 6, 2, 18), 2);
-    const nearest = await startsWith(Buffer.concat([...winds(0, 0), ...winds(12, 5), ...winds(30, 10), tmax]), 6);
-    assert.deepStrictEqual(nearest.pair, ["4", "5"], "the +30h winds");
-    // #0-#1 winds +30h, #2-#3 +18h: both 6 h from +24h, and the earlier wins.
-    const tie = await startsWith(Buffer.concat([...winds(30, 0), ...winds(18, 5), tmax]), 4);
-    assert.deepStrictEqual(tie.pair, ["2", "3"], "the +18h winds");
+  test("a wind stress is not a wind: a surface map starts on the 10 m wind, not the stress at its level", async () => {
+    // #0-#1 u- and v-component of wind stress (0-2-52, 0-2-53, N m⁻²) at
+    // the surface, #2-#3 UGRD/VGRD at 10 m, #4 TMP at the surface.
+    const ground = (m: Buffer) => {
+      const out = Buffer.from(m);
+      const s4 = section(out, 4);
+      out[s4 + 22] = 1;
+      out.writeUInt32BE(0, s4 + 24);
+      return out;
+    };
+    const bytes = Buffer.concat([
+      ground(as(GFS(), 2, 52)),
+      ground(as(GFS(), 2, 53)),
+      aboveGround(as(GFS(), 2, 2, 5), 10),
+      aboveGround(as(GFS(), 2, 3, 5), 10),
+      ground(as(GFS(), 0, 0, 40)),
+    ]);
+    const native = loadNative()!;
+    const listed = native.open(bytes);
+    try {
+      assert.strictEqual(listed.messageListing(0).parameter, "u-component of wind stress");
+      assert.strictEqual(listed.vectorPairing(0, 1), "recognized", "a u/v pair Rust reads");
+    } finally {
+      listed.close();
+    }
+    const on = await startsWith(bytes, 4);
+    assert.deepStrictEqual(on.pair, ["2", "3"], "the 10 m wind");
   });
 
-  test("a 2 m map with no 10 m wind starts on the lowest height above ground", async () => {
-    // Pairs in the boundary layer, at 80 m and at 40 m, then the map.
+  test("a map of a window with no winds at its end starts on the nearest, the earlier of two as near", async () => {
+    // #0-#1 winds +0h, #2-#3 +30h, #4-#5 +12h, #6 TMP 18-24h max: +30h is 6 h
+    // from the window's end, +12h 12 h, +0h 24 h.
+    const winds = (hours: number, shift: number, metres = 10) =>
+      [2, 3].map((n) => forecast(aboveGround(as(GFS(), 2, n, shift), metres), hours));
+    const tmax = aboveGround(overWindow(as(GFS(), 0, 4, 40), 6, 2, 18), 2);
+    const nearest = await startsWith(Buffer.concat([...winds(0, 0), ...winds(30, 5), ...winds(12, 10), tmax]), 6);
+    assert.deepStrictEqual(nearest.pair, ["2", "3"], "the +30h winds");
+    // #0-#1 winds +30h, #2-#3 +18h, #4-#5 +36h: +30h and +18h are both 6 h
+    // from +24h, and the earlier wins.
+    const tie = await startsWith(Buffer.concat([...winds(30, 0), ...winds(18, 5), ...winds(36, 10), tmax]), 6);
+    assert.deepStrictEqual(tie.pair, ["2", "3"], "the +18h winds");
+    // #0-#1 winds at 10 m +24h, #2-#3 at 2 m +24h, #4-#5 at 10 m +24h
+    // again: the map's own level first, at another time too.
+    const own = await startsWith(Buffer.concat([...winds(24, 0), ...winds(24, 5, 2), ...winds(24, 10), tmax]), 6);
+    assert.deepStrictEqual(own.pair, ["2", "3"], "the 2 m winds");
+  });
+
+  test("a map at the ground starts on 10 m, then the lowest height above ground", async () => {
     const pair = (surface: (m: Buffer) => Buffer, shift: number) => [2, 3].map((n) => surface(as(GFS(), 2, n, shift)));
+    const fixed = (type: number) => (m: Buffer) => {
+      const out = Buffer.from(m);
+      const s4 = section(out, 4);
+      out[s4 + 22] = type;
+      out.writeUInt32BE(0, s4 + 24);
+      return out;
+    };
+    const height = (metres: number) => (m: Buffer) => aboveGround(m, metres);
+    // A 2 m map: pairs in the boundary layer, at 40 m and at 80 m.
+    const low = await startsWith(Buffer.concat([
+      ...pair(fixed(220), 0), ...pair(height(40), 5), ...pair(height(80), 10), aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]), 6);
+    assert.deepStrictEqual(low.pair, ["2", "3"], "40 m, before 80 m and the boundary layer");
+    // A 2 m map: pairs at 5 m, 10 m and 80 m. 5 m is nearer 2 m, and 10 m
+    // still comes first.
+    const ten = await startsWith(Buffer.concat([
+      ...pair(height(5), 0), ...pair(height(10), 5), ...pair(height(80), 10), aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]), 6);
+    assert.deepStrictEqual(ten.pair, ["2", "3"], "10 m before 5 m");
+    // A surface map: pairs at 2 m, 10 m and 80 m.
+    const surface = await startsWith(Buffer.concat([
+      ...pair(height(2), 0), ...pair(height(10), 5), ...pair(height(80), 10), fixed(1)(as(GFS(), 0, 0, 40)),
+    ]), 6);
+    assert.deepStrictEqual(surface.pair, ["2", "3"], "10 m before 2 m");
+  });
+
+  test("a map on a pressure level starts on the nearest pressure level, not the 10 m wind", async () => {
+    // #0-#1 10 m, #2-#3 850 hPa, #4-#5 250 hPa, #6 TMP at 700 hPa.
+    const bytes = Buffer.concat([
+      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n), 10)),
+      ...[2, 3].map((n) => atLevel(as(GFS(), 2, n, 5), 85000)),
+      ...[2, 3].map((n) => atLevel(as(GFS(), 2, n, 10), 25000)),
+      atLevel(as(GFS(), 0, 0, 40), 70000),
+    ]);
+    const near = await startsWith(bytes, 6);
+    assert.deepStrictEqual(near.pair, ["2", "3"], "850 hPa is 150 hPa away, 250 hPa 450");
+    assert.strictEqual(near.note, "The arrows are at 850 hPa and the map at 700 hPa.");
+  });
+
+  test("a pair the neighbor pass misses is ranked too", async () => {
+    // A 2 m map at +6h. Each u is past the neighbors the search first asks
+    // for its v, among the winds too: #0 UGRD in the boundary layer, #1 UGRD
+    // 10 m, #2-#6 wind speed (0-2-1, a wind but no component) at 80 m, #7
+    // VGRD in the boundary layer, #8 VGRD 10 m, #9 the map.
     const pbl = (m: Buffer) => {
       const out = Buffer.from(m);
       const s4 = section(out, 4);
@@ -1139,42 +1216,63 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       out.writeUInt32BE(0, s4 + 24);
       return out;
     };
+    const filler = Array.from({ length: 5 }, (_, i) => forecast(aboveGround(as(GFS(), 2, 1, i), 80), 6));
     const bytes = Buffer.concat([
-      ...pair(pbl, 0),
-      ...pair((m) => aboveGround(m, 80), 5),
-      ...pair((m) => aboveGround(m, 40), 10),
-      aboveGround(as(GFS(), 0, 0, 40), 2),
+      forecast(pbl(as(GFS(), 2, 2)), 6),
+      forecast(aboveGround(as(GFS(), 2, 2, 5), 10), 6),
+      ...filler,
+      forecast(pbl(as(GFS(), 2, 3)), 6),
+      forecast(aboveGround(as(GFS(), 2, 3, 5), 10), 6),
+      forecast(aboveGround(as(GFS(), 0, 0, 40), 2), 6),
     ]);
-    const low = await startsWith(bytes, 6);
-    assert.deepStrictEqual(low.pair, ["4", "5"], "40 m, before 80 m and the boundary layer");
-  });
-
-  test("a map on a pressure level starts on the nearest pressure level, not the 10 m wind", async () => {
-    // #0-#1 10 m, #2-#3 250 hPa, #4-#5 850 hPa, #6 TMP at 700 hPa.
-    const bytes = Buffer.concat([
-      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n), 10)),
-      ...[2, 3].map((n) => atLevel(as(GFS(), 2, n, 5), 25000)),
-      ...[2, 3].map((n) => atLevel(as(GFS(), 2, n, 10), 85000)),
-      atLevel(as(GFS(), 0, 0, 40), 70000),
-    ]);
-    const near = await startsWith(bytes, 6);
-    assert.deepStrictEqual(near.pair, ["4", "5"], "850 hPa is 150 hPa away, 250 hPa 450");
-    assert.strictEqual(near.note, "The arrows are at 850 hPa and the map at 700 hPa.");
+    const scanned = await startsWith(bytes, 9);
+    assert.deepStrictEqual(scanned.pair, ["1", "8"], "the 10 m pair, not the boundary layer's first in the file");
   });
 
   test("a member's map starts on its own member's winds at another time before another member's at its time", async () => {
     // Template 4.1 messages, perturbation number at §4 octet 36: #0-#1
-    // member 1 at +24h, #2-#3 member 7 at +0h, #4 member 7's TMP at +24h.
+    // member 1 at +24h, #2-#3 member 7 at +0h, #4-#5 member 1 at +12h, #6
+    // member 7's TMP at +24h.
     const MEMBER = () => fixture("fieldglass-grib2", "ensemble_member_4_1.grib2");
     const of = (category: number, number: number, member: number, hours: number) => {
       const out = forecast(as(MEMBER(), category, number), hours);
       out[section(out, 4) + 35] = member;
       return out;
     };
-    const bytes = Buffer.concat([of(2, 2, 1, 24), of(2, 3, 1, 24), of(2, 2, 7, 0), of(2, 3, 7, 0), of(0, 0, 7, 24)]);
-    const own = await startsWith(bytes, 4);
+    const bytes = Buffer.concat([
+      of(2, 2, 1, 24), of(2, 3, 1, 24), of(2, 2, 7, 0), of(2, 3, 7, 0), of(2, 2, 1, 12), of(2, 3, 1, 12), of(0, 0, 7, 24),
+    ]);
+    const own = await startsWith(bytes, 6);
     assert.deepStrictEqual(own.pair, ["2", "3"], "member 7's winds");
     assert.match(own.note, /^The arrows are for \+0h and the map for \+24h\.$/);
+  });
+
+  test("a GRIB1 maximum over 18-24h starts on the 10 m winds at P2, not at P1 or on a pressure level", async () => {
+    // ECMWF table 128, from `j_consecutive_latlon.grib1`: #0-#1 u/v (131,
+    // 132) at 850 hPa, P1 24; #2-#3 10u/10v (165, 166) at 10 m, P1 0; #4-#5
+    // 10u/10v at 10 m, P1 12; #6-#7 10u/10v at 10 m, P1 24; #8 mx2t (201)
+    // at 2 m, its maximum from P1 18 to P2 24 (time range indicator 2).
+    const ECMWF = () => fixture("fieldglass-grib1", "j_consecutive_latlon.grib1");
+    const of = (parameter: number, levelType: number, level: number, p1: number, p2 = 0, timeRange = 0) => {
+      const out = Buffer.from(ECMWF());
+      const pds = 8;
+      out[pds + 8] = parameter;
+      out[pds + 9] = levelType;
+      out.writeUInt16BE(level, pds + 10);
+      out[pds + 18] = p1;
+      out[pds + 19] = p2;
+      out[pds + 20] = timeRange;
+      return out;
+    };
+    const bytes = Buffer.concat([
+      of(131, 100, 850, 24), of(132, 100, 850, 24),
+      of(165, 105, 10, 0), of(166, 105, 10, 0),
+      of(165, 105, 10, 12), of(166, 105, 10, 12),
+      of(165, 105, 10, 24), of(166, 105, 10, 24),
+      of(201, 105, 2, 18, 24, 2),
+    ]);
+    const tmax = await startsWith(bytes, 8);
+    assert.deepStrictEqual(tmax.pair, ["6", "7"], "10 m at +24h");
   });
 });
 
