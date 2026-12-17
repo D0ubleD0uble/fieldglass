@@ -88,3 +88,55 @@ fn a_damaged_dimension_list_is_among_the_names_the_variable_lost() {
     assert_eq!(lost.read_in_part().count(), 0);
     assert_eq!(arrays.unread_attribute_names("c"), None);
 }
+
+/// What the row says for a `DIMENSION_LIST` whose record is valid and in a
+/// version this build does not read: not called damaged.
+const NEWER_NOTE: &str = "attribute \"DIMENSION_LIST\" not read: the file's record of \
+    the variable's dimensions is written in a version Fieldglass doesn't read, so its \
+    axes are unnamed.";
+
+/// `EARLIEST` with the byte at `at` set to `value`, after checking what was
+/// there.
+fn with_byte(at: usize, was: u8, value: u8) -> Vec<u8> {
+    let mut file = EARLIEST.to_vec();
+    assert_eq!(file[at], was, "the fixture's byte at {at}");
+    file[at] = value;
+    file
+}
+
+/// A global-heap collection of version 2 (III.E defines only 1) is a newer
+/// edition's, so the variable whose axes it holds is on anonymous axes with a
+/// note that does not call the file damaged (#1061).
+#[test]
+fn a_dimension_list_in_a_newer_collection_is_not_called_damaged() {
+    // The only `GCOL` collection is at 2160; its version byte follows the tag.
+    let session = Session::open(with_byte(2160 + 4, 1, 2)).expect("the file opens");
+    let v = session
+        .variables()
+        .into_iter()
+        .find(|v| v.name == "v")
+        .expect("v is listed");
+    assert_eq!(v.attributes_not_read, Some(NEWER_NOTE.to_string()));
+    assert!(v.dims.iter().all(|d| d.name.starts_with("phony_dim_")));
+}
+
+/// A `DIMENSION_LIST` whose datatype message is version 6 is named once, by
+/// the attribute listing, with its own reason; the dimension scales add
+/// neither a second name nor a "damaged" note.
+#[test]
+fn a_dimension_list_with_a_newer_datatype_version_is_named_once() {
+    // Its variable-length datatype: class 9, version 1, at 1736.
+    let session = Session::open(with_byte(1736, 0x19, 0x69)).expect("the file opens");
+    let v = session
+        .variables()
+        .into_iter()
+        .find(|v| v.name == "v")
+        .expect("v is listed");
+    let note = v.attributes_not_read.expect("v lost its list");
+    assert_eq!(
+        note,
+        "attribute \"DIMENSION_LIST\" not read: HDF5 datatype message version 6 is above \
+         the highest this build knows (5), so it may come from a newer edition of the format."
+    );
+    assert!(!note.contains("damaged"), "{note}");
+}

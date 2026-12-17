@@ -1380,10 +1380,15 @@ fn collect_fixed_array_chunks<S: ByteSource + ?Sized>(
     let mut h = FileCursor::at(source, header_addr)?;
     h.tag(SIG_FIXED_ARRAY_HEADER)?;
     let version = h.byte()?;
+    // HDF5 file format specification 4.0, VII.C "The Fixed Array Index":
+    // only version 0 is defined, so a higher one may be a newer edition.
     if version != 0 {
-        return Err(FieldglassError::Parse(format!(
-            "unsupported Fixed Array header version {version}"
-        )));
+        return Err(super::version_out_of_range(
+            "Fixed Array header",
+            version,
+            0,
+            0,
+        ));
     }
     let client_id = h.byte()?;
     if client_id > 1 {
@@ -1423,10 +1428,15 @@ fn collect_fixed_array_chunks<S: ByteSource + ?Sized>(
     let mut d = FileCursor::at(source, dblock_addr)?;
     d.tag(SIG_FIXED_ARRAY_DBLOCK)?;
     let dversion = d.byte()?;
+    // HDF5 file format specification 4.0, VII.C "The Fixed Array Index":
+    // only version 0 is defined, so a higher one may be a newer edition.
     if dversion != 0 {
-        return Err(FieldglassError::Parse(format!(
-            "unsupported Fixed Array data block version {dversion}"
-        )));
+        return Err(super::version_out_of_range(
+            "Fixed Array data block",
+            dversion,
+            0,
+            0,
+        ));
     }
     let dclient = d.byte()?;
     if dclient != client_id {
@@ -1485,10 +1495,16 @@ fn collect_extensible_array_chunks<S: ByteSource + ?Sized>(
     let mut h = FileCursor::at(source, header_addr)?;
     h.tag(SIG_EXT_ARRAY_HEADER)?;
     let version = h.byte()?;
+    // HDF5 file format specification 4.0, VII.D "The Extensible Array
+    // Index": only version 0 is defined, so a higher one may be a newer
+    // edition.
     if version != 0 {
-        return Err(FieldglassError::Parse(format!(
-            "unsupported Extensible Array header version {version}"
-        )));
+        return Err(super::version_out_of_range(
+            "Extensible Array header",
+            version,
+            0,
+            0,
+        ));
     }
     let client_id = h.byte()?;
     if client_id > 1 {
@@ -2024,10 +2040,15 @@ fn fill_value_default(body: &[u8]) -> Result<Option<Vec<u8>>, FieldglassError> {
             }
             (true, 2)
         }
+        // HDF5 file format specification 4.0, IV.A.3.f "The Data Storage -
+        // Fill Value Message": versions 1 to 3 are defined; 0 is not a version.
         other => {
-            return Err(FieldglassError::Parse(format!(
-                "unsupported fill value message version {other}"
-            )));
+            return Err(super::version_out_of_range(
+                "fill value message",
+                other,
+                1,
+                3,
+            ));
         }
     };
     if !defined {
@@ -2071,6 +2092,61 @@ fn missing_sentinels<S: ByteSource + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The kind of error `result` is: `"decode"` for damage, `"unsupported"`
+    /// for a valid structure this build does not read.
+    fn kind<T: std::fmt::Debug>(result: Result<T, FieldglassError>) -> &'static str {
+        match result.unwrap_err() {
+            FieldglassError::Parse(_) => "decode",
+            FieldglassError::UnsupportedSection(_) => "unsupported",
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Fill value message versions 1 to 3 are defined (IV.A.3.f); 0 is not a
+    /// version, and 4 and above may be a newer edition (#1061).
+    #[test]
+    fn a_fill_value_message_version_follows_the_specification() {
+        assert_eq!(kind(fill_value_default(&[0, 0, 0, 0, 0, 0])), "decode");
+        for v in [4u8, 255] {
+            assert_eq!(kind(fill_value_default(&[v, 0, 0, 0, 0, 0])), "unsupported");
+        }
+        assert!(fill_value_default(&[3, 0]).is_ok());
+    }
+
+    /// Fixed Array header and Extensible Array header: only version 0 is
+    /// defined (VII.C, VII.D), so a higher one is `unsupported` and nothing
+    /// is below it (#1061).
+    #[test]
+    fn an_array_index_version_above_zero_is_unsupported() {
+        let block = |sig: &[u8; 4], v: u8| {
+            let mut b = sig.to_vec();
+            b.push(v);
+            b.extend_from_slice(&[0u8; 64]);
+            b
+        };
+        for v in [1u8, 255] {
+            let fa = block(SIG_FIXED_ARRAY_HEADER, v);
+            let r = collect_fixed_array_chunks(&fa, 0, &[1], &[1], 4, 8, 8);
+            assert_eq!(kind(r), "unsupported", "FAHD {v}");
+            let ea = block(SIG_EXT_ARRAY_HEADER, v);
+            let r = collect_extensible_array_chunks(&ea, 0, &[1], &[1], 4, 8, 8);
+            assert_eq!(kind(r), "unsupported", "EAHD {v}");
+        }
+        // The Fixed Array data block carries its own version byte.
+        for v in [1u8, 255] {
+            let mut fa = b"FAHD".to_vec();
+            fa.extend_from_slice(&[0, 0, 8, 0]); // version, client, entry size, page bits
+            fa.extend_from_slice(&1u64.to_le_bytes()); // entries
+            fa.extend_from_slice(&64u64.to_le_bytes()); // data block address
+            fa.resize(64, 0);
+            fa.extend_from_slice(b"FADB");
+            fa.push(v);
+            fa.resize(128, 0);
+            let r = collect_fixed_array_chunks(&fa, 0, &[1], &[1], 4, 8, 8);
+            assert_eq!(kind(r), "unsupported", "FADB {v}");
+        }
+    }
 
     /// A filtered chunk too large to address is refused as too large, not as
     /// a corrupt file, on 64-bit and 32-bit targets alike (#970). An
