@@ -2,7 +2,11 @@
 
 **Status:** Decisions 1 to 4 accepted 2026-12-10 (the owner's four answers
 on #1992). Decision 7's element key accepted by the owner 2026-12-16 (on
-#1998), and decision 6's `count()` answering 0 the same day (on #1991).
+#1998), and decision 6's `count()` answering 0, the `snake_case` wire
+spelling of the feature types, decision 8's refusal of 2 21 and 2 41 to
+2 43, no century guessed for edition 3's year, and how master table
+versions without tables and master table 10 are read the same day (on
+#1991).
 Decisions 5 to 9, and every rule elsewhere tagged "this record's
 call", proposed and pending the owner. Written 2026-12-11. Governs the BUFR
 epic #1991: #1993, #1994, #1995, #1996, #1997 and #1998, with #1999, #2000
@@ -356,7 +360,8 @@ The rest only show while section 4 is read, so they arrive as the error of
 Valid and out of scope, refused as `unsupported`:
 
 - an operator out of scope, named: 2 04 and 2 22 to 2 37 (decision 1), and 2
-  21 and 2 41 to 2 43 (this record's call, pending the owner);
+  21 and 2 41 to 2 43 (settled by the owner on 2026-12-16, on #1991: 0.7.0
+  keeps refusing them; decoding them is deferred to #2204 and #2205);
 - a descriptor the build's tables don't define, with no 2 06 before it. This
   replaces "a descriptor the message's table version doesn't define", which
   decision 2's generated data can't answer: it records how a defined entry
@@ -562,18 +567,23 @@ eccodes for each operator.
 These came up while writing this record, and none of the four decisions
 answers them. They are left for the owner or the implementing issue:
 
-- Every rule tagged "this record's call" above. The most consequential is
-  the refusal list of decision 8, which also refuses 2 21 and 2 41 to 2 43
-  though the owner named only 2 04 and 2 22 to 2 37. The element key and
-  its rank (decision 7) and `count()` answering 0 (decision 6) were settled
-  by the owner on 2026-12-16.
+- Every rule still tagged "this record's call" above. The owner settled the
+  most consequential ones on 2026-12-16: the element key and its rank
+  (decision 7), `count()` answering 0 (decision 6), and decision 8's
+  refusal of 2 21 and 2 41 to 2 43 beside the 2 04 and 2 22 to 2 37 the
+  owner first named, which 0.7.0 keeps (#2204 and #2205 hold the
+  deferred decoding).
 - What a master table version the build has no tables for does: those
   below 2, and 3, 4 and 5, which eccodes has no copy of either. Refuse, or
   decode with the nearest and say so. And whether master table number 10
-  (oceanography) is refused or read.
+  (oceanography) is refused or read. Settled by the owner on 2026-12-16 (on
+  #1991), as shipped: versions 0, 1, 3, 4 and 5 are read with the nearest
+  newer tables, with a note saying so, and master table 10 is refused.
 - Edition 3 stores only the year of the century, and eccodes assumes the
   21st (`typicalCentury=21` in `section.1.3.def`), so a v2 to v12 archive
-  from the 1990s reads as the 2090s. Which century, or both shown, is open.
+  from the 1990s reads as the 2090s. Settled by the owner on 2026-12-16 (on
+  #1991): no century is guessed. The year stays `yearOfCentury` and is shown
+  as `'26`, as shipped.
 - Where a report with several positions sits on the map. A cyclone track
   carries one per forecast step. This record takes the first latitude and
   longitude in the subset until the trajectory view of #2000. #1998 built
@@ -582,8 +592,9 @@ answers them. They are left for the owner or the implementing issue:
   requires one, and the station map doesn't need it. #1998 ships without
   one.
 - The wire spelling of the feature types: CF's `timeSeries`, or the
-  `snake_case` every Fieldglass enum value uses (`time_series`). This record
-  leans `snake_case`, with the CF name in the documentation.
+  `snake_case` every Fieldglass enum value uses (`time_series`). Settled by
+  the owner on 2026-12-16 (on #1991): `snake_case` on the wire, with the CF
+  name in the documentation, as the code already has it.
 - Decision 3's "private fields" for the umbrella DTOs. Every DTO in
   `crates/fieldglass/src/api.rs` is built by `api_type!` with public fields
   and `#[non_exhaustive]`, which a caller can read and can't construct. This
