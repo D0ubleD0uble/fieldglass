@@ -35,6 +35,39 @@ use source::read_up_to;
 pub(crate) use fieldglass_core::HDF5_SIGNATURE;
 pub(crate) use source::Addressed;
 
+/// The error for a structure version `version` that a build reads versions
+/// `lowest` to `highest` of, where the HDF5 format specification defines no
+/// version below `lowest` (#1061).
+///
+/// A version below `lowest` is not a version of any edition, so the data is
+/// damaged ([`FieldglassError::Parse`]). One above `highest` may be defined by
+/// a newer edition of the format: valid, and not readable here
+/// ([`FieldglassError::UnsupportedSection`]). `what` names the structure. Where
+/// the specification defines version 0, pass `lowest` 0 and nothing is damage.
+pub(crate) fn version_out_of_range(
+    what: &str,
+    version: u8,
+    lowest: u8,
+    highest: u8,
+) -> FieldglassError {
+    if version < lowest {
+        let defined = if lowest == highest {
+            format!("only version {lowest}")
+        } else {
+            format!("{lowest} to {highest}")
+        };
+        FieldglassError::Parse(format!(
+            "HDF5 {what} version {version} is not a version (the format specification \
+             defines {defined})"
+        ))
+    } else {
+        FieldglassError::UnsupportedSection(format!(
+            "HDF5 {what} version {version} is above the highest this build knows \
+             ({highest}), so it may come from a newer edition of the format"
+        ))
+    }
+}
+
 pub(crate) mod attribute;
 pub(crate) mod cache;
 pub(crate) mod dataset;
@@ -350,11 +383,10 @@ pub(crate) fn probe_at<S: ByteSource + ?Sized>(
     let (offset_size, length_size) = match version {
         0 | 1 => (block[13], block[14]),
         2 | 3 => (block[9], block[10]),
-        v => {
-            return Err(FieldglassError::Parse(format!(
-                "unrecognized HDF5 superblock version {v}"
-            )));
-        }
+        // HDF5 file format specification 4.0, II.A "Format Signature and
+        // Superblock": versions 0 to 3 are defined, so any other is a newer
+        // edition.
+        v => return Err(version_out_of_range("superblock", v, 0, 3)),
     };
 
     // The superblock's own Base Address field is not read: libhdf5 overrides
@@ -363,6 +395,36 @@ pub(crate) fn probe_at<S: ByteSource + ?Sized>(
     Ok(Hdf5Probe {
         base_address: off,
         ..Hdf5Probe::new(version, offset_size, length_size)
+    })
+}
+
+/// The little-endian `u16` at `at` of `bytes`, which the caller has sized.
+fn u16_at(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+/// Decode a B-tree 'K' values message body: the version, then the Indexed
+/// Storage Internal Node K, Group Internal Node K and Group Leaf Node K.
+fn btree_k_message(body: &[u8]) -> Result<BtreeK, FieldglassError> {
+    if body.len() < 7 {
+        return Err(FieldglassError::Parse(
+            "B-tree 'K' values message too small".into(),
+        ));
+    }
+    // HDF5 file format specification 4.0, IV.A.3.t "The B-tree 'K' Values
+    // Message": only version 0 is defined.
+    if body[0] != 0 {
+        return Err(version_out_of_range(
+            "B-tree 'K' values message",
+            body[0],
+            0,
+            0,
+        ));
+    }
+    Ok(BtreeK {
+        chunk_internal: u16_at(body, 1),
+        group_internal: u16_at(body, 3),
+        group_leaf: u16_at(body, 5),
     })
 }
 
@@ -434,11 +496,7 @@ fn read_root_group_address<S: ByteSource + ?Sized>(
         0 => 24 + 4 * o64 + l64,
         1 => 28 + 4 * o64 + l64,
         2 | 3 => 12 + 3 * o64,
-        v => {
-            return Err(FieldglassError::Parse(format!(
-                "unsupported HDF5 superblock version {v}"
-            )));
-        }
+        v => return Err(version_out_of_range("superblock", v, 0, 3)),
     };
     let field = source::read_at(source, addr_off, o)?;
     let address = object_header::read_uint_le(&field, 0, o)?;
@@ -531,7 +589,6 @@ fn read_btree_k<S: ByteSource + ?Sized>(
     source: &S,
     probe: &Hdf5Probe,
 ) -> Result<BtreeK, FieldglassError> {
-    let u16_at = |bytes: &[u8], at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
     let k = match probe.superblock_version {
         // After the signature (8), four version bytes, the two sizes and a
         // reserved byte: Group Leaf Node K, Group Internal Node K, the
@@ -562,31 +619,9 @@ fn read_btree_k<S: ByteSource + ?Sized>(
             let Some(message) = header.messages.iter().find(|m| m.msg_type == MSG_BTREE_K) else {
                 return Ok(BtreeK::default());
             };
-            // Version, then Indexed Storage Internal Node K, Group Internal
-            // Node K and Group Leaf Node K.
-            let body = &message.body;
-            if body.len() < 7 {
-                return Err(FieldglassError::Parse(
-                    "B-tree 'K' values message too small".into(),
-                ));
-            }
-            if body[0] != 0 {
-                return Err(FieldglassError::Parse(format!(
-                    "unsupported B-tree 'K' values message version {}",
-                    body[0]
-                )));
-            }
-            BtreeK {
-                chunk_internal: u16_at(body, 1),
-                group_internal: u16_at(body, 3),
-                group_leaf: u16_at(body, 5),
-            }
+            btree_k_message(&message.body)?
         }
-        v => {
-            return Err(FieldglassError::Parse(format!(
-                "unsupported HDF5 superblock version {v}"
-            )));
-        }
+        v => return Err(version_out_of_range("superblock", v, 0, 3)),
     };
     // A zero K is not refused here. It caps its nodes at no entries, so the
     // walker that uses it refuses any node it finds, and a file that never
@@ -598,6 +633,41 @@ fn read_btree_k<S: ByteSource + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A structure version the format does not define below its first is
+    /// damage; one above its newest may be a newer edition and is
+    /// `unsupported` (#1061). The superblock and the B-tree 'K' message both
+    /// define version 0, so nothing below it exists.
+    #[test]
+    fn a_superblock_or_k_message_version_above_the_newest_is_unsupported() {
+        for v in [4u8, 9, 255] {
+            let mut sb = HDF5_SIGNATURE.to_vec();
+            sb.push(v);
+            sb.extend_from_slice(&[0u8; 16]);
+            let err = probe(&sb).unwrap_err();
+            assert!(
+                matches!(&err, FieldglassError::UnsupportedSection(m) if m.contains("newer edition")),
+                "superblock {v}: {err:?}"
+            );
+            let mut k = vec![v];
+            k.extend_from_slice(&[0u8; 6]);
+            let err = btree_k_message(&k).unwrap_err();
+            assert!(
+                matches!(err, FieldglassError::UnsupportedSection(_)),
+                "K message {v}"
+            );
+        }
+        for v in 0u8..=3 {
+            let mut sb = HDF5_SIGNATURE.to_vec();
+            sb.push(v);
+            sb.extend_from_slice(&[0u8; 16]);
+            assert!(
+                !matches!(probe(&sb), Err(FieldglassError::UnsupportedSection(_))),
+                "superblock {v} is defined"
+            );
+        }
+        assert!(btree_k_message(&[0u8; 7]).is_ok());
+    }
 
     fn synth(version: u8, size_offsets_v01: bool) -> Vec<u8> {
         // Build a fake superblock: signature, version, then a block of zeros
