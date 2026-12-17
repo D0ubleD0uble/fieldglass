@@ -1127,7 +1127,7 @@ fn each_icon_grid_dwd_publishes_is_named_by_its_number_and_cell_count() {
     let t = "icon_d2_t_2m.grib2";
     for (number, cells, model) in [
         (26, 2_949_120, "ICON"),
-        (39, 1_310_720, "ICON-EPS, ICON-ART"),
+        (39, 1_310_720, "ICON-EPS"),
         (47, 542_040, "ICON-D2"),
         (61, 1_013_404, "ICON-ART-EU"),
         (62, 768_608, "ICON-EU"),

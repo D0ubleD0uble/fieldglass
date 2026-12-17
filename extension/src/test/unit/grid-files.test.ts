@@ -139,13 +139,12 @@ suite("an ICON grid in the file page's words (#1987)", () => {
     assert.strictEqual(gridPublishedAt(""), null);
   });
 
-  test("a grid two models share is named by both and found in the first one's folder (#2209)", () => {
-    const shared = { numberOfGridUsed: 39, model: "ICON-EPS, ICON-ART" };
-    assert.strictEqual(unstructuredGridName(shared), "grid 39 (ICON-EPS, ICON-ART)");
-    assert.deepStrictEqual(gridPublishedAt(shared.model), {
+  test("grid 39 is named ICON-EPS and found in its folder (#2209)", () => {
+    const eps = { numberOfGridUsed: 39, model: "ICON-EPS" };
+    assert.strictEqual(unstructuredGridName(eps), "grid 39 (ICON-EPS)");
+    assert.deepStrictEqual(gridPublishedAt(eps.model), {
       clat: "https://opendata.dwd.de/weather/nwp/v1/m/icon-eps/p/CLAT/",
       clon: "https://opendata.dwd.de/weather/nwp/v1/m/icon-eps/p/CLON/",
     });
-    assert.strictEqual(gridPublishedAt("../x, ICON"), null);
   });
 });

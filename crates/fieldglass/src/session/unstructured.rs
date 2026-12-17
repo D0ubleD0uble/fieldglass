@@ -137,23 +137,24 @@ pub(super) fn info(centre: u16, gds: &GridDefinitionSection) -> Option<Unstructu
 }
 
 /// The ICON grids DWD's open data publishes on template 3.101: the grid
-/// number, its cell count, and the models DWD runs on it, each named as its
-/// folder under `https://opendata.dwd.de/weather/nwp/v1/m/` is, uppercased.
-/// Read from section 3 of one CLAT in each model's folder on 2026-12-17
-/// (#2209): every one is center 78, reference 1. ICON-D2's ensemble and
-/// rapid-update runs (`icon-d2-eps`, `icon-d2-ruc`) are on grid 47 too, and
-/// ICON-EPS and ICON-ART share grid 39, with the same UUID.
+/// number, its cell count, and one model DWD runs on it, named as that
+/// model's folder under `https://opendata.dwd.de/weather/nwp/v1/m/` is,
+/// uppercased. Read from section 3 of one CLAT in each model's folder on
+/// 2026-12-17 (#2209): every one is center 78, reference 1. Other runs share
+/// these grids and the name of the one listed: ICON-ART and ICON-ART-EPS
+/// run on 39 (the same UUID as ICON-EPS), ICON-ART-EU-EPS on 61, ICON-D2-EPS,
+/// ICON-D2-RUC and ICON-D2-RUC-EPS on 47, and AICON on 26.
 const DWD_GRIDS: [(u32, u32, &str); 6] = [
     (26, 2_949_120, "ICON"),
-    (39, 1_310_720, "ICON-EPS, ICON-ART"),
+    (39, 1_310_720, "ICON-EPS"),
     (47, 542_040, "ICON-D2"),
     (61, 1_013_404, "ICON-ART-EU"),
     (62, 768_608, "ICON-EU"),
     (63, 342_428, "ICON-EU-EPS"),
 ];
 
-/// The models the originating center runs on `grid`, where this build knows
-/// them (ADR-0019 D2). For display only: DWD regridded ICON-EU in 2026, so a
+/// The model the originating center runs on `grid`, where this build knows
+/// it (ADR-0019 D2). For display only: DWD regridded ICON-EU in 2026, so a
 /// number can be reused, and nothing is matched on this. A field on the cell
 /// centers (reference 1) is named only when its point count is the grid's
 /// cell count, so a reused number on another grid is not given the old name;

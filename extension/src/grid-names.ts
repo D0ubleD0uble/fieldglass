@@ -103,13 +103,10 @@ export function unstructuredGridName(g: { numberOfGridUsed: number; model: strin
 /** Where DWD publishes the CLAT and CLON of a model's grid, as text the panel
  *  shows (ADR-0019 D6): `https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/CLAT/`
  *  and the same with `CLON`. `null` for a grid whose model this build doesn't
- *  know. Nothing is fetched from it. A grid two models share, such as grid 39
- *  (`ICON-EPS, ICON-ART`), is published in both folders with the same UUID,
- *  so the first model's serves. */
+ *  know. Nothing is fetched from it. */
 export function gridPublishedAt(model: string | null): { clat: string; clon: string } | null {
-  // DWD names its ICON models `ICON`, `ICON-D2`, `ICON-EU-EPS`: a folder name.
-  const first = model?.split(", ")[0];
-  if (!first || !/^[A-Z0-9-]+$/.test(first) || first.split("-")[0] !== "ICON") return null;
-  const base = `https://opendata.dwd.de/weather/nwp/v1/m/${first.toLowerCase()}/p/`;
+  // DWD names its ICON models `ICON`, `ICON-D2`, `ICON-EU`: a folder name.
+  if (!model || !/^[A-Z0-9-]+$/.test(model) || model.split("-")[0] !== "ICON") return null;
+  const base = `https://opendata.dwd.de/weather/nwp/v1/m/${model.toLowerCase()}/p/`;
   return { clat: `${base}CLAT/`, clon: `${base}CLON/` };
 }
