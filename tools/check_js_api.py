@@ -72,6 +72,7 @@ SHARED: dict[str, str] = {
     "decodeDisplay": "index: number, options?: DisplayDecodeOptions | null",
     "findMessages": "filter: MessageFilter",
     "variable": "name: string",
+    "findings": "",
 }
 
 # `Handle` methods the addon and the browser module's full entry bind, and the
@@ -91,6 +92,8 @@ SHARED_FUNCTIONS: dict[str, str] = {
     "combineOps": "",
     "defaultPalette": "subject: PaletteSubject",
     "decodeDisplayPrefix": "bytes: Uint8Array, options?: DisplayDecodeOptions | null",
+    "validateGrib2": "bytes: Uint8Array",
+    "rules": "",
 }
 
 # One operation under one name, reached from the source each host has.

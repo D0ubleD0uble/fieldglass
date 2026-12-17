@@ -229,7 +229,7 @@ pub(crate) fn decode_spectral_simple(
         if required_bits > available_bits {
             return Err(FieldglassError::Parse(format!(
                 "spectral_simple truncation T={j} needs {required_bits} bits but §7 holds only {available_bits}"
-            )).breaking(&crate::rules::DATA_VALUES));
+            )).citing(&crate::rules::DATA_VALUES));
         }
     }
 
@@ -278,7 +278,7 @@ fn read_f32_be(payload: &[u8], offset: &mut usize) -> Result<f64, FieldglassErro
         FieldglassError::Parse(
             "spectral_complex: unpacked sub-truncation block is truncated".to_string(),
         )
-        .breaking(&crate::rules::DATA_VALUES)
+        .citing(&crate::rules::DATA_VALUES)
     })?;
     let v = f32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64;
     *offset = end;
@@ -295,7 +295,7 @@ fn read_f64_be(payload: &[u8], offset: &mut usize) -> Result<f64, FieldglassErro
         FieldglassError::Parse(
             "bifourier_complex: unpacked sub-truncation block is truncated".to_string(),
         )
-        .breaking(&crate::rules::DATA_VALUES)
+        .citing(&crate::rules::DATA_VALUES)
     })?;
     let v = f64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
     *offset = end;
@@ -387,7 +387,7 @@ pub(crate) fn decode_spectral_complex(
                 "spectral_complex: §7 holds {} bytes but the unpacked block needs {unpacked_bytes}",
                 ds_payload.len()
             ))
-            .breaking(&crate::rules::DATA_VALUES)
+            .citing(&crate::rules::DATA_VALUES)
         })?;
         let coefficients = block
             .as_chunks::<4>()
@@ -413,7 +413,7 @@ pub(crate) fn decode_spectral_complex(
     if required_bits > available_bits {
         return Err(FieldglassError::Parse(format!(
             "spectral_complex truncation T={j}/KS={ks} needs {required_bits} bits but §7 holds only {available_bits}"
-        )).breaking(&crate::rules::DATA_VALUES));
+        )).citing(&crate::rules::DATA_VALUES));
     }
     let packed_bytes = &ds_payload[unpacked_bytes..];
 
@@ -772,7 +772,7 @@ pub(crate) fn decode_bifourier(
         return Err(FieldglassError::Parse(format!(
             "bifourier_complex: needs {required_bits} bits but §7 holds only {available_bits}"
         ))
-        .breaking(&crate::rules::DATA_VALUES));
+        .citing(&crate::rules::DATA_VALUES));
     }
     // A packed coefficient needs a Laplacian exponent; the unset sentinel there
     // is a malformed message (a fully-unpacked field never reads P).

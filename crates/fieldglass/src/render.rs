@@ -77,7 +77,7 @@ use crate::error::Error;
 #[cfg(feature = "render")]
 mod points;
 #[cfg(feature = "render")]
-pub use points::{PointsMap, points_backdrop, points_map, points_overlay};
+pub use points::{PointsMap, points_map, points_overlay};
 
 // ---------------------------------------------------------------------------
 // The caller's request
@@ -4080,7 +4080,8 @@ pub struct VectorArrows {
     pub reference_length: Option<f64>,
     /// The frame the components were read in,
     /// [`VectorOptions::component_frame`]: what a host says beside arrows it
-    /// rotated to true north (#1048).
+    /// rotated to true north (#1048). Set whether or not an arrow is drawn, so
+    /// a calm or all-missing step of a grid-relative pair still says so (#2200).
     pub component_frame: crate::ComponentFrame,
 }
 
@@ -4186,8 +4187,14 @@ fn vectors_through(
             v.len()
         )));
     }
+    // Nothing drawn, in the frame the components were read in: a host says
+    // that frame beside the row whether or not an arrow lands (#2200).
+    let nothing = || VectorArrows {
+        component_frame: vectors.component_frame,
+        ..VectorArrows::default()
+    };
     if ni < 2 || nj < 2 {
-        return Ok(VectorArrows::default());
+        return Ok(nothing());
     }
 
     // One arrow every `step` cells. The automatic choice keeps the count the
@@ -4245,7 +4252,7 @@ fn vectors_through(
     let Some(fastest) = fastest else {
         // Every sampled cell is missing or still: nothing to draw, which is not
         // an error — an all-calm field is a legitimate answer.
-        return Ok(VectorArrows::default());
+        return Ok(nothing());
     };
 
     // How far apart the sampled cells are on the Earth, on average along a row
@@ -4273,8 +4280,15 @@ fn vectors_through(
         .map(|(total, n)| total / f64::from(n))
         .unwrap_or(0.0);
     if spacing_m <= 0.0 {
-        return Ok(VectorArrows::default());
+        return Ok(nothing());
     }
+
+    // The grid's `+y`, which grid-relative components are measured from,
+    // points the way the *plane's* y increases, not the way the rows are
+    // stored: the geometry states it, and the scan only where it cannot (#2197).
+    let y_with_rows = source.placed().map_or(source.scan.j_positive, |geometry| {
+        y_ascends_with_row(geometry, source.scan)
+    });
 
     // Each arrow to draw: where it starts, which way the flow points there,
     // and its share of a full-length arrow.
@@ -4300,25 +4314,10 @@ fn vectors_through(
         };
         // Which way the flow points, as a bearing. Earth-relative components
         // give it outright; grid-relative ones are measured from the grid's own
-        // north, which is the bearing to the next row.
+        // north, the way its `+y` runs at the cell.
         let from_north = u.atan2(v);
         let bearing = if vectors.component_frame.is_grid_relative() {
-            // The grid's `+y`, which its components are measured from, points
-            // the way the *projection's* y increases — not the way the rows are
-            // stored. A north-down grid (the common one) walks its rows
-            // southward, so `+y` is the step to the previous row.
-            let towards = if source.scan.j_positive { 1i64 } else { -1 };
-            let neighbor = j as i64 + towards;
-            let (from, to) = if (0..nj as i64).contains(&neighbor) {
-                (j, neighbor as usize)
-            } else {
-                // The edge row steps the other way and the bearing is reversed.
-                ((j as i64 - towards) as usize, j)
-            };
-            let (Some(a), Some(b)) = (at(i, from), at(i, to)) else {
-                continue;
-            };
-            let Some(grid_north) = bearing_between(a, b) else {
+            let Some(grid_north) = grid_north_at(&at, (i, j), nj as usize, y_with_rows) else {
                 continue;
             };
             grid_north + from_north
@@ -4417,10 +4416,7 @@ fn vectors_through(
         Some((runs, full))
     })?;
     let Some((runs, full)) = built else {
-        return Ok(VectorArrows {
-            component_frame: vectors.component_frame,
-            ..VectorArrows::default()
-        });
+        return Ok(nothing());
     };
     // Every arrow can clip off the raster, as when the view is a window the
     // field does not reach. Then nothing was drawn to a scale.
@@ -4649,6 +4645,79 @@ fn grid_frame(
     )?;
     let det = along.0 * down.1 - down.0 * along.1;
     (det.is_finite() && det != 0.0).then_some([along, down])
+}
+
+/// Whether the grid's `+y` runs from row `j` towards row `j + 1`: the
+/// direction a grid-relative `y` component is measured along (#2197).
+///
+/// CF's `y_wind` is "positive with increasing y", and GRIB's resolution flag
+/// puts u and v "in the direction of increasing x and y" (WMO Code table 3.3,
+/// bit 5). The geometry states that direction wherever it has a plane: `+y`
+/// runs with the rows when `plane_affine`'s `dy` is positive. A GRIB reader
+/// signs `dy` from the scanning mode, and a CF projected, WRF or GeoTIFF
+/// placement from its own coordinates, with no scanning mode beside it. A
+/// Gaussian grid's rows are not evenly spaced, so it has no `dy`, and answers
+/// from its first and last latitudes. Only a grid with neither, such as a
+/// lookup grid, falls back to the scan's `j_positive`, which a host reads
+/// from the cell centers there. A zero or non-finite step states nothing.
+///
+/// Reading the scan alone turned grid-relative arrows 180° on every CF
+/// projected and WRF grid whose `y` ascends: those read as north-down while
+/// their rows run up the plane.
+#[cfg(feature = "render")]
+fn y_ascends_with_row(geometry: &GridGeometry, scan: Scan) -> bool {
+    let step = match geometry {
+        GridGeometry::Gaussian(p) => Some(p.lat_last - p.lat_first),
+        _ => geometry.plane_affine().and_then(|affine| affine.dy),
+    };
+    match step {
+        Some(dy) if dy.is_finite() && dy != 0.0 => dy > 0.0,
+        _ => scan.j_positive,
+    }
+}
+
+/// The grid's own north at cell `(i, j)`: the bearing its `+y` runs along
+/// there, in radians clockwise from true north. `y_with_rows` says whether
+/// `+y` is the step to row `j + 1` ([`y_ascends_with_row`]).
+///
+/// Measured at the cell itself, both ways where it can be: the bearing to the
+/// `+y` neighbor and the reversed bearing to the `-y` one, averaged as unit
+/// vectors. A grid's column is a curve on the sphere, and a chord to one side
+/// leans off its tangent by about half the turn over one cell; the chords to
+/// the two sides lean opposite ways and cancel. On an edge row only one side
+/// is there, and its chord is still measured here. The last row's used to be
+/// measured from the neighboring cell. Against the exact bearing of a polar
+/// stereographic grid's `+y` (its longitude less the orientation longitude),
+/// that put the last row 1.7° off on the CMC 60 km grid, and 10.6° and 17.5°
+/// off on two 1,000 km grids. Read here, the edge rows are within 0.1° on
+/// CMC's grid and 1.1° on the 1,000 km cells, and the rows inside within
+/// 0.02°. A cell whose neighbor has no position has one side only. `None`
+/// when neither side gives a bearing.
+#[cfg(feature = "render")]
+fn grid_north_at(
+    at: &impl Fn(usize, usize) -> Option<(f64, f64)>,
+    (i, j): (usize, usize),
+    nj: usize,
+    y_with_rows: bool,
+) -> Option<f64> {
+    let here = at(i, j)?;
+    let (next, previous) = ((j + 1 < nj).then_some(j + 1), j.checked_sub(1));
+    let (ahead, behind) = if y_with_rows {
+        (next, previous)
+    } else {
+        (previous, next)
+    };
+    let towards = |row: Option<usize>| bearing_between(here, at(i, row?)?);
+    let (east, north) = [
+        towards(ahead),
+        towards(behind).map(|b| b + std::f64::consts::PI),
+    ]
+    .into_iter()
+    .flatten()
+    .fold((0.0, 0.0), |(east, north), b| {
+        (east + b.sin(), north + b.cos())
+    });
+    (east != 0.0 || north != 0.0).then(|| east.atan2(north))
 }
 
 /// Which way `bearing` (radians, clockwise from north) points in grid space,
@@ -8593,5 +8662,97 @@ mod field_summary_tests {
         assert_eq!((s.max_count, s.min_count), (1, 1));
         assert_eq!(s.max_at, point(0, 1, Some(-45.0), Some(0.0)));
         assert_eq!(s.min_at, point(1, 1, Some(-45.0), Some(-180.0)));
+    }
+}
+
+#[cfg(all(test, feature = "render"))]
+mod plus_y_tests {
+    use super::*;
+    use fieldglass_core::{GaussianParams, LambertParams, LatLonParams};
+
+    fn lambert(earth_radius_m: f64, dy_metres: f64) -> GridGeometry {
+        GridGeometry::Lambert(LambertParams {
+            earth_radius_m,
+            ni: 100,
+            nj: 80,
+            lat_first: 21.14,
+            lon_first: -122.72,
+            lad: 38.5,
+            lov: -97.5,
+            dx_metres: 3000.0,
+            dy_metres,
+            latin1: 38.5,
+            latin2: 38.5,
+        })
+    }
+
+    fn gaussian(lat_first: f64, lat_last: f64) -> GridGeometry {
+        GridGeometry::Gaussian(GaussianParams {
+            ni: 8,
+            nj: 4,
+            lat_first,
+            lon_first: 0.0,
+            lat_last,
+            lon_last: 315.0,
+            n_parallels: 2,
+        })
+    }
+
+    /// `+y` is read from the geometry wherever it states one, whatever the
+    /// scan says, and from the scan only where it does not (#2197).
+    #[test]
+    fn the_plus_y_row_is_the_geometrys_where_it_states_one() {
+        let up = Scan::new(false, true, false);
+        let down = Scan::north_down();
+        for scan in [up, down] {
+            // A planar grid: the sign of `dy`, which a CF projected or WRF
+            // placement states with a north-down scan beside it.
+            let radius = fieldglass_core::DEFAULT_EARTH_RADIUS_M;
+            assert!(
+                y_ascends_with_row(&lambert(radius, 3000.0), scan),
+                "{scan:?}"
+            );
+            assert!(
+                !y_ascends_with_row(&lambert(radius, -3000.0), scan),
+                "{scan:?}"
+            );
+            // Lat/lon: the corners, through the same `dy`.
+            let latlon = GridGeometry::LatLon(LatLonParams {
+                ni: 8,
+                nj: 4,
+                lat_first: 40.0,
+                lon_first: 0.0,
+                lat_last: -40.0,
+                lon_last: 315.0,
+            });
+            assert!(!y_ascends_with_row(&latlon, scan), "{scan:?}");
+            // Gaussian: no `dy`, so the first and last latitudes.
+            assert!(y_ascends_with_row(&gaussian(-80.0, 80.0), scan), "{scan:?}");
+            assert!(
+                !y_ascends_with_row(&gaussian(80.0, -80.0), scan),
+                "{scan:?}"
+            );
+            // No plane and no corners: the scan.
+            let unplaced = GridGeometry::Unsupported {
+                label: "source".to_string(),
+                declared: None,
+            };
+            assert_eq!(y_ascends_with_row(&unplaced, scan), scan.j_positive);
+            // Nor does a plane that places nothing (a zero radius) state one.
+            assert_eq!(
+                y_ascends_with_row(&lambert(0.0, 3000.0), scan),
+                scan.j_positive
+            );
+            // A single-row Gaussian grid has no order to state either, nor
+            // does one whose corner is not a number.
+            assert_eq!(
+                y_ascends_with_row(&gaussian(10.0, 10.0), scan),
+                scan.j_positive
+            );
+            assert_eq!(
+                y_ascends_with_row(&gaussian(f64::NAN, 10.0), scan),
+                scan.j_positive
+            );
+        }
     }
 }

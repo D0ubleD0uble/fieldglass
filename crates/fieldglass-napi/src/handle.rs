@@ -1206,7 +1206,9 @@ impl Handle {
     /// How many entries the file holds, one per field of every message, so a
     /// GRIB2 message that carries several fields is several entries (#1840):
     /// `message(i)` answers for every `i` below it. Zero for a variable
-    /// container.
+    /// container, and zero for a BUFR file, addressed by features: its
+    /// messages are reports, not fields, and the number of them is the
+    /// length of `reportMessages()` (#1997).
     #[napi(js_name = "count")]
     pub fn count_for_js(&self, env: Env) -> napi::Result<u32> {
         self.count().map_err(|e| e.throw(&env))
@@ -1323,6 +1325,17 @@ impl Handle {
     #[napi(js_name = "undecodable", ts_return_type = "LeftOutArray[]")]
     pub fn undecodable_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
         self.undecodable().map_err(|e| e.throw(&env))
+    }
+
+    /// What the reader found wrong in the file and read anyway, each a
+    /// `Finding` naming the rule it broke, where, and what the reader did
+    /// (ADR-0022): a GRIB2 file's repairs and a GeoTIFF's problems. An empty
+    /// list for a format whose reader reports none yet, so empty does not
+    /// yet mean the file broke no rule. Look a finding's `rule` up in
+    /// `rules()`. The browser module's `findings()`.
+    #[napi(js_name = "findings", ts_return_type = "Finding[]")]
+    pub fn findings_for_js(&self, env: Env) -> napi::Result<serde_json::Value> {
+        self.findings().map_err(|e| e.throw(&env))
     }
 
     /// The dataset's shared dimensions, in the order the file declares them:
@@ -1926,6 +1939,18 @@ impl Handle {
             Inner::Zarr(h) => h.session.left_out(),
         };
         to_js(serde_json::to_value(arrays))
+    }
+
+    /// See `findings_for_js`. A NetCDF file whose variables could not be
+    /// listed has none: its refusal is what a read of it returns.
+    pub(crate) fn findings(&self) -> Result<serde_json::Value, RenderError> {
+        let found = match &*self.inner()?.read() {
+            Inner::Grib1(h) => h.stream.session.findings(),
+            Inner::Grib2(h) => h.stream.session.findings(),
+            Inner::Netcdf(f) => f.listed().map(|h| h.session.findings()).unwrap_or_default(),
+            Inner::Zarr(h) => h.session.findings(),
+        };
+        to_js(serde_json::to_value(found))
     }
 
     /// See `undecodable_for_js`.
@@ -3088,6 +3113,32 @@ mod tests {
         assert_eq!(grib.variables().unwrap().len(), 0);
         assert_eq!(grib.left_out().unwrap(), json!([]));
         assert_eq!(grib.undrawable().unwrap(), json!([]));
+    }
+
+    /// `findings` is the session's, as wire data (#2004): a GRIB2 repair
+    /// with its rule, and an empty list on a clean file and on NetCDF.
+    #[test]
+    fn findings_are_the_sessions() {
+        let repaired = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../fieldglass-grib2/tests/validator_fixtures/values_count_no_bitmap.grib2"
+        ))
+        .expect("fixture");
+        let found = Handle::from_vec(repaired)
+            .expect("opens")
+            .findings()
+            .unwrap();
+        let found = found.as_array().expect("an array");
+        assert!(
+            found
+                .iter()
+                .any(|f| f["rule"] == "grib2.data.count" && f["action"] == "repaired"),
+            "{found:?}"
+        );
+        let clean = Handle::from_vec(GRIB2.to_vec()).expect("opens");
+        assert_eq!(clean.findings().unwrap(), json!([]));
+        let (netcdf, ..) = ersst();
+        assert_eq!(netcdf.findings().unwrap(), json!([]));
     }
 
     #[test]
@@ -4421,6 +4472,29 @@ mod tests {
         let grid = draw("gx", "gy", None).expect("x_wind and y_wind");
         assert_eq!(grid.pairing, "recognized");
         assert_eq!(grid.component_frame, "grid_relative");
+        // `gx` is +10 and `gy` 0, so every arrow runs along the grid's +x: on
+        // the source view, which paints cell `(i, j)` at pixel `(i, j)`,
+        // straight to the right. The fixture's `y` ascends, which drew them
+        // to the left (#2197).
+        let xy = grid.xy.to_vec();
+        let mut at = 0;
+        for &n in grid.seg_lengths.to_vec().iter() {
+            let (tail, tip) = (
+                (xy[at * 2], xy[at * 2 + 1]),
+                (xy[at * 2 + 2], xy[at * 2 + 3]),
+            );
+            assert!(
+                tip.0 - tail.0 > 10.0 * (tip.1 - tail.1).abs(),
+                "an x_wind arrow runs along +x: {tail:?} → {tip:?}"
+            );
+            at += n as usize;
+        }
+        assert!(at > 0, "arrows are drawn");
+        // A calm step of the pair draws nothing and still states its frame
+        // (#2200).
+        let calm = draw("gy", "gy", None).expect("a calm x/y pair");
+        assert!(calm.seg_lengths.is_empty(), "nothing to draw");
+        assert_eq!(calm.component_frame, "grid_relative");
         let asked = draw("gx", "gy", Some("grid_relative")).expect("asked grid-relative");
         assert_eq!(
             grid.xy.to_vec(),

@@ -138,6 +138,11 @@ const COMPARED: &[Op] = &[
     Op::ReportElements,
     Op::FeatureTypes,
     Op::Points,
+    // What the reader read past, a file validated, and the rule table
+    // (#2004): `findings`, `validateGrib2` and `rules`, compared whole.
+    Op::Findings,
+    Op::ValidateGrib2,
+    Op::Rules,
 ];
 
 /// The ops this host answers with the API's own DTO, so the recording is
@@ -156,6 +161,9 @@ const UNPROJECTED: &[Op] = &[
     Op::ReportElements,
     Op::FeatureTypes,
     Op::Points,
+    Op::Findings,
+    Op::ValidateGrib2,
+    Op::Rules,
 ];
 
 /// The ops whose recorded keys this host answers every one of, each with the
@@ -224,11 +232,6 @@ const SKIPPED: &[(Op, &str)] = &[
     (
         Op::PaletteDisplay,
         "napi has no palette-as-data operation, for a display grid or any other",
-    ),
-    (
-        Op::Findings,
-        "the Handle does not bind `Session::findings` yet (ADR-0022): a method both hosts \
-         share is added to `tools/check_js_api.py`'s SHARED list first",
     ),
 ];
 
@@ -354,6 +357,16 @@ fn observe(case: &Case) -> Option<Value> {
         return Some(observed.unwrap_or_else(|e| refusal(&e)));
     }
 
+    // A file validated, and the rule table (#2004): the module's own
+    // functions, with no handle opened.
+    match case.op {
+        Op::ValidateGrib2 => {
+            return Some(crate::validate_grib2(bytes.to_vec()).unwrap_or_else(|e| refusal(&e)));
+        }
+        Op::Rules => return Some(crate::rules().unwrap_or_else(|e| refusal(&e))),
+        _ => {}
+    }
+
     // A view document or a PNG (#1528): the module's own functions, with no
     // handle opened.
     let view = match case.op {
@@ -417,6 +430,7 @@ fn observe(case: &Case) -> Option<Value> {
         Op::Dimensions => handle.dimensions(),
         Op::VectorPairing => handle.vector_pairing(args.index, args.index_v),
         Op::LeftOut => handle.left_out(),
+        Op::Findings => handle.findings(),
         Op::Undrawable => handle.undrawable(),
         Op::DecodeSlice => {
             let variable = args.variable;

@@ -206,6 +206,22 @@ fn check_header(name: &str, message: &Message, oracle: &Value) {
     assert_eq!(unexpanded, expected, "{at}: unexpandedDescriptors");
 }
 
+/// Every real file is detected as BUFR as it is committed, DWD's SYNOP file
+/// too, whose first `BUFR` is at byte 233 behind WMO bulletin headings
+/// (#1998).
+#[test]
+fn every_fixture_is_detected_as_bufr_as_committed() {
+    for (name, bytes, _) in FIXTURES {
+        assert_eq!(
+            fieldglass_core::detect_from_bytes(bytes),
+            fieldglass_core::Format::Bufr,
+            "{name}"
+        );
+    }
+    let (_, synop, _) = FIXTURES[0];
+    assert_eq!(synop.windows(4).position(|w| w == b"BUFR"), Some(233));
+}
+
 /// Every message of every fixture: the scan finds the messages eccodes
 /// finds, at the same offsets, and sections 0 to 3 and the expanded
 /// descriptors read as eccodes reads them.

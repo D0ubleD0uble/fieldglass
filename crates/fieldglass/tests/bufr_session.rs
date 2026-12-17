@@ -69,16 +69,10 @@ fn fixtures() -> Vec<Fixture> {
     ]
 }
 
-/// Where the fixture's first message starts. A DWD bulletin file starts
-/// with a WMO abbreviated heading, and a file is recognized as BUFR by its
-/// first four bytes, as a GRIB file is, so a session opens it from there.
-fn skip(fixture: &Fixture) -> usize {
-    fixture.bytes.windows(4).position(|w| w == b"BUFR").unwrap()
-}
-
+/// The fixture as committed. DWD's SYNOP file starts with WMO bulletin
+/// headings before its first `BUFR`, and is opened as it is (#1998).
 fn open(fixture: &Fixture) -> Session {
-    Session::open(fixture.bytes[skip(fixture)..].to_vec())
-        .unwrap_or_else(|e| panic!("{}: {e}", fixture.name))
+    Session::open(fixture.bytes.to_vec()).unwrap_or_else(|e| panic!("{}: {e}", fixture.name))
 }
 
 /// Each subset of each message, as the oracle lists it: `[descriptor, value]`
@@ -227,11 +221,7 @@ fn the_listing_is_what_eccodes_reads_from_sections_0_to_3() {
             let h = &e["header"];
             let n = |key: &str| h[key].as_u64();
             assert_eq!(m.index as usize, i, "{at}");
-            assert_eq!(
-                Some(m.offset_bytes + skip(&fixture) as u64),
-                e["offset"].as_u64(),
-                "{at}"
-            );
+            assert_eq!(Some(m.offset_bytes), e["offset"].as_u64(), "{at}");
             assert_eq!(m.length_bytes, e["totalLength"].as_u64(), "{at}");
             assert_eq!(m.edition.map(u64::from), n("edition"), "{at}");
             assert_eq!(
