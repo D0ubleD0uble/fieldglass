@@ -20,6 +20,7 @@
 //! resolved into the objects it names here.
 #![cfg(all(feature = "zarr", any(feature = "grib1", feature = "grib2")))]
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, Dtype, Error, LeftOutCause, Session};
 use fieldglass_core::ObjectSource;
 use serde_json::Value;
@@ -141,7 +142,7 @@ fn read(session: &Session, name: &str) -> Result<Vec<Option<f64>>, Error> {
         .into_iter()
         .find(|v| v.name == name)
         .unwrap_or_else(|| panic!("no variable {name}"));
-    let field = session.decode_slice(info.index, 0, 1, &[0, 0], &f64_options())?;
+    let field = session.decode_slice(info.index, 0, 1, &Selection::new(), &f64_options())?;
     Ok(field
         .values
         .to_f64()

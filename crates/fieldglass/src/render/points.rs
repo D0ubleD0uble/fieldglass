@@ -11,6 +11,7 @@
 //! [`color_range`](crate::color_range) and [`Palette`] a field's cells take
 //! (ADR-0006 decision 3).
 
+use fieldglass_core::RowOrder;
 use fieldglass_core::colormap::Palette;
 use fieldglass_core::projection::{GridGeometry, LatLonParams, enclosing_lon_arc};
 use fieldglass_core::{ProjectedPolylines, Scan};
@@ -366,7 +367,7 @@ pub fn points_map(
         resolved.range_min,
         resolved.range_max,
         resolved.range_center,
-        resolved.scale.is_logarithmic(),
+        resolved.scale,
     )?;
 
     let geometry = GridGeometry::LatLon(params);
@@ -379,7 +380,7 @@ pub fn points_map(
     let (lo, hi) = range.paint_domain();
     let palette = Palette::build(
         &resolved.colormap,
-        resolved.reverse_colormap,
+        crate::render::ramp_order(resolved.reverse_colormap),
         lo,
         hi,
         resolved.scale,
@@ -390,7 +391,7 @@ pub fn points_map(
         Error::unsupported(format!("{} points are more than a map holds", flat.len()))
     })?;
     // One row of `n` cells: the painter a field's raster goes through.
-    let (rgba, counts) = palette.paint_counted(&flat, Some(&mask), n, 1, false);
+    let (rgba, counts) = palette.paint_counted(&flat, Some(&mask), n, 1, RowOrder::AsGiven);
     Ok(PointsMap {
         width: drawn.width,
         height: drawn.height,
@@ -554,7 +555,13 @@ mod tests {
         assert_eq!(map.range().used(), Some((270.0, 290.0)));
         assert_eq!((map.range().present, map.range().total), (2, 3));
         let resolved = ResolvedOptions::parse(&o).unwrap();
-        let palette = Palette::build(&resolved.colormap, false, 270.0, 290.0, resolved.scale);
+        let palette = Palette::build(
+            &resolved.colormap,
+            crate::RampOrder::Forward,
+            270.0,
+            290.0,
+            resolved.scale,
+        );
         assert_eq!(&map.rgba()[0..4], &palette.rgba(270.0));
         assert_eq!(&map.rgba()[4..8], &palette.rgba(290.0));
         assert_eq!(&map.rgba()[8..12], &[0, 0, 0, 0]);

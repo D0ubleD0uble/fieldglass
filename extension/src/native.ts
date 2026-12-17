@@ -53,6 +53,8 @@ export type {
   ProbeProvenance,
   ProbeSource,
   RangeRefusal,
+  Pick,
+  Selection,
   Reference,
   Rule,
   SliceRequest,
@@ -691,8 +693,8 @@ export interface Handle {
   decode(index: number, options?: DecodeOptions | null): DecodedGrid;
   /** One slice of a variable, as {@link decode} returns a message. */
   decodeSlice(slice: SliceRequest, options?: DecodeOptions | null): DecodedGrid;
-  /** One line along `line.alongDim`, every other axis held at
-   *  `line.sliceIndices` — the entry for `alongDim` is ignored (#172). */
+  /** One line along `line.alongDim`, every other axis held where
+   *  `line.selection` names it (#172, #1075). */
   decodeLine(line: LineRequest, options?: DecodeOptions | null): LineResult;
   /** One line through a combined map (#1208): `a` and `b` along the same
    *  axis, combined point by point; see {@link CombinedLines} for `readB`.

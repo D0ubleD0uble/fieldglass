@@ -21,6 +21,7 @@
 
 use std::error::Error as _;
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, Error, FieldglassError, LeftOutCause, MemoryObjects, Session};
 
 const GRIB2: &str = "../fieldglass-grib2/tests/fixtures";
@@ -173,7 +174,7 @@ fn slice_error(objects: MemoryObjects) -> Error {
     let session = Session::open_store(objects).expect("opens");
     let v = &session.variables()[0];
     session
-        .decode_slice(v.index, 0, 1, &[0, 0], &DecodeOptions::default())
+        .decode_slice(v.index, 0, 1, &Selection::new(), &DecodeOptions::default())
         .expect_err("the patched chunks are refused")
 }
 
@@ -308,15 +309,11 @@ fn an_hdf5_layout_version_follows_the_specification() {
             .iter()
             .find_map(|v| {
                 let n = v.dims.len() as u32;
-                let indices = vec![0; v.dims.len()];
-                s.decode_slice(
-                    v.index,
-                    n.saturating_sub(2),
-                    n.saturating_sub(1),
-                    &indices,
-                    &DecodeOptions::default(),
-                )
-                .err()
+                let (y, x) = (n.saturating_sub(2), n.saturating_sub(1));
+                let at = Selection::from_indices(&v.dims, &[y, x], &vec![0; v.dims.len()])
+                    .expect("one index per axis");
+                s.decode_slice(v.index, y, x, &at, &DecodeOptions::default())
+                    .err()
             })
             .map(|e| e.code()),
     };
