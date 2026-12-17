@@ -5047,8 +5047,9 @@ mod planar_offer_needs_a_placeable_projection_tests {
     use fieldglass::netcdf::{GeostationaryGrid, WrfLambertGrid, WrfPolarStereoGrid};
 
     /// What the panel is told about a slice resolved to this geometry — the
-    /// answer these cases are really about. A family that states no order is
-    /// placed north-down, as the handle places it.
+    /// answer these cases are really about, given the scan it is placed with.
+    /// The cases pass north-down: what is offered here does not depend on
+    /// which way the rows run.
     fn offer(geometry: GridGeometry, scan: Scan) -> SliceGrid {
         let placed = Placed::of(geometry, scan);
         SliceGrid::of(

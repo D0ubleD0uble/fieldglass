@@ -1273,13 +1273,27 @@ fn wrf_geometry(
             corner_value(source, xlong, "XLONG", flat, "its last point")?,
         ))
     };
+    // The `(lat, lon)` of the last row's first point, `[nj - 1, 0]`, or `None`
+    // when there is no second row or that point cannot be read. Only the
+    // planar arms, whose `DY` carries no sign, need it.
+    let last_row_start = || -> Option<(f64, f64)> {
+        let flat = usize::try_from(u64::from(nj.checked_sub(1)?) * u64::from(ni)).ok()?;
+        if flat == 0 {
+            return None;
+        }
+        let lat = corner_latitude(flat, "its last row").ok()??;
+        let lon = corner_value(source, xlong, "XLONG", flat, "its last row").ok()?;
+        Some((lat, lon))
+    };
     Ok(match map_proj {
         WrfMapProj::Lambert => resolve_wrf_lambert(globals, lat_first, lon_first, ni, nj)
             .as_ref()
-            .map(GridGeometry::from),
+            .map(GridGeometry::from)
+            .map(|g| facing_its_rows(g, last_row_start())),
         WrfMapProj::PolarStereo => resolve_wrf_polar_stereo(globals, lat_first, lon_first, ni, nj)
             .as_ref()
-            .map(GridGeometry::from),
+            .map(GridGeometry::from)
+            .map(|g| facing_its_rows(g, last_row_start())),
         WrfMapProj::Mercator => {
             let (Some(lat_last), lon_last) = far_corner()? else {
                 return Ok(None);
@@ -1304,4 +1318,54 @@ fn wrf_geometry(
             })
         }
     })
+}
+
+/// A WRF Lambert or polar stereographic grid with its `dy` signed the way
+/// its rows are stored (#2222).
+///
+/// WRF's `DY` is a spacing, with no sign, and the grid is anchored at
+/// `XLAT`/`XLONG[0, 0]`. A file whose `south_north` runs the usual way walks
+/// its rows up the projection's `y`, as the resolvers assume; one whose rows
+/// were stored the other way round walks down it, and placed with a positive
+/// `dy` it lands mirrored about its first row. The two are told apart by the
+/// point the file states at the start of its last row: whichever sign puts
+/// that row nearer it is the one the file is stored in. A grid with no last
+/// row to read, or one that either sign fails to place, keeps the positive
+/// `dy` the resolvers give, which is the order WRF writes.
+fn facing_its_rows(geometry: GridGeometry, last_row_start: Option<(f64, f64)>) -> GridGeometry {
+    let Some(stated) = last_row_start else {
+        return geometry;
+    };
+    let mut flipped = geometry.clone();
+    let nj = match &mut flipped {
+        GridGeometry::Lambert(p) => {
+            p.dy_metres = -p.dy_metres;
+            p.nj
+        }
+        GridGeometry::PolarStereo(p) => {
+            p.dy_metres = -p.dy_metres;
+            p.nj
+        }
+        _ => return geometry,
+    };
+    let Some(last) = nj.checked_sub(1) else {
+        return geometry;
+    };
+    let miss = |g: &GridGeometry| g.forward(0, last).map(|placed| chord(placed, stated));
+    match (miss(&geometry), miss(&flipped)) {
+        (Some(kept), Some(turned)) if turned < kept => flipped,
+        _ => geometry,
+    }
+}
+
+/// The straight-line distance between two `(lat, lon)` points on a unit
+/// sphere: it grows with the arc between them, which is all
+/// [`facing_its_rows`] compares.
+fn chord((lat_a, lon_a): (f64, f64), (lat_b, lon_b): (f64, f64)) -> f64 {
+    let unit = |lat: f64, lon: f64| {
+        let (lat, lon) = (lat.to_radians(), lon.to_radians());
+        (lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin())
+    };
+    let (a, b) = (unit(lat_a, lon_a), unit(lat_b, lon_b));
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt()
 }
