@@ -4205,10 +4205,11 @@ async function projectPair(
       mismatch = null;
     }
     // And whether they are at the map's (#2198). u's, as v agrees with it
-    // or has said so above; the level is the common case of 10 m wind over
-    // 2 m temperature, and is left out.
+    // or has said so above, and a map that is u or v has the u-against-v
+    // note already. The level is the common case of 10 m wind over 2 m
+    // temperature, and is left out.
     let mapMismatch: VectorMismatch | null = null;
-    if (at.map !== undefined && at.map !== at.pair[0]) {
+    if (at.map !== undefined && at.map !== at.pair[0] && at.map !== at.pair[1]) {
       try {
         mapMismatch = { ...reader.vectorMismatch(at.pair[0], at.map), level: null };
       } catch {
@@ -5320,22 +5321,24 @@ export interface VectorPairSearch {
  *  #1048): two of `fields` whose parameters Rust reads as a u and its v in
  *  that order (`vectorPairing` is `recognized`), on `shown`'s grid, and at the
  *  same level, time, run, ensemble member and kind of ensemble field
- *  (`vectorMismatch` says nothing). When `shown` is neither, the pair is also
- *  at `shown`'s time, run, member and kind (#2198), and at its level when the
- *  file has such a pair; a file with no pair at the map's time gets none, so
- *  the row starts with no arrows rather than arrows from another time. `onGridOf` says which fields share a
+ *  (`vectorMismatch` says nothing). `onGridOf` says which fields share a
  *  grid: a message's listed grid, or for a variable whether it is held on the
  *  map's slice.
  *
- *  Looked for in three passes, the first two in time linear in the file:
+ *  Looked for in this order, the first two passes in time linear in the file:
  *  `shown` as the u against every other field, then as the v, as the arrows'
- *  u was always the map's own before it could be picked; then each field at
- *  the map's moment against the {@link VECTOR_PAIR_NEIGHBORS} after it in
- *  file order, which is where a GRIB file puts a v; and only then every other
- *  ordered pair of those fields, which
- *  stops after `budget` asks and says so in `capped`. No pair (`pair` left
- *  out) when there is none, when the search stopped, or when the handle
- *  cannot say; the row then starts on `shown` and another field. */
+ *  u was always the map's own before it could be picked. When `shown` is
+ *  neither (#2198), each field against the {@link VECTOR_PAIR_NEIGHBORS}
+ *  after it in file order, which is where a GRIB file puts a v, among the
+ *  fields at the map's time, run and member and level; then among those at its
+ *  time, run and member; then among all of them. Only then every other ordered
+ *  pair, among the fields at the map's time and then among all of them, which
+ *  stops after `budget` asks and says so in `capped`. A pair at another time
+ *  than the map's is the last resort, and the Vectors row says so beside it
+ *  (a map of a statistic over a window, such as a 0-3h maximum, has no wind
+ *  at its time). No pair (`pair` left out) when there is none, when the
+ *  search stopped, or when the handle cannot say; the row then starts on
+ *  `shown` and another field. */
 export function defaultVectorPair<F extends { index: number }>(
   handle: Pick<Handle, "vectorPairing" | "vectorMismatch">,
   shown: F,
@@ -5376,14 +5379,21 @@ export function defaultVectorPair<F extends { index: number }>(
       moment.push(f);
       if (apart == null) level.push(f);
     }
-    let asked = 0;
-    for (const tier of level.length < moment.length ? [level, moment] : [moment]) {
+    // Each field against the few after it, in file order, for the map's level
+    // and time, then its time, then any: the first tier with a pair wins. Every
+    // tier's neighbor pass runs before any all-pairs scan, so one tier's scan
+    // cannot spend the budget a later tier's neighbors need.
+    const tiers = [level, moment, onGrid];
+    for (const tier of tiers) {
       for (const [i, a] of tier.entries()) {
         for (const b of tier.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
           if (pairs(a, b)) return found(a, b);
           if (pairs(b, a)) return found(b, a);
         }
       }
+    }
+    let asked = 0;
+    for (const tier of [moment, onGrid]) {
       for (const u of tier) {
         for (const v of tier) {
           if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;

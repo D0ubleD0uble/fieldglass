@@ -34,7 +34,7 @@ import {
   type RealPanel,
   waitUntil,
 } from "./real-panel";
-import { composeVectorMapNote, composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
+import { composeVectorMapNote, composeVectorMismatchNote, composeVectorUnitsNote, GRID_RELATIVE_NOTE, VECTOR_SEARCH_NOTE } from "../../webview/render-panel/shared";
 
 /** What a pair on another grid than the map's is refused with: the words a
  *  u and a v on two grids were already refused in (#793). */
@@ -899,7 +899,7 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
   });
 
-  test("a map with winds only at another time starts with no arrows, and a pick says where they are", async () => {
+  test("a map with winds only at another time starts on them, and the row says where they are", async () => {
     // #0 UGRD +0h, #1 VGRD +0h, #2 TMP +24h.
     const bytes = Buffer.concat([
       forecast(as(GFS(), 2, 2), 0),
@@ -908,18 +908,103 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     ]);
     const on = await startedOn(bytes, 2);
     try {
-      assert.strictEqual(on.u, "2", "no pair: U on the map");
-      // The pair is still there to pick, and the row compares it with the map.
-      const picked = await driveArrows(
+      assert.deepStrictEqual([on.u, on.v], ["0", "1"], "the last resort: the winds there are");
+      const drawn = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the +0h winds");
+      assert.ok(!drawn.result.error, drawn.result.error);
+      assert.deepStrictEqual(drawn.result.pair, [0, 1]);
+      assert.strictEqual(drawn.result.mismatch.time, null, "u and v agree");
+      const said = composeVectorMapNote(drawn.result.mapMismatch);
+      assert.strictEqual(said, "The arrows are for +0h and the map for +24h.");
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map of a maximum over 0-3h starts on the +3h winds, and the row says the arrows are at another time", async () => {
+    // #0 UGRD +3h, #1 VGRD +3h, #2 TMP, the maximum over 0-3h (template 4.8).
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 2), 3),
+      forecast(as(GFS(), 2, 3), 3),
+      overWindow(as(GFS(), 0, 0, 40), 3, 2),
+    ]);
+    const on = await startedOn(bytes, 2);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "1"], "a window has no wind at its time: the winds at its end");
+      const drawn = await driveArrows(on.panel, [{ id: "overlay-vectors", checked: true }], "the +3h winds");
+      assert.ok(!drawn.result.error, drawn.result.error);
+      assert.strictEqual(drawn.result.mismatch.time, null, "u and v agree");
+      assert.ok(drawn.result.mapMismatch.time, "the arrows' time is not the map's");
+      const said = composeVectorMapNote(drawn.result.mapMismatch);
+      assert.match(said, /^The arrows are for \+3h and the map for .*3h/);
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map at a level no wind is at starts on the winds at its time, not the first winds", async () => {
+    // #0-#1 10 m winds +0h, #2-#3 10 m winds +24h, #4 TMP at 2 m +24h.
+    const bytes = Buffer.concat([
+      forecast(aboveGround(as(GFS(), 2, 2), 10), 0),
+      forecast(aboveGround(as(GFS(), 2, 3), 10), 0),
+      forecast(aboveGround(as(GFS(), 2, 2, 5), 10), 24),
+      forecast(aboveGround(as(GFS(), 2, 3, 5), 10), 24),
+      forecast(aboveGround(as(GFS(), 0, 0, 40), 2), 24),
+    ]);
+    const on = await startedOn(bytes, 4);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["2", "3"]);
+      assert.strictEqual((await on.panel.drive([])).vectorPairNote, "");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("70 fields at the map's level and time do not stop the search short of the 10 m pair", async () => {
+    // #0-#69 TMP at 2 m, #70 UGRD and #71 VGRD at 10 m, #72 the map at 2 m.
+    const same = Array.from({ length: 70 }, (_, i) => aboveGround(as(GFS(), 0, 0, i), 2));
+    const bytes = Buffer.concat([
+      ...same,
+      aboveGround(as(GFS(), 2, 2), 10),
+      aboveGround(as(GFS(), 2, 3), 10),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]);
+    const on = await startedOn(bytes, 72);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["70", "71"], "the 10 m pair, found");
+      assert.strictEqual((await on.panel.drive([])).vectorSearchNote, "", "and the search did not stop");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a map picked as V is not said to be at another time twice", async () => {
+    // #0 UGRD at 10 m +0h, #1 VGRD at 850 hPa +6h: the map, and the pair's v.
+    const bytes = Buffer.concat([
+      forecast(aboveGround(as(GFS(), 2, 2), 10), 0),
+      forecast(atLevel(as(GFS(), 2, 3), 85000), 6),
+    ]);
+    const on = await startedOn(bytes, 1);
+    try {
+      const drawn = await driveArrows(
         on.panel,
         [{ id: "vector-field-u", value: 0 }, { id: "vector-field-v", value: 1 }, { id: "overlay-vectors", checked: true }],
-        "the +0h winds picked",
+        "u with the map as v",
       );
-      assert.ok(!picked.result.error, picked.result.error);
-      assert.deepStrictEqual(picked.result.pair, [0, 1]);
-      assert.strictEqual(picked.result.mismatch.time, null, "u and v agree");
-      const said = composeVectorMapNote(picked.result.mapMismatch);
-      assert.match(said, /^The arrows are for \+0h and the map for \+24h\.$/);
+      assert.ok(!drawn.result.error, drawn.result.error);
+      assert.deepStrictEqual(drawn.result.pair, [0, 1]);
+      assert.ok(drawn.result.mismatch.time, "u and v are at two times");
+      assert.ok(!drawn.result.mapMismatch, "which says it already");
+      const said = composeVectorMismatchNote(drawn.result.mismatch);
       assert.strictEqual((await on.panel.drive([])).vectorPairNote, said);
     } finally {
       on.panel.dispose();
@@ -928,6 +1013,41 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
   });
 });
+
+/** A GRIB2 message as a statistic over the `hours` up to its reference time
+ *  plus `hours` (product template 4.8, `process` of Code Table 4.10: 2 is the
+ *  maximum): §4 rebuilt with the overall time interval after the template 4.0
+ *  octets, starting at the reference time. */
+function overWindow(msg: Buffer, hours: number, process: number): Buffer {
+  const s4 = section(msg, 4);
+  const len4 = msg.readUInt32BE(s4);
+  const head = Buffer.from(msg.subarray(s4, s4 + 34));
+  head.writeUInt32BE(58, 0);
+  head.writeUInt16BE(8, 7);
+  head.writeUInt32BE(0, 18);
+  const s1 = section(msg, 1);
+  const end = new Date(Date.UTC(
+    msg.readUInt16BE(s1 + 12), msg[s1 + 14] - 1, msg[s1 + 15], msg[s1 + 16] + hours, msg[s1 + 17], msg[s1 + 18],
+  ));
+  const tail = Buffer.alloc(24);
+  tail.writeUInt16BE(end.getUTCFullYear(), 0);
+  tail[2] = end.getUTCMonth() + 1;
+  tail[3] = end.getUTCDate();
+  tail[4] = end.getUTCHours();
+  tail[5] = end.getUTCMinutes();
+  tail[6] = end.getUTCSeconds();
+  tail[7] = 1; // one time range
+  tail.writeUInt32BE(0, 8); // none missing
+  tail[12] = process;
+  tail[13] = 2; // successive times with the same start (Code Table 4.11)
+  tail[14] = 1; // hours
+  tail.writeUInt32BE(hours, 15);
+  tail[19] = 1; // hours
+  tail.writeUInt32BE(0, 20);
+  const out = Buffer.concat([msg.subarray(0, s4), head, tail, msg.subarray(s4 + len4)]);
+  out.writeBigUInt64BE(BigInt(out.length), 8);
+  return out;
+}
 
 /** A GRIB2 message `hours` ahead (§4 octets 19-22). */
 function forecast(msg: Buffer, hours: number): Buffer {
