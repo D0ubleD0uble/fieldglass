@@ -54,7 +54,11 @@ decision 1). Beyond the table, the browser module has the GPU path (`warp`,
 `palette`, `shaderValues`, …) over fields the page holds. The addon has the
 extension's map pipeline (`renderGrid`, `probePixel`, `projectContours`, …)
 over a memo, addressed by a target: a message index, a slice, or
-`{ a, b, op }`. No name means two operations. The browser's `probe` reads a
+`{ a, b, op }`. Arrows are the one drawing both hosts take the same request
+for: a `VectorPair` `{ u, v, over?, spacing?, componentFrame? }`, which the
+browser's `vectorsLonLat` answers in degrees and the addon's `projectVectors`
+in raster pixels, both through `Session::resolve_vector_pair`'s checks
+(#2201). No name means two operations. The browser's `probe` reads a
 point of a field, so the addon's pixel read is `probePixel`. Arguments are
 objects rather than positional runs, parameters are camelCase, bytes cross as
 `Uint8Array`, and no Rust doc link reaches either `.d.ts`.
