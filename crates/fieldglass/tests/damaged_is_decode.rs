@@ -21,7 +21,7 @@
 
 use std::error::Error as _;
 
-use fieldglass::{DecodeOptions, Error, FieldglassError, MemoryObjects, Session};
+use fieldglass::{DecodeOptions, Error, FieldglassError, LeftOutCause, MemoryObjects, Session};
 
 const GRIB2: &str = "../fieldglass-grib2/tests/fixtures";
 
@@ -246,7 +246,7 @@ fn a_complex_hdf5_dataset_is_left_out_not_a_failed_open() {
 
 /// A reserved datatype message version is damage; a version above the highest
 /// the format document defines may be a newer edition, so it is `unsupported`
-/// (orchestrator decision, #1061). The specification (version 4.0, IV.A.2.d)
+/// (orchestrator decision, #1061). The specification (version 4.0, IV.A.3.d)
 /// defines versions 1 to 5.
 #[test]
 fn an_hdf5_datatype_version_follows_the_specification() {
@@ -261,14 +261,20 @@ fn an_hdf5_datatype_version_follows_the_specification() {
         // An unsupported type leaves its dataset out rather than failing the
         // open (see the complex-class test below).
         let session = Session::open(hdf5_with_class(version << 4 | 1)).expect("opens");
-        assert!(
-            session
-                .left_out()
-                .iter()
-                .any(|l| l.reason.contains("newer edition")),
-            "version {version}: {:?}",
-            session.left_out()
-        );
+        let left_out = session.left_out();
+        let newer: Vec<_> = left_out
+            .iter()
+            .filter(|l| l.reason.contains("newer edition"))
+            .collect();
+        assert!(!newer.is_empty(), "version {version}: {left_out:?}");
+        // The version says nothing of the type, so no dtype is named for it.
+        for l in newer {
+            assert_eq!(
+                l.cause,
+                LeftOutCause::Unsupported,
+                "version {version}: {l:?}"
+            );
+        }
     }
 }
 
@@ -292,7 +298,7 @@ fn hdf5_with_layout_version(version: u8) -> Vec<u8> {
 
 /// A data layout message version 0 is damage. Versions 1 and 2 are defined
 /// and not read, and one above 5 may be a newer edition (specification 4.0,
-/// IV.A.2.i, defines 1 to 5).
+/// IV.A.3.i, defines 1 to 5).
 #[test]
 fn an_hdf5_layout_version_follows_the_specification() {
     let outcome = |version: u8| match Session::open(hdf5_with_layout_version(version)) {
