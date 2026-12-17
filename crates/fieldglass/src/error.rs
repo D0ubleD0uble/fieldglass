@@ -378,7 +378,7 @@ impl std::fmt::Display for ErrorLocation {
 /// The id of the rule a `decode` error cites ([`Error::rule`]), which
 /// crosses to a host as a plain string. How it is held is private, so it can
 /// change.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 #[non_exhaustive]
 // Boxed, one pointer wide, so `Error` stays within clippy's 128-byte
@@ -399,6 +399,13 @@ impl RuleId {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// The id itself, as [`RuleId::as_str`] gives it.
+impl std::fmt::Display for RuleId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -1387,5 +1394,15 @@ mod tests {
         let back: Error = serde_json::from_value(json).expect("deserialize");
         assert_eq!(back, e);
         assert!(e.help().is_some());
+    }
+
+    /// A rule id prints as its string, crosses as one, and hashes as a key.
+    #[test]
+    fn a_rule_id_is_its_string() {
+        let id = RuleId::new("grib2.section.order");
+        assert_eq!(id.to_string(), "grib2.section.order");
+        assert_eq!(serde_json::to_value(&id).unwrap(), "grib2.section.order");
+        let set: std::collections::HashSet<RuleId> = [id.clone(), id].into_iter().collect();
+        assert_eq!(set.len(), 1);
     }
 }

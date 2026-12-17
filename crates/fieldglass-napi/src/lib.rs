@@ -7294,12 +7294,6 @@ mod netcdf_slice_tests {
         assert_eq!(ok.rgba.len(), (ok.width * ok.height * 4) as usize);
     }
 
-    /// The wire vocabulary reaches this host from `fieldglass`, so an op the
-    /// picker offers combines and one it does not is refused by the same
-    /// message the browser host reports (#579). The parse itself is tested in
-    /// `fieldglass::combine`; what is checked here is that this binding really
-    /// routes through it — a handle whose entry point had kept a private
-    /// vocabulary would accept a tag `combineOps()` never offered.
     /// The validator's module functions (#2004): a file `open` refuses,
     /// read past to a `fatal` finding whose rule the rule table holds, and
     /// bytes with no GRIB2 message named as outside any message.
@@ -7334,6 +7328,12 @@ mod netcdf_slice_tests {
         assert_eq!(outside.as_array().map(Vec::len), Some(1));
     }
 
+    /// The wire vocabulary reaches this host from `fieldglass`, so an op the
+    /// picker offers combines and one it does not is refused by the same
+    /// message the browser host reports (#579). The parse itself is tested in
+    /// `fieldglass::combine`; what is checked here is that this binding really
+    /// routes through it — a handle whose entry point had kept a private
+    /// vocabulary would accept a tag `combineOps()` never offered.
     #[test]
     fn the_op_vocabulary_reaches_the_handles_from_the_engine() {
         let handle = handle(ERSST);

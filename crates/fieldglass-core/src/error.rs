@@ -1031,26 +1031,32 @@ impl Finding {
 }
 
 /// The findings a reader lists for `items`, in their order: at most
-/// [`FINDINGS_PER_RULE`] of each rule, the last of those counting the rest
-/// in [`Finding::unlisted`].
+/// [`FINDINGS_PER_RULE`] of each rule's refusals and as many of its other
+/// findings, the last of each counting the rest in [`Finding::unlisted`].
 ///
-/// `rule_of` names each item's rule, and `build` makes the finding of an item
-/// that is listed, so an item past the cap is counted and never built.
+/// `kind_of` names each item's rule and what the reader did about it, and
+/// `build` makes the finding of an item that is listed, so an item past the
+/// cap is counted and never built.
 pub fn listed<T>(
     items: &[T],
-    rule_of: impl Fn(&T) -> &'static Rule,
+    kind_of: impl Fn(&T) -> (&'static Rule, ReaderAction),
     build: impl Fn(&T) -> Finding,
 ) -> Vec<Finding> {
     use std::collections::HashMap;
-    // By the rule's address: one static is one rule.
-    let mut total: HashMap<*const Rule, u64> = HashMap::new();
+    // By the rule's address, one static being one rule, and whether a
+    // refusal, which is capped apart.
+    let key_of = |item: &T| {
+        let (rule, action) = kind_of(item);
+        (std::ptr::from_ref(rule), action == ReaderAction::Refused)
+    };
+    let mut total: HashMap<(*const Rule, bool), u64> = HashMap::new();
     for item in items {
-        *total.entry(std::ptr::from_ref(rule_of(item))).or_default() += 1;
+        *total.entry(key_of(item)).or_default() += 1;
     }
-    let mut kept: HashMap<*const Rule, usize> = HashMap::new();
+    let mut kept: HashMap<(*const Rule, bool), usize> = HashMap::new();
     let mut out = Vec::new();
     for item in items {
-        let key = std::ptr::from_ref(rule_of(item));
+        let key = key_of(item);
         let n = kept.entry(key).or_default();
         if *n == FINDINGS_PER_RULE {
             continue;
@@ -1318,7 +1324,7 @@ mod tests {
         let rule = |one: bool| -> &'static Rule { if one { &ONE } else { &TWO } };
         let out = listed(
             &items,
-            |&(one, _)| rule(one),
+            |&(one, _)| (rule(one), ReaderAction::Ignored),
             |&(one, i)| {
                 built.set(built.get() + 1);
                 Finding::new(
@@ -1355,7 +1361,7 @@ mod tests {
         let items = vec![(); FINDINGS_PER_RULE];
         let out = listed(
             &items,
-            |()| &ONE,
+            |()| (&ONE, ReaderAction::Ignored),
             |()| {
                 Finding::new(
                     &ONE,
@@ -1399,6 +1405,27 @@ mod tests {
         // Within the cap, nothing changes.
         let small = vec![one(0), two.clone(), one(7)];
         assert_eq!(capped(small.clone()), small);
+    }
+
+    /// `listed` caps a rule's refusals apart from its other findings: a
+    /// refusal after more repairs of its rule than the cap is listed, and the
+    /// repairs past the cap are counted on the last repair listed.
+    #[test]
+    fn listed_keeps_a_refusal_after_a_full_cap_of_its_rule() {
+        let extra = 4;
+        let mut items: Vec<ReaderAction> = vec![ReaderAction::Repaired; FINDINGS_PER_RULE + extra];
+        items.push(ReaderAction::Refused);
+        let out = listed(
+            &items,
+            |&action| (&ONE, action),
+            |&action| Finding::new(&ONE, action, FieldglassErrorLocation::default(), "x"),
+        );
+        assert_eq!(out.len(), FINDINGS_PER_RULE + 1);
+        assert_eq!(out[FINDINGS_PER_RULE - 1].action(), ReaderAction::Repaired);
+        assert_eq!(out[FINDINGS_PER_RULE - 1].unlisted(), extra as u64);
+        let last = out.last().unwrap();
+        assert_eq!(last.action(), ReaderAction::Refused);
+        assert_eq!(last.unlisted(), 0);
     }
 
     /// A refusal after a full cap of its rule's other findings is kept: the

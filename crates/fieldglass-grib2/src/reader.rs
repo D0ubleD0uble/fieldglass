@@ -300,8 +300,8 @@ impl Grib2Message {
         at
     }
 
-    /// `e`, a refusal of §7's data, at §7 and naming the packing rule when
-    /// its check named none.
+    /// `e`, a refusal of §7's data, at §7 and naming §7's general rule,
+    /// `grib2.data.other`, when its check named none.
     ///
     /// A code-table value the decode refuses is in §5's template (Code
     /// Tables 5.4 to 5.7) or §3's (3.25), and the refusal names which: it is
@@ -324,7 +324,8 @@ impl Grib2Message {
     }
 
     /// `e`, a refusal of the bit map, at the §6 that applies and naming the
-    /// bit-map rule when its check named none.
+    /// general section rule, `grib2.section.other`, when its check named
+    /// none.
     fn bitmap_refusal(&self, e: FieldglassError) -> FieldglassError {
         rules::in_section(e, BMS_SECTION_NUMBER, self.bms_range.start).at(self.bitmap_location())
     }
@@ -535,12 +536,14 @@ impl<S: ByteSource> Grib2Reader<S> {
     /// come the repairs and oddities [`findings`](Self::findings) lists, from
     /// the scan and from the decode of every field.
     ///
-    /// The scan's findings first, then each field's decode in turn, its
-    /// repairs and then its refusal: in the order met. At most
+    /// In the order of the reader's passes, not of file position: the scan's
+    /// findings first, then each field's decode in turn, its repairs and then
+    /// its refusal. At most
     /// [`FINDINGS_PER_RULE`](fieldglass_core::FINDINGS_PER_RULE) of a rule's
     /// refusals, and as many of its other findings, so a refusal is never
-    /// lost behind repairs of its rule. An empty list means no check the reader makes on open, in placing
-    /// a HEALPix grid, or in decoding a field failed. The grid geometry a host
+    /// lost behind repairs of its rule. An empty list means no check the
+    /// reader makes on open, in placing a HEALPix grid, or in decoding a
+    /// field failed. The grid geometry a host
     /// builds afterward is not built here, so what it declines is not
     /// reported: a Gaussian band whose rows sit on no Gaussian latitude, and
     /// Earth axes that describe no body.
