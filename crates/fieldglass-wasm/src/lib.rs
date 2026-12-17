@@ -642,7 +642,7 @@ impl Handle {
 /// Read the pair `vectorsLonLat` takes, `{ u, v, over?, spacing?,
 /// componentFrame? }`, refusing a key it does not take, at the top or in a
 /// slice (#2201). Each field is a message index or a slice, a slice read as
-/// `decodeSlice` reads one, typed `sliceIndices` included.
+/// `decodeSlice` reads one, its `selection` included.
 pub(crate) fn read_vector_pair(value: JsValue) -> Result<fieldglass::VectorPair, JsValue> {
     const KEYS: &[&str] = &["u", "v", "over", "spacing", "componentFrame"];
     const WHAT: &str = "vector pair";

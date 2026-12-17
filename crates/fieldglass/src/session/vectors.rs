@@ -26,8 +26,8 @@ use crate::render::Source;
 // `rename_all` has no variant names to case under `untagged`; it is stated
 // so the casing is a decision, as on every wire type.
 //
-// `PartialEq` and not `Eq`, as `SliceRequest` will be once it carries a typed
-// selection (#1075). The variants are `#[non_exhaustive]` so a caller builds
+// `PartialEq` and not `Eq`, as `SliceRequest` is since its selection is
+// typed (#1075). The variants are `#[non_exhaustive]` so a caller builds
 // one through `message` or `slice` and reads it through `as_message` or
 // `as_slice`, and a payload can change without a break.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
