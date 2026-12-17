@@ -1023,6 +1023,30 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     }
   });
 
+  test("70 fields at the map's time and no pair there still reach a pair that is not wind at another time", async () => {
+    // As above with the momentum flux (0-2-17, 0-2-18), which the search
+    // over the winds first does not find (#2251): #0 UFLX +0h, #1-#5 TMP
+    // +0h, #6 VFLX +0h, #7-#76 TMP +6h, #77 the map: TMP +6h. The every-pair
+    // step at any time asks about the fields at the map's time last.
+    const temps = (n: number, hours: number) => Array.from({ length: n }, (_, i) => forecast(as(GFS(), 0, 0, i), hours));
+    const bytes = Buffer.concat([
+      forecast(as(GFS(), 2, 17), 0),
+      ...temps(5, 0),
+      forecast(as(GFS(), 2, 18), 0),
+      ...temps(70, 6),
+      forecast(as(GFS(), 0, 0, 40), 6),
+    ]);
+    const on = await startedOn(bytes, 77);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "6"], "the last resort is reached");
+      assert.strictEqual((await on.panel.drive([])).vectorSearchNote, "", "and the search did not stop");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
   test("70 fields at the map's level and time do not stop the search short of the 10 m pair", async () => {
     // #0-#69 TMP at 2 m, #70 UGRD and #71 VGRD at 10 m, #72 the map at 2 m.
     const same = Array.from({ length: 70 }, (_, i) => aboveGround(as(GFS(), 0, 0, i), 2));
@@ -1148,8 +1172,8 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
   test("a map of a window with no winds at its end starts on the nearest, the earlier of two as near", async () => {
     // #0-#1 winds +0h, #2-#3 +30h, #4-#5 +12h, #6 TMP 18-24h max: +30h is 6 h
     // from the window's end, +12h 12 h, +0h 24 h.
-    const winds = (hours: number, shift: number, metres = 10) =>
-      [2, 3].map((n) => forecast(aboveGround(as(GFS(), 2, n, shift), metres), hours));
+    const winds = (hours: number, shift: number, meters = 10) =>
+      [2, 3].map((n) => forecast(aboveGround(as(GFS(), 2, n, shift), meters), hours));
     const tmax = aboveGround(overWindow(as(GFS(), 0, 4, 40), 6, 2, 18), 2);
     const nearest = await startsWith(Buffer.concat([...winds(0, 0), ...winds(30, 5), ...winds(12, 10), tmax]), 6);
     assert.deepStrictEqual(nearest.pair, ["2", "3"], "the +30h winds");
@@ -1172,7 +1196,7 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       out.writeUInt32BE(0, s4 + 24);
       return out;
     };
-    const height = (metres: number) => (m: Buffer) => aboveGround(m, metres);
+    const height = (meters: number) => (m: Buffer) => aboveGround(m, meters);
     // A 2 m map: pairs in the boundary layer, at 40 m and at 80 m.
     const low = await startsWith(Buffer.concat([
       ...pair(fixed(220), 0), ...pair(height(40), 5), ...pair(height(80), 10), aboveGround(as(GFS(), 0, 0, 40), 2),

@@ -5342,11 +5342,12 @@ export interface VectorPairSearch {
 
 /** A level as {@link defaultVectorPair} ranks it (#2251), read from a GRIB
  *  message's fingerprint. `kind` is `ground` for the ground or water surface
- *  and mean sea level, `height` for a height above ground in metres, and
+ *  and mean sea level, `height` for a height above ground in meters, and
  *  `other` for every other level and every layer. `type` names the level's
  *  type so two levels of one type compare by `value`: `pressure` (pascals in
- *  both editions), `height` (metres), or the edition and its code. `value` is
- *  `null` when the message codes it missing or states a layer. */
+ *  both editions), `height` (meters), or the edition and its code. `value` is
+ *  `null` when the message codes it missing, states a layer, or is a GRIB1
+ *  level type whose octets 11 and 12 are not one value. */
 export interface VectorLevel {
   kind: "ground" | "height" | "other";
   type: string;
@@ -5438,7 +5439,7 @@ function messageLevel(m: Pick<MessageListing, "fingerprint">): VectorLevel | nul
       first.scaledValue != null && first.scaleFactor != null ? first.scaledValue / 10 ** first.scaleFactor : null;
     if (layer) return { kind: "other", type: `grib2:${t}-${fp.secondSurface!.surfaceType}`, value: null };
     // Code Table 4.5: 1 the ground or water surface, 101 mean sea level,
-    // 103 a height above ground in metres, 100 an isobaric surface in Pa.
+    // 103 a height above ground in meters, 100 an isobaric surface in Pa.
     if (t === 1 || t === 101) return { kind: "ground", type: `grib2:${t}`, value: null };
     if (t === 103) return { kind: "height", type: "height", value };
     if (t === 100) return { kind: "other", type: "pressure", value };
@@ -5448,7 +5449,7 @@ function messageLevel(m: Pick<MessageListing, "fingerprint">): VectorLevel | nul
   if (t === 255) return null;
   const value = GRIB1_ONE_VALUE_LEVELS.has(t) ? fp.levelOctets[0] * 256 + fp.levelOctets[1] : null;
   // Code Table 3: 1 the ground or water surface, 102 mean sea level, 105 a
-  // height above ground in metres, 100 an isobaric surface in hPa.
+  // height above ground in meters, 100 an isobaric surface in hPa.
   if (t === 1 || t === 102) return { kind: "ground", type: `grib1:${t}`, value: null };
   if (t === 105) return { kind: "height", type: "height", value };
   if (t === 100) return { kind: "other", type: "pressure", value: value === null ? null : value * 100 };
@@ -5523,7 +5524,8 @@ function ranksBefore(a: readonly number[], b: readonly number[]): boolean {
  *  - the map's ensemble member and kind of ensemble field before another's;
  *  - the map's valid time first (for a statistic over a window, the window's
  *    end, so winds at +24h beside an 18-24h maximum), then the nearest valid
- *    time, the earlier of two as near; a field that states no time last;
+ *    time, the earlier of two as near; a field that states no time last. A
+ *    map that states no time (a NetCDF or Zarr slice) ranks none first;
  *  - the map's level first. A map at the ground (the surface, mean sea level,
  *    or 10 m above ground or less, such as a 2 m temperature) then takes 10 m
  *    above ground, then the lowest height above ground. Any other map takes
@@ -5534,7 +5536,8 @@ function ranksBefore(a: readonly number[], b: readonly number[]): boolean {
  *  A neighbor step asks about every neighbor pair that could rank above the
  *  best it has, and stops early only at a pair nothing can beat; the
  *  every-pair steps ask about the fields in rank order and take the first
- *  pair. No pair (`pair` left out) when there is none, when the search
+ *  pair, except that step 4 asks about the fields at the map's time last,
+ *  as step 3 has asked about them. No pair (`pair` left out) when there is none, when the search
  *  stopped, or when the handle cannot say; the row then starts on `shown` and
  *  another field. */
 export function defaultVectorPair<F extends { index: number }>(
@@ -5625,10 +5628,14 @@ export function defaultVectorPair<F extends { index: number }>(
       return top && found(top.u, top.v);
     };
     // Every ordered pair, its u in rank order (a pair's v is at its u's level
-    // and time, so the pair ranks as its u), and the first found.
+    // and time, so the pair ranks as its u), and the first found. The fields
+    // in `later` go last as u: step 4 puts those at the map's time there,
+    // which step 3 has asked about already, so its budget reaches the
+    // fields at other times before them.
     let asked = 0;
-    const scan = (tier: F[], limit: number): VectorPairSearch | undefined => {
-      const ordered = [...tier].sort((a, b) => (ranksBefore(rankOf(a), rankOf(b)) ? -1 : ranksBefore(rankOf(b), rankOf(a)) ? 1 : 0));
+    const scan = (tier: F[], limit: number, later?: ReadonlySet<number>): VectorPairSearch | undefined => {
+      const key = (f: F) => [later?.has(f.index) ? 1 : 0, ...rankOf(f)];
+      const ordered = [...tier].sort((a, b) => (ranksBefore(key(a), key(b)) ? -1 : ranksBefore(key(b), key(a)) ? 1 : 0));
       for (const u of ordered) {
         for (const v of tier) {
           if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
@@ -5640,13 +5647,14 @@ export function defaultVectorPair<F extends { index: number }>(
       return undefined;
     };
     const half = Math.floor(budget / 2);
-    const steps = (keep: (f: F) => boolean): VectorPairSearch | undefined => {
+    const inMoment = new Set(moment.map((f) => f.index));
+    const steps =(keep: (f: F) => boolean): VectorPairSearch | undefined => {
       const [atLevel, atTime, any] = [level.filter(keep), moment.filter(keep), onGrid.filter(keep)];
       const early = neighbors(atLevel) ?? neighbors(atTime);
       if (early) return early;
       const inTime = scan(atLevel, half) ?? scan(atTime, half);
       if (inTime && !inTime.capped) return inTime;
-      return neighbors(any) ?? scan(any, budget);
+      return neighbors(any) ?? scan(any, budget, inMoment);
     };
     // The winds first (#2251), then every field. The budget is the search's,
     // across both.
