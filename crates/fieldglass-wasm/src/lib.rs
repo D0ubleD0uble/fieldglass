@@ -66,6 +66,7 @@ use fieldglass::{
 };
 use serde::Serialize;
 use std::cell::{Ref, RefCell};
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 mod async_calls;
@@ -486,19 +487,27 @@ pub fn default_palette(
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct Handle {
-    /// `None` once closed. A cell, so `close` and `attachGrid` take `&self`
-    /// and work while an `*Async` call waits on the handle (#1085):
-    /// wasm-bindgen holds a shared borrow of the handle until such a call
-    /// settles, and refuses a `&mut self` method meanwhile. No borrow of the
-    /// cell is held across an `await`.
-    session: RefCell<Option<Session>>,
+    /// `None` once closed. Shared, so an `*Async` call keeps its own
+    /// reference while it waits (#1085) and wasm-bindgen holds no borrow of
+    /// the handle meanwhile; `close` empties the cell for every holder, so
+    /// the call then rejects with `closed`. No borrow of the cell is held
+    /// across an `await`.
+    session: Rc<RefCell<Option<Session>>>,
 }
 
 impl Handle {
     /// A handle over `session`.
     fn new(session: Session) -> Self {
         Self {
-            session: RefCell::new(Some(session)),
+            session: Rc::new(RefCell::new(Some(session))),
+        }
+    }
+
+    /// Another reference to this handle's session, for an `*Async` call to
+    /// run on once it is past its turn of the event loop.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            session: Rc::clone(&self.session),
         }
     }
 
@@ -1450,16 +1459,24 @@ fn full_stats_from_js(value: JsValue) -> Result<Option<Stats>, JsValue> {
 #[wasm_bindgen(js_name = FieldHandle)]
 #[derive(Debug)]
 pub struct WasmField {
-    /// `None` once closed. A cell, so `close` takes `&self` and works while
-    /// an `*Async` call that was handed the field waits (#1085).
-    field: RefCell<Option<Field>>,
+    /// `None` once closed. Shared, as the handle's session is, so an
+    /// `*Async` call that was handed the field keeps its own reference while
+    /// it waits, and a `close` meanwhile is seen by the call (#1085).
+    field: Rc<RefCell<Option<Field>>>,
 }
 
 impl WasmField {
     /// A handle over `field`.
     fn new(field: Field) -> Self {
         Self {
-            field: RefCell::new(Some(field)),
+            field: Rc::new(RefCell::new(Some(field))),
+        }
+    }
+
+    /// Another reference to this field, for an `*Async` call.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            field: Rc::clone(&self.field),
         }
     }
 
@@ -1579,15 +1596,22 @@ impl WasmField {
 #[wasm_bindgen(js_name = DisplayFieldHandle)]
 #[derive(Debug)]
 pub struct WasmDisplayField {
-    /// `None` once closed. A cell, as `FieldHandle`'s is (#1085).
-    field: RefCell<Option<DisplayField>>,
+    /// `None` once closed. Shared, as `FieldHandle`'s is (#1085).
+    field: Rc<RefCell<Option<DisplayField>>>,
 }
 
 impl WasmDisplayField {
     /// A handle over `field`.
     fn new(field: DisplayField) -> Self {
         Self {
-            field: RefCell::new(Some(field)),
+            field: Rc::new(RefCell::new(Some(field))),
+        }
+    }
+
+    /// Another reference to this field, for an `*Async` call.
+    pub(crate) fn share(&self) -> Self {
+        Self {
+            field: Rc::clone(&self.field),
         }
     }
 

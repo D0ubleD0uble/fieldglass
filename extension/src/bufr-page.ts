@@ -94,7 +94,14 @@ interface Open {
   /** Aborted when the page lets go of the file: its calls stop, and their
    *  answers are dropped. */
   stop: AbortController;
+  /** The latest request of each kind: a newer one aborts the one before, so
+   *  a run of quick picker changes leaves one drawing running, not one for
+   *  each change (an element's read is part of its drawing). */
+  latest: Map<RequestKind, AbortController>;
 }
+
+/** The requests a page makes, each superseding its own kind only. */
+type RequestKind = "report" | "draw";
 
 /** An element read at every report, ready to draw. */
 interface ReadElement {
@@ -158,15 +165,25 @@ export class BufrPages {
     return open ? this.leases.holderCount(open.handle) : 0;
   }
 
-  /** Run `call` on `open`'s file, holding it until the call settles. */
-  private async reading<T>(open: Open, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  /** Run `call` on `open`'s file under `signal`, holding the file until
+   *  the call settles. */
+  private async reading<T>(open: Open, signal: AbortSignal, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const lease = {};
     this.leases.hold(open.handle, lease);
     try {
-      return await call(open.stop.signal);
+      return await call(signal);
     } finally {
       this.leases.release(open.handle, lease);
     }
+  }
+
+  /** A signal for a new request of `kind` on `open`: it aborts the one
+   *  before of the same kind, and aborts with the page. */
+  private supersede(open: Open, kind: RequestKind): AbortSignal {
+    open.latest.get(kind)?.abort(new Error(`replaced by a newer ${kind} request`));
+    const mine = new AbortController();
+    open.latest.set(kind, mine);
+    return AbortSignal.any([open.stop.signal, mine.signal]);
   }
 
   /** Whether `open` is still `panel`'s page, so an answer is still wanted. */
@@ -181,27 +198,35 @@ export class BufrPages {
     const first = !this.open.has(panel);
     this.forget(panel);
     if (first) panel.onDidDispose(() => this.forget(panel));
-    const colormaps: PageColormap[] = native.colormaps().map((c) => ({ name: c.name, label: c.label, stops: c.stops }));
-    const data: BufrPageData = {
-      page,
-      file: path.basename(uri.fsPath),
-      messages: [],
-      elements: [],
-      elementsSkipped: [],
-      pointable: false,
-      listError: null,
-      colormaps,
-      defaults: this.defaults(colormaps),
-    };
+    const file = path.basename(uri.fsPath);
+    let data: BufrPageData;
+    try {
+      const colormaps: PageColormap[] = native.colormaps().map((c) => ({ name: c.name, label: c.label, stops: c.stops }));
+      data = {
+        page,
+        file,
+        messages: [],
+        elements: [],
+        elementsSkipped: [],
+        pointable: false,
+        listError: null,
+        colormaps,
+        defaults: this.defaults(colormaps),
+      };
+    } catch (err) {
+      // Nothing to build the page from: say why on a page of its own.
+      panel.webview.html = statusHtml(panel.webview, `${file} can't be shown: ${thrownText(err)}`);
+      return;
+    }
     let open: Open | undefined;
     try {
       const handle = native.open(bytes);
-      open = { handle, page, read: new Map(), stop: new AbortController() };
+      open = { handle, page, read: new Map(), stop: new AbortController(), latest: new Map() };
       this.leases.hold(handle, open);
       this.open.set(panel, open);
       const reading = open;
-      panel.webview.html = readingHtml(panel.webview, data.file);
-      const [messages, elements, types] = await this.reading(reading, (signal) =>
+      panel.webview.html = statusHtml(panel.webview, `Reading ${file}…`);
+      const [messages, elements, types] = await this.reading(reading, reading.stop.signal, (signal) =>
         Promise.all([
           BufrReader.messages(reading.handle, signal),
           BufrReader.elements(reading.handle, signal),
@@ -244,40 +269,49 @@ export class BufrPages {
     const open = this.open.get(panel);
     if (!open || m.page !== open.page) return;
     const seq = typeof m.seq === "number" ? m.seq : 0;
-    // Nothing is posted to a page that went away meanwhile.
-    const post = (reply: Record<string, unknown>) => {
-      if (this.current(panel, open)) void panel.webview.postMessage({ ...reply, seq });
+    // Nothing is posted to a page that went away meanwhile, nor for a
+    // request a newer one of its kind replaced.
+    const post = (signal: AbortSignal, reply: Record<string, unknown>) => {
+      if (this.current(panel, open) && !signal.aborted) void panel.webview.postMessage({ ...reply, seq });
     };
     if (m.type === "report") {
       const { message, subset } = m;
       if (!Number.isInteger(message) || !Number.isInteger(subset)) return;
+      const signal = this.supersede(open, "report");
       try {
-        const report = await this.reading(open, (signal) =>
-          BufrReader.report(open.handle, message as number, subset as number, signal),
+        const report = await this.reading(open, signal, (s) =>
+          BufrReader.report(open.handle, message as number, subset as number, s),
         );
-        post({ type: "report", message, subset, report });
+        post(signal, { type: "report", message, subset, report });
       } catch (err) {
-        post({ type: "report", message, subset, error: refusedText(err) });
+        post(signal, { type: "report", message, subset, error: refusedText(err) });
       }
       return;
     }
     if (m.type === "draw") {
-      const known = new Set(native.colormaps().map((c) => c.name));
-      const ask = drawRequest(m, known);
-      if (!ask) return;
+      let ask: DrawRequest | undefined;
       try {
-        post({ type: "drawn", ...(await this.draw(native, open, ask)) });
+        ask = drawRequest(m, new Set(native.colormaps().map((c) => c.name)));
       } catch (err) {
-        post({ type: "drawn", element: ask.element, error: refusedText(err) });
+        post(open.stop.signal, { type: "drawn", element: m.element, error: refusedText(err) });
+        return;
+      }
+      if (!ask) return;
+      const signal = this.supersede(open, "draw");
+      try {
+        post(signal, { type: "drawn", ...(await this.draw(native, open, ask, signal)) });
+      } catch (err) {
+        post(signal, { type: "drawn", element: ask.element, error: refusedText(err) });
       }
     }
   }
 
   /** Read the element `ask` names at every report and draw it. */
-  private async draw(native: FieldglassNative, open: Open, ask: DrawRequest): Promise<Record<string, unknown>> {
-    const { points, columns } = await this.readElement(open, ask.element);
+  private async draw(native: FieldglassNative, open: Open, ask: DrawRequest, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const { points, columns } = await this.readElement(open, ask.element, signal);
+    // Replaced while its element was read: draw nothing.
+    signal.throwIfAborted();
     const options: RenderOptions = { projection: ask.projection as RenderOptions["projection"], resampling: "nearest", colormap: ask.colormap };
-    const signal = open.stop.signal;
     const [map, overlays] = await Promise.all([
       BufrReader.draw(native, points, options, signal),
       Promise.all(
@@ -301,7 +335,7 @@ export class BufrPages {
   }
 
   /** `element` at every report of `open`'s file, read once and kept. */
-  private async readElement(open: Open, element: ElementKey): Promise<ReadElement> {
+  private async readElement(open: Open, element: ElementKey, signal: AbortSignal): Promise<ReadElement> {
     const key = `${element.descriptor}:${element.rank}`;
     const kept = open.read.get(key);
     if (kept) {
@@ -310,7 +344,7 @@ export class BufrPages {
       open.read.set(key, kept);
       return kept;
     }
-    const p = await this.reading(open, (signal) => BufrReader.points(open.handle, element, signal));
+    const p = await this.reading(open, signal, (s) => BufrReader.points(open.handle, element, s));
     return keep(open, key, p);
   }
 }
@@ -357,9 +391,9 @@ function refusedText(err: unknown): string {
   return thrownText(err);
 }
 
-/** What the page shows while its file's messages are read: the file's name
- *  and a status line, and no script. */
-function readingHtml(webview: vscode.Webview, file: string): string {
+/** A page of one status line and no script: what the page shows while its
+ *  file's messages are read, or why it can't be shown. */
+function statusHtml(webview: vscode.Webview, status: string): string {
   const csp = [`default-src 'none'`, `style-src ${webview.cspSource} 'unsafe-inline'`].join("; ");
   return `<!DOCTYPE html>
 <html lang="en">
@@ -372,7 +406,7 @@ function readingHtml(webview: vscode.Webview, file: string): string {
   </style>
 </head>
 <body>
-  <p role="status">Reading ${escapeHtml(file)}…</p>
+  <p role="status">${escapeHtml(status)}</p>
 </body>
 </html>`;
 }

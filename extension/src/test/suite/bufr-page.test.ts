@@ -176,8 +176,8 @@ async function openBufr(name: string, bytes: Uint8Array): Promise<BufrPage> {
       made = panel;
       interceptHtml(panel.webview, (html) => {
         // The page shown while the file's messages are read off the host's
-        // thread (#1085) has no script to drive.
-        if (/role="status">Reading /.test(html)) return html;
+        // thread (#1085), or when it can't be shown, has no script to drive.
+        if (!/<script/.test(html)) return html;
         const nonce = /<script nonce="([^"]+)"/.exec(html);
         assert.ok(nonce, "the page's script carries a nonce");
         return html.replace("</head>", `<script nonce="${nonce[1]}">${DRIVER}</script>\n</head>`);
@@ -428,6 +428,31 @@ suite("A BUFR file in the editor (#1998)", function () {
       await page.act({ type: "test:click", selector: 'button.pager[aria-label="Previous messages"]' });
       s = await page.read();
       assert.match(s.messages[0], /^Message 0 /);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test("a reply to an earlier load of the page is not taken for this one's (#1085)", async () => {
+    // A webview reloaded runs its script afresh. Each load numbers its
+    // requests from its own start, so a late reply to the load before can't
+    // match a request of this one.
+    const bytes = fixture("synop_compressed.bufr");
+    const before = await openBufr("synop_compressed.bufr", bytes);
+    let earlier: Msg;
+    try {
+      earlier = await before.next("report", 0);
+    } finally {
+      await before.close();
+    }
+    const page = await openBufr("synop_compressed.bufr", bytes);
+    try {
+      const report = await page.next("report", 0);
+      assert.notStrictEqual(report.seq, earlier.seq, "each load numbers its requests afresh");
+      const stale = { type: "report", seq: earlier.seq, message: 0, subset: 0, error: "from the load before" };
+      const s = (await page.act({ type: "test:deliver", origin: null, message: stale })).state;
+      assert.ok(!s.reportStatus.includes("from the load before"), s.reportStatus);
+      assert.ok(s.rows.length > 0, "this load's report is still shown");
     } finally {
       await page.close();
     }

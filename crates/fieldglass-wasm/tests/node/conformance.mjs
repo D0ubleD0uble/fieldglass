@@ -1296,7 +1296,7 @@ let combinedCount = 0;
       const reason = new Error('canceled');
       const own = grib.decode(0);
       const running = grib.warpAsync(own, null, { signal: controller.signal });
-      // The call's body starts a microtask later, and listens from then on.
+      // The work is queued a microtask later, and listens from then on.
       await null;
       if (getEventListeners(controller.signal, 'abort').length !== 1) lines.push('a waiting call does not listen');
       controller.abort(reason);
@@ -1319,9 +1319,8 @@ let combinedCount = 0;
     }
 
     // Closed while a call waits: the handle's `close()`, or the field's,
-    // refuses the call with `closed`. `free()` throws meanwhile, as
-    // wasm-bindgen refuses to free a value a pending call borrows, and the
-    // call settles with its answer.
+    // refuses the call with `closed`. `free()` meanwhile lets go of the
+    // caller's reference only, and the call settles with its answer.
     {
       const fixture = read('crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2');
       const closing = wasm.open(fixture);
@@ -1333,7 +1332,7 @@ let combinedCount = 0;
       const freeing = wasm.open(fixture);
       const running = freeing.decodeAsync(0);
       const freed = thrownBy(() => freeing.free());
-      if (!/borrowed/.test(String(freed?.message))) lines.push(`free() during a call: ${freed?.message ?? 'did not throw'}`);
+      if (freed !== undefined) lines.push(`free() during a call threw ${freed?.message}`);
       const answered = await settled(running);
       if (answered.err !== undefined || answered.value?.ni() !== 16) {
         lines.push(`a call whose handle was freed: ${answered.err?.message ?? answered.value?.ni()}`);
@@ -1345,6 +1344,34 @@ let combinedCount = 0;
       const refused = await settled(warping);
       if (refused.err?.code !== 'closed') lines.push(`a field closed during a call: ${refused.err?.code ?? 'answered'}`);
       own.free();
+    }
+
+    // Everything a twin reads is read when it is called: an option or
+    // `asyncOptions` object changed right after the call is not seen.
+    {
+      const options = {};
+      const later = grib.decodeAsync(0, options);
+      options.bogus = 1;
+      const asyncOptions = {};
+      const later2 = grib.decodeAsync(0, null, asyncOptions);
+      asyncOptions.bogus = 1;
+      for (const [name, call] of [['options', later], ['asyncOptions', later2]]) {
+        const { value, err } = await settled(call);
+        if (err !== undefined) lines.push(`${name} changed after the call was seen: ${err?.code ?? String(err)}`);
+        value?.free();
+      }
+    }
+    // A parameter wasm-bindgen converts itself comes before the signal: a
+    // freed field throws, synchronously, even with an aborted signal.
+    {
+      const gone = grib.decode(0);
+      gone.free();
+      let promise;
+      const threw = thrownBy(() => (promise = grib.warpAsync(gone, null, { signal: AbortSignal.abort('stop') })));
+      if (threw === undefined) {
+        const { err } = await settled(promise);
+        lines.push(`warpAsync on a freed field did not throw; it settled with ${String(err)}`);
+      }
     }
     field.free();
     display.free();

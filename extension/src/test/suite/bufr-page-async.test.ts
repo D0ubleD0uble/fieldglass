@@ -174,4 +174,87 @@ suite("The BUFR page off the host's thread (#1085)", () => {
     await report;
     assert.deepStrictEqual(posted, [{ type: "report", message: 0, subset: 2, report: { rows: ["r"] }, seq: 7 }]);
   });
+
+  test("quick picker changes leave one drawing running, and only the newest is posted", async () => {
+    const addon = standIn();
+    const pages = new BufrPages();
+    const { p, posted } = panel();
+    const shown = pages.show(p, addon.native, URI, new Uint8Array(), 0);
+    await addon.waitFor(3);
+    addon.answerList();
+    await shown;
+
+    // A report asked first is another kind of request: the drawings leave it be.
+    const report = pages.receive(p, addon.native, { type: "report", page: 0, seq: 1, message: 0, subset: 0 });
+    await addon.waitFor(4);
+    const N = 6;
+    const draws: Promise<void>[] = [];
+    for (let i = 0; i < N; i++) {
+      draws.push(
+        pages.receive(p, addon.native, {
+          type: "draw",
+          page: 0,
+          seq: 10 + i,
+          element: { descriptor: 12101 + i, rank: 1 },
+          projection: "source",
+          colormap: "viridis",
+          layers: { coastlines: true, borders: true },
+        }),
+      );
+    }
+    await addon.waitFor(4 + N);
+    const reads = addon.calls.slice(4);
+    assert.deepStrictEqual(reads.map((c) => c.method), Array(N).fill("pointsAsync"));
+    // The list calls before them have answered already.
+    const running = addon.calls.slice(3).filter((c) => !c.signal.aborted);
+    assert.deepStrictEqual(
+      running.map((c) => c.method),
+      ["reportAsync", "pointsAsync"],
+      "the report and the newest drawing's read run; every older drawing was told to stop",
+    );
+    assert.strictEqual(running[1], reads[N - 1]);
+
+    // Every read answers, as a stopped call settles: only the newest goes on
+    // to draw, and only its drawing is posted.
+    const points = (descriptor: number) => ({
+      element: { descriptor, rank: 1 },
+      name: "t",
+      unit: "K",
+      message: [0],
+      subset: [0],
+      lat: [50],
+      lon: [8],
+      mask: [1],
+      values: { data: [280] },
+      positionless: 0,
+      skipped: [],
+    });
+    reads.forEach((c, i) => c.answer(points(12101 + i)));
+    await addon.waitFor(4 + N + 3);
+    const drawing = addon.calls.slice(4 + N);
+    assert.deepStrictEqual(
+      drawing.map((c) => c.method).sort(),
+      ["pointsMapAsync", "projectPointsOverlayAsync", "projectPointsOverlayAsync"],
+      "one drawing's map and overlays",
+    );
+    assert.ok(drawing.every((c) => !c.signal.aborted));
+    for (const c of drawing) {
+      c.answer(
+        c.method === "pointsMapAsync"
+          ? { width: 1, height: 1, x: [0], y: [0], rgba: [0, 0, 0, 255], range: {} }
+          : { xy: [0, 0], segLengths: [1] },
+      );
+    }
+    await Promise.all(draws);
+    addon.calls[3].answer({ rows: [] });
+    await report;
+    const replies = posted as Array<{ type: string; seq: number; error?: string }>;
+    assert.deepStrictEqual(
+      replies.map((r) => [r.type, r.seq, r.error]),
+      [
+        ["drawn", 10 + N - 1, undefined],
+        ["report", 1, undefined],
+      ],
+    );
+  });
 });

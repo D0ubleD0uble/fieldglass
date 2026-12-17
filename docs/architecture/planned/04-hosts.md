@@ -107,22 +107,28 @@ that has not started, which is why the flag is needed. The addon uses its own
 `signal.onabort` and rejects with an error of its own.
 
 In the browser module the work runs on the page's one thread and can't be
-interrupted once started. A twin reads its arguments, waits one turn of the
-event loop, and runs the call; an abort before the work starts rejects with
-`signal.reason` and the work never runs, and an abort after it started
-changes nothing. Its twins are `decodeAsync`, `decodeSliceAsync`,
-`decodeLineAsync`, `decodeDisplayAsync`, `warpAsync`, `warpDisplayAsync`,
-`renderAsync`, `renderDisplayAsync`, `contoursAsync` and
+interrupted once started. A twin is an ordinary method that returns a
+promise, so it reads everything before it returns: first the parameters
+wasm-bindgen converts itself (a field handle, an index, a `levels` array; a
+freed field throws there, synchronously, whatever the signal), then
+`asyncOptions`, where an aborted signal rejects with `signal.reason`, then
+the option and request objects, as the synchronous method reads them. It
+then waits one turn of the event loop and runs the call; an abort before the
+work starts rejects with `signal.reason` and the work never runs, and an
+abort after it started changes nothing. Its twins are `decodeAsync`,
+`decodeSliceAsync`, `decodeLineAsync`, `decodeDisplayAsync`, `warpAsync`,
+`warpDisplayAsync`, `renderAsync`, `renderDisplayAsync`, `contoursAsync` and
 `contoursLonLatAsync`, and in the full entry `decodeWindowAsync` and the
-five BUFR reads' twins.
-wasm-bindgen holds the handle and each field argument until the promise
-settles, so `close` takes `&self` there too, through a cell: a `close()`
-while a twin waits rejects it with `closed`. `free()` meanwhile throws
-wasm-bindgen's own ownership error, and the call settles with its answer.
+five BUFR reads' twins. The handle and each field hold their value behind a
+shared cell, and the call keeps its own reference: a `close()` while a twin
+waits empties the cell, so the call rejects with `closed`, and `free()`
+meanwhile lets go of the caller's reference only, so the call settles with
+its answer.
 
 The provider reaches the addon through one interface,
 `OffThread.run(handle, method, args, signal)` (`AsyncOffThread`), which
-calls the method's twin with `{ signal }`. A call that a newer one of the
+calls the method's twin with `{ signal }`. `ARITY` says where each twin's
+`asyncOptions` goes, and `tsc` holds it to the twins' declarations. A call that a newer one of the
 same kind replaced is left to run, and its answer is dropped, until a later
 cancel stops it too. Listing a file (`count`, `messageListing`, `variables`,
 `sliceGrid`, `axisValues`) stays on the host's thread, reading what the
@@ -389,7 +395,8 @@ the cursor (#1998). The browser module returns the same `PointFeatures` and
 the app draws them its own way. The extension makes each of these calls
 through its `*Async` twin, so the editor stays responsive while a large file
 is read; the page and each running call hold a lease on the file, and closing
-the page aborts its calls (#1085). Neither host decodes anything itself, and
+the page aborts its calls (#1085). A newer drawing or report aborts the one before
+it of the same kind. Neither host decodes anything itself, and
 neither keeps a value cache for BUFR: the reader keeps the offsets it found,
 so a second `report` call costs one subset. A skew-T for a sounding and track
 lines for a cyclone are later views (#2000).

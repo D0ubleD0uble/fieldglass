@@ -43,10 +43,12 @@ function handle(): { h: AsyncHandle; started: Started[] } {
   for (const method of OFF_THREAD_METHODS) {
     h[method] = no;
     h[`${method}Async`] = (...call: unknown[]) => {
-      // The twin takes every argument the method takes, an omitted one as
-      // `undefined`, and then `{ signal }` in its own slot.
-      const arity = ARITY.get(method);
-      assert.strictEqual(call.length, (arity ?? NaN) + 1, `${method}Async gets { signal } after ${arity} arguments`);
+      // The client pads a call that leaves an optional argument out, so
+      // `{ signal }` lands in the twin's own slot. `ARITY` itself is held to
+      // the addon's declarations at compile time (`ArityMatchesTheAddon`);
+      // this checks the padding.
+      const arity = ARITY[method];
+      assert.strictEqual(call.length, arity + 1, `${method}Async gets { signal } after ${arity} arguments`);
       const last = call[call.length - 1] as { signal?: AbortSignal };
       assert.deepStrictEqual(Object.keys(last), ["signal"], "the last argument is `{ signal }`");
       assert.ok(last.signal instanceof AbortSignal, "the native work is given a signal");

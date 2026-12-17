@@ -35,7 +35,7 @@ use js_sys::{Map, Object, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use crate::async_calls::Signal;
+use crate::async_calls::{Signal, later};
 use crate::{Handle, WasmField, object_brand, strict, strict_options, throw, to_js};
 
 /// Open a Zarr store from the objects a page has fetched for it.
@@ -411,8 +411,8 @@ impl Handle {
 
     /// `decodeWindow`, a turn of the event loop later, as a promise; see
     /// `AsyncOptions` (#1085).
-    #[wasm_bindgen(js_name = decodeWindowAsync)]
-    pub async fn decode_window_async(
+    #[wasm_bindgen(js_name = decodeWindowAsync, unchecked_return_type = "Promise<FieldHandle>")]
+    pub fn decode_window_async(
         &self,
         #[wasm_bindgen(unchecked_param_type = "WindowRequest")] request: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions | null")] options: JsValue,
@@ -421,12 +421,18 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Result<WasmField, JsValue> {
-        let signal = Signal::read(async_options)?.unless_aborted()?;
-        let request: WindowRequest = strict(request, "window request")?;
-        let options: DecodeOptions = strict_options(options)?;
-        signal.turn().await?;
-        self.decode_window_with(&request, &options)
+    ) -> js_sys::Promise {
+        let handle = self.share();
+        later(|| {
+            let signal = Signal::read(async_options)?.unless_aborted()?;
+            let request: WindowRequest = strict(request, "window request")?;
+            let options: DecodeOptions = strict_options(options)?;
+            Ok((signal, move || {
+                handle
+                    .decode_window_with(&request, &options)
+                    .map(JsValue::from)
+            }))
+        })
     }
 }
 

@@ -12,7 +12,10 @@
 // The provider calls through {@link OffThread} alone: a request in, a promise
 // out, and an `AbortSignal` to cancel it.
 //
-// No `vscode` here: the unit tests run this file in plain Node.
+// No `vscode` here: the unit tests run this file in plain Node. The addon's
+// types are imported as types only, so nothing is loaded for them.
+
+import type { AsyncOptions, Handle } from "./native";
 
 /** The handle calls that decode or draw a field, which run off the host's
  *  thread. The calls that only list a file (`count`, `messageListing`,
@@ -126,23 +129,43 @@ function callAsync(handle: AsyncHandle, method: OffThreadMethod, args: unknown[]
   // synchronous method takes: a call that leaves an optional one out, such
   // as `decodeLine(line)`, is padded with `undefined` so the signal is not
   // read as that option.
-  const padded = [...args, ...new Array<undefined>(Math.max(0, (ARITY.get(method) ?? 0) - args.length))];
+  const padded = [...args, ...new Array<undefined>(Math.max(0, (ARITY_OF.get(method) ?? 0) - args.length))];
   return twin.call(handle, ...padded, { signal });
 }
 
 /** How many arguments each method takes before its twin's `asyncOptions`,
- *  as the addon's `index.d.ts` declares them. */
-export const ARITY: ReadonlyMap<OffThreadMethod, number> = new Map<OffThreadMethod, number>([
-  ["renderGrid", 2],
-  ["projectOverlay", 3],
-  ["projectContours", 3],
-  ["projectVectors", 2],
-  ["probePixel", 4],
-  ["zonalMean", 1],
-  ["decodeLine", 2],
-  ["decodeLineCombined", 2],
-  ["exportCsv", 2],
-]);
+ *  as the addon's `index.d.ts` declares them. A method left out fails to
+ *  compile, and so does an arity that disagrees with the declarations
+ *  ({@link ArityMatchesTheAddon}). */
+export const ARITY = {
+  renderGrid: 2,
+  projectOverlay: 3,
+  projectContours: 3,
+  projectVectors: 2,
+  probePixel: 4,
+  zonalMean: 1,
+  decodeLine: 2,
+  decodeLineCombined: 2,
+  exportCsv: 2,
+} as const satisfies Record<OffThreadMethod, number>;
+
+/** `ARITY` as a map, for the lookup by method name. */
+const ARITY_OF = new Map(Object.entries(ARITY) as [OffThreadMethod, number][]);
+
+/** Whether `A` and `B` are the same type. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+/** For each method, whether the parameter at `ARITY[M]` of the addon's
+ *  `${M}Async`, as `native.ts` declares it (held to the addon's `index.d.ts`
+ *  by `tools/check_native_declarations.py`), is `asyncOptions`. */
+type ArityChecks = {
+  [M in OffThreadMethod]: Same<Parameters<Handle[`${M}Async`]>[(typeof ARITY)[M]], AsyncOptions | null | undefined>;
+};
+
+/** Fails to compile when an `ARITY` entry points anywhere but at its twin's
+ *  `asyncOptions`: a `false` here names the method that drifted. */
+export type ArityMatchesTheAddon = Expect<ArityChecks>;
+type Expect<T extends { [M in OffThreadMethod]: true }> = T;
 
 /** A call after {@link AsyncOffThread.dispose}. The addon refuses a call on a
  *  closed handle with the same code. */
