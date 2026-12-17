@@ -2736,6 +2736,7 @@ export class FieldglassEditorProvider
         messageIndex,
         pair: [u, v],
         fields: { u, v, over: messageIndex },
+        map: messageIndex,
         names: () => [u, v].map((i) => {
           const m = listing(i);
           return m.abbreviation ?? m.parameter ?? `#${i}`;
@@ -4270,6 +4271,10 @@ async function projectPair(
     fields: { u: GridField; v: GridField; over: GridField };
     names: () => [string, string];
     units: () => [string | null, string | null];
+    /** The message the map draws, when the arrows' time, run and member are
+     *  asked against it (#2198): a GRIB panel. A slice panel holds both at
+     *  its slice. */
+    map?: number;
   },
 ): Promise<VectorResultReply> {
   const { messageIndex } = at;
@@ -4286,6 +4291,18 @@ async function projectPair(
     } catch {
       mismatch = null;
     }
+    // And whether they are at the map's (#2198). u's, as v agrees with it
+    // or has said so above, and a map that is u or v has the u-against-v
+    // note already. The level is the common case of 10 m wind over 2 m
+    // temperature, and is left out.
+    let mapMismatch: VectorMismatch | null = null;
+    if (at.map !== undefined && at.map !== at.pair[0] && at.map !== at.pair[1]) {
+      try {
+        mapMismatch = { ...reader.vectorMismatch(at.pair[0], at.map), level: null };
+      } catch {
+        mapMismatch = null;
+      }
+    }
     return {
       type: "vectorResult",
       seq: req.seq,
@@ -4301,6 +4318,7 @@ async function projectPair(
       unitsV,
       componentFrame: arrows.componentFrame,
       mismatch,
+      mapMismatch,
     };
   } catch (err) {
     unlessSuperseded(err);
@@ -5394,12 +5412,19 @@ export interface VectorPairSearch {
  *  grid: a message's listed grid, or for a variable whether it is held on the
  *  map's slice.
  *
- *  Looked for in three passes, the first two in time linear in the file:
+ *  Looked for in this order, the first two passes in time linear in the file:
  *  `shown` as the u against every other field, then as the v, as the arrows'
- *  u was always the map's own before it could be picked; then each field
- *  against the {@link VECTOR_PAIR_NEIGHBORS} after it in file order, which is
- *  where a GRIB file puts a v; and only then every other ordered pair, which
- *  stops after `budget` asks and says so in `capped`. No pair (`pair` left
+ *  u was always the map's own before it could be picked. When `shown` is
+ *  neither (#2198), each field against the {@link VECTOR_PAIR_NEIGHBORS}
+ *  after it in file order, which is where a GRIB file puts a v, among the
+ *  fields at the map's time, run and member and level, then among those at
+ *  its time, run and member; then every ordered pair of those (the level's
+ *  first), which asks at most half of `budget`, so that a large file's search
+ *  still reaches the last step. A pair at another time than the map's is that
+ *  last step, and the Vectors row says so beside it (a map of a statistic over
+ *  a window, such as a 0-3h maximum, has no wind at its time): the neighbors
+ *  among all the fields, then every other ordered pair, which stops after
+ *  the rest of `budget` asks and says so in `capped`. No pair (`pair` left
  *  out) when there is none, when the search stopped, or when the handle
  *  cannot say; the row then starts on `shown` and another field. */
 export function defaultVectorPair<F extends { index: number }>(
@@ -5421,22 +5446,62 @@ export function defaultVectorPair<F extends { index: number }>(
   };
   const found = (u: F, v: F): VectorPairSearch => ({ pair: { u: u.index, v: v.index }, capped: false });
   try {
+    // A pair with the map as one of the two agrees with the map already.
     for (const v of onGrid) if (pairs(shown, v)) return found(shown, v);
     for (const u of onGrid) if (pairs(u, shown)) return found(u, shown);
-    for (const [i, a] of onGrid.entries()) {
-      for (const b of onGrid.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
-        if (pairs(a, b)) return found(a, b);
-        if (pairs(b, a)) return found(b, a);
+    // Otherwise the pair is on the map's time, run and member (#2198), and
+    // among those at the map's level when the file has one: a 2 m temperature
+    // has no wind at 2 m, and takes the 10 m wind of its own time.
+    const moment: F[] = [];
+    const level: F[] = [];
+    for (const f of onGrid) {
+      let m: VectorMismatch;
+      try {
+        m = handle.vectorMismatch(shown.index, f.index);
+      } catch {
+        // A field it cannot compare with the map is not at the map's time.
+        continue;
       }
+      const { level: apart, ...rest } = m;
+      if (!Object.values(rest).every((said) => said == null)) continue;
+      moment.push(f);
+      if (apart == null) level.push(f);
     }
+    // Each field against the few after it, in file order, among the fields at
+    // the map's level and time, then at its time. Then every ordered pair of
+    // those, the level's first, which is at most half the budget so that a
+    // large file's search still reaches the last resort. The pair at another
+    // time than the map's comes only after those: its neighbors, then every
+    // pair, which asks what is left of the budget and says so in `capped`.
+    const neighbors = (tier: F[]): VectorPairSearch | undefined => {
+      for (const [i, a] of tier.entries()) {
+        for (const b of tier.slice(i + 1, i + 1 + VECTOR_PAIR_NEIGHBORS)) {
+          if (pairs(a, b)) return found(a, b);
+          if (pairs(b, a)) return found(b, a);
+        }
+      }
+      return undefined;
+    };
     let asked = 0;
-    for (const u of onGrid) {
-      for (const v of onGrid) {
-        if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
-        if (++asked > budget) return { capped: true };
-        if (pairs(u, v)) return found(u, v);
+    const scan = (tier: F[], limit: number): VectorPairSearch | undefined => {
+      for (const u of tier) {
+        for (const v of tier) {
+          if (u.index === v.index || tried.has(`${u.index} ${v.index}`)) continue;
+          if (asked >= limit) return { capped: true };
+          asked++;
+          if (pairs(u, v)) return found(u, v);
+        }
       }
-    }
+      return undefined;
+    };
+    const early = neighbors(level) ?? neighbors(moment);
+    if (early) return early;
+    const half = Math.floor(budget / 2);
+    const inTime = scan(level, half) ?? scan(moment, half);
+    if (inTime && !inTime.capped) return inTime;
+    const last = neighbors(onGrid);
+    if (last) return last;
+    return scan(onGrid, budget) ?? { capped: false };
   } catch {
     // A handle that no longer holds the field: no pair from it.
     return { capped: false };

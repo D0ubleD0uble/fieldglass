@@ -855,7 +855,7 @@ impl Arrays {
         // source that names nothing undecodable. A source's list is fixed for
         // its lifetime, as the memo needs.
         let undecodable = self.source.undecodable();
-        let built = Arc::new(with_lookup_row_order(slice_placement_with_absent(
+        let built = Arc::new(with_row_order(slice_placement_with_absent(
             self.source.as_ref(),
             &var.name,
             y,
@@ -906,25 +906,32 @@ impl Arrays {
     }
 }
 
-/// A placement with the row order of a curvilinear grid read off its cell
-/// centers (#1807).
+/// A placement with the row order its geometry implies, where the container
+/// stated none (#1807, #2222).
 ///
-/// `core` leaves the scan of a [`GridGeometry::Lookup`] unstated, because a
-/// grid placed by 2-D coordinates has no latitude axis to read an order from.
-/// Its rows still run one way or the other, and the source view and
-/// [`Georef::scan`](crate::api::Georef) say which way the rows run: a grid
-/// whose latitudes rise with the row index, as RTOFS's do, is stored south to
-/// north and its source view is turned to face north up, as a GRIB grid that
-/// scans south to north is (#286). Read here, once per placement the memo
-/// keeps, so the two containers and every host give one answer; the
-/// extension's NetCDF handle used to apply it alone.
+/// `core` leaves the scan unstated for every placement but the 1-D lat/lon
+/// one: a WRF or CF projected domain has absorbed its direction into a signed
+/// `dy`, a GeoTIFF into its transform, and a grid placed by 2-D coordinates has
+/// no axis to read an order from. Its rows still run one way or the other, and
+/// the source view and [`Georef::scan`](crate::api::Georef) say which way: a
+/// grid whose rows step the way its plane's `y` rises is stored with row 0 at
+/// the bottom, as a GRIB grid that scans in the `+y` direction is, and its
+/// source view is turned to face up (#286). Read here, once per placement the
+/// memo keeps, so every container and every host gives one answer.
 ///
-/// The comparison is between the *mean* latitude of the first and last rows
-/// rather than a single column. Latitude is not monotonic in `j` near a
-/// tripolar fold, where a row runs up over a pole and back down, so one sample
-/// can land on the wrong side of it and answer backwards for the whole grid.
-/// A grid of one row, or one with no finite center in either end row, has
-/// nothing to compare and keeps the default.
+/// A grid with a plane ([`GridGeometry::plane_affine`]) and a finite, nonzero
+/// `dy` takes its order from the sign of `dy`. That covers a WRF domain, every
+/// CF projected and `geostationary` mapping that places, and a GeoTIFF, from a
+/// NetCDF file or a Zarr store alike. A grid with no plane, such as one whose
+/// projection does not resolve, or a plane with no `dy` (a single row) or a
+/// zero one, keeps the default.
+///
+/// A grid placed by 2-D coordinates is compared by the *mean* latitude of its
+/// first and last rows rather than a single column. Latitude is not monotonic
+/// in `j` near a tripolar fold, where a row runs up over a pole and back down,
+/// so one sample can land on the wrong side of it and answer backwards for the
+/// whole grid. A grid of one row, or one with no finite center in either end
+/// row, has nothing to compare and keeps the default.
 ///
 /// The end rows must also differ by a clear margin: at least half the mean
 /// step between the means of neighboring rows. A grid whose rows all sit at
@@ -934,20 +941,34 @@ impl Arrays {
 /// keeps the default too. A steady rise passes however slight it is, as the
 /// band of rows by a tripolar fold rises by 0.05° over 28 rows.
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
-fn with_lookup_row_order(mut placement: SlicePlacement) -> SlicePlacement {
+fn with_row_order(mut placement: SlicePlacement) -> SlicePlacement {
     if placement.scan.is_none()
-        && let GridGeometry::Lookup(index) = &placement.geometry
-        && rows_run_south_to_north(index) == Some(true)
+        && let Some(ascending) = rows_ascend(&placement.geometry)
     {
-        placement.scan = Some(Scan::new(false, true, false));
+        placement.scan = Some(Scan::new(false, ascending, false));
     }
     placement
+}
+
+/// Whether a grid's rows step the way its `y` rises: by the sign of its
+/// plane's `dy`, or for a grid of cell centers by its rows' latitudes. `None`
+/// when the geometry says neither. See [`with_row_order`].
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+fn rows_ascend(geometry: &GridGeometry) -> Option<bool> {
+    match geometry {
+        GridGeometry::Lookup(index) => rows_run_south_to_north(index),
+        other => other
+            .plane_affine()?
+            .dy
+            .filter(|dy| dy.is_finite() && *dy != 0.0)
+            .map(|dy| dy > 0.0),
+    }
 }
 
 /// Whether a cell-center index's rows run south to north, by the mean latitude
 /// of its first and last rows; `None` when there is nothing to compare, or
 /// when the two differ by less than half the mean step between neighboring
-/// rows' means. See [`with_lookup_row_order`].
+/// rows' means. See [`with_row_order`].
 ///
 /// A row's mean is taken over at most [`ROW_ORDER_COLUMNS`] evenly spaced
 /// columns, the first and last among them, so the rule costs the same on a
@@ -1157,7 +1178,10 @@ impl PlacedSlice {
     /// none — see [`fieldglass_core::cf::SlicePlacement::scan`] for why that is
     /// a different answer from "the container said north-down". A grid placed
     /// by 2-D coordinates states its order by its cell centers: one whose
-    /// latitudes rise with the row index is south to north (#1807).
+    /// latitudes rise with the row index is south to north (#1807). A grid on
+    /// a plane, such as a WRF or CF projected domain or a GeoTIFF, states it
+    /// by the sign of its row step: one whose `y` rises with the row index
+    /// scans in the `+y` direction (#2222).
     pub fn scan(&self) -> Scan {
         self.placement.scan.unwrap_or_else(Scan::north_down)
     }

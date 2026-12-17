@@ -2951,7 +2951,8 @@ pub struct Scan {
     /// Points run east→west rather than west→east (GRIB1 GDS octet 28 bit 1,
     /// GRIB2 §3 Flag Table 3.4 bit 1).
     pub i_negative: bool,
-    /// Rows run south→north rather than north→south (bit 2).
+    /// Rows run in the `+y` direction (bit 2): south to north on a lat/lon
+    /// grid.
     pub j_positive: bool,
     /// The raster holds adjacent points consecutive in `j` (column-major,
     /// bit 3), so point `(i, j)` is at `i * nj + j`.
@@ -2977,9 +2978,10 @@ impl Scan {
     /// West-to-east rows walked north to south, row-major: the orientation a
     /// grid with no scan flag at all is read as.
     ///
-    /// A predefined GRIB1 grid carries no GDS to state one, and a NetCDF file
-    /// has no scanning mode; both are treated as this rather than as unknown,
-    /// which is what the hosts already do with a missing flag.
+    /// A predefined GRIB1 grid carries no GDS to state one, and is treated as
+    /// this rather than as unknown. A NetCDF, Zarr or GeoTIFF grid has no
+    /// scanning mode either: the `fieldglass` session reads its row order from
+    /// its geometry, and only a geometry that states none defaults to this.
     #[must_use]
     pub const fn north_down() -> Self {
         Self::new(false, false, false)
