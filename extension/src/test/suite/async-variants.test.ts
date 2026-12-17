@@ -388,6 +388,45 @@ suite("The *Async methods on the real addon (#1085)", function () {
     }
   });
 
+  test("an abort right after the call returns rejects with the reason, before the work has run", async () => {
+    const native = addon();
+    const handle = native.open(NBM());
+    try {
+      const controller = new AbortController();
+      const reason = new Error("canceled at once");
+      const start = performance.now();
+      const running = handle.renderGridAsync(0, SLOW, { signal: controller.signal });
+      controller.abort(reason);
+      const { value, err } = await outcome(running);
+      const took = performance.now() - start;
+      assert.strictEqual(value, undefined, "not answered");
+      assert.strictEqual(err, reason, "rejected with signal.reason itself");
+      // The whole map takes about a second; none of it, or a row or two, ran.
+      assert.ok(took < 300, `stopped before it drew: ${took.toFixed(0)} ms`);
+      assert.strictEqual(getEventListeners(controller.signal, "abort").length, 0, "the listener is removed");
+    } finally {
+      handle.close();
+    }
+  });
+
+  test("the arguments are read when the call is made: a change to them afterwards is not seen", async () => {
+    const native = addon();
+    const grib = native.open(fixture("regular_latlon_surface.grib2"));
+    try {
+      const options: Record<string, unknown> = { ...QUICK };
+      const drawing = grib.renderGridAsync(0, options as unknown as RenderOptions);
+      options.projection = "nope";
+      options.bogus = 1;
+      assert.ok((await drawing).width > 0, "drawn with the options as they were");
+      const decodeOptions: Record<string, unknown> = {};
+      const decoding = grib.decodeAsync(0, decodeOptions as never);
+      decodeOptions.dType = "f32";
+      assert.ok((await decoding).values.length > 0, "decoded with the options as they were");
+    } finally {
+      grib.close();
+    }
+  });
+
   test("an abort after the call settled changes nothing, and the caller's onabort is left alone", async () => {
     const native = addon();
     const handle = native.open(fixture("regular_latlon_surface.grib2"));
