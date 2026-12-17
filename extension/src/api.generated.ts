@@ -3621,9 +3621,11 @@ export type Pick =
    * stores, such as hours since its reference, not a date).
    *
    * The coordinate is the array named as the axis that runs along it
-   * alone. A step matches when its coordinate equals the value, or, when
-   * none does, when the two are equal at single precision, so `0.1` finds
-   * a coordinate stored as a 32-bit float. A value no step matches is
+   * alone. A step matches when its coordinate equals the value. When none
+   * does and the coordinate is stored as a 16- or 32-bit float, a step
+   * matches when the two are equal at that precision, so `0.1` finds a
+   * coordinate stored as a 32-bit float; a coordinate stored at 64 bits,
+   * or as integers, is only matched exactly. A value no step matches is
    * refused naming the nearest step, and a value two steps match is
    * refused naming both: neither is moved onto a step it is not. A step
    * whose coordinate is missing matches nothing, and an axis with no
@@ -4945,7 +4947,8 @@ export type ScaleMode =
  * `LineRequest`) hold a variable's other axes at. A key is a name
  * in the variable's `VariableInfo::dims`; an axis the variable
  * uses twice is named `name#2` for its second use, `name#3` for its third,
- * as a saved view names it.
+ * as a saved view names it, skipping a key a dimension of the variable
+ * already has (`d, d, d#2` are keyed `d, d#3, d#2`).
  *
  * Every held axis of more than one step is named; one of a single step may
  * be left out, since it has one step to hold. The axes the call reads whole

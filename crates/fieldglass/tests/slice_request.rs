@@ -278,7 +278,9 @@ fn a_selection_is_refused_by_name() {
 }
 
 /// A Zarr v2 store, built in memory: `v(level, y, x)` and `w(a, b, y, x)`,
-/// with `level` a 32-bit float coordinate holding `0.1, 0.5, 0.5`.
+/// with `level` a 32-bit float coordinate holding `0.1, 0.5, 0.5`;
+/// `e(epoch, y, x)` on hourly epoch seconds stored as `f64`; `z(zero, y, x)`
+/// on `f64` `0, 1, 2`; and `f(fl, y, x)` on 32-bit floats `0, 0.2, 0.4`.
 fn picked_store() -> fieldglass::MemoryObjects {
     let array = |shape: &str, dtype: &str| {
         format!(
@@ -292,10 +294,11 @@ fn picked_store() -> fieldglass::MemoryObjects {
             .flat_map(|i| f64::from(i).to_le_bytes())
             .collect::<Vec<u8>>()
     };
-    let level: Vec<u8> = [0.1f32, 0.5, 0.5]
-        .iter()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
+    let f32s =
+        |values: &[f32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
+    let f64_values =
+        |values: &[f64]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
+    let level = f32s(&[0.1, 0.5, 0.5]);
     fieldglass::MemoryObjects::from_iter(vec![
         (".zgroup".to_string(), br#"{"zarr_format":2}"#.to_vec()),
         ("v/.zarray".to_string(), array("[3,2,2]", "<f8")),
@@ -307,6 +310,27 @@ fn picked_store() -> fieldglass::MemoryObjects {
         ("w/.zarray".to_string(), array("[2,3,2,2]", "<f8")),
         ("w/.zattrs".to_string(), attrs(r#"["a","b","y","x"]"#)),
         ("w/0.0.0.0".to_string(), f64s(24)),
+        ("e/.zarray".to_string(), array("[3,2,2]", "<f8")),
+        ("e/.zattrs".to_string(), attrs(r#"["epoch","y","x"]"#)),
+        ("e/0.0.0".to_string(), f64s(12)),
+        ("epoch/.zarray".to_string(), array("[3]", "<f8")),
+        ("epoch/.zattrs".to_string(), attrs(r#"["epoch"]"#)),
+        (
+            "epoch/0".to_string(),
+            f64_values(&[1_700_000_000.0, 1_700_003_600.0, 1_700_007_200.0]),
+        ),
+        ("z/.zarray".to_string(), array("[3,2,2]", "<f8")),
+        ("z/.zattrs".to_string(), attrs(r#"["zero","y","x"]"#)),
+        ("z/0.0.0".to_string(), f64s(12)),
+        ("zero/.zarray".to_string(), array("[3]", "<f8")),
+        ("zero/.zattrs".to_string(), attrs(r#"["zero"]"#)),
+        ("zero/0".to_string(), f64_values(&[0.0, 1.0, 2.0])),
+        ("f/.zarray".to_string(), array("[3,2,2]", "<f8")),
+        ("f/.zattrs".to_string(), attrs(r#"["fl","y","x"]"#)),
+        ("f/0.0.0".to_string(), f64s(12)),
+        ("fl/.zarray".to_string(), array("[3]", "<f4")),
+        ("fl/.zattrs".to_string(), attrs(r#"["fl"]"#)),
+        ("fl/0".to_string(), f32s(&[0.0, 0.2, 0.4])),
     ])
 }
 
@@ -357,4 +381,48 @@ fn a_value_is_matched_exactly_or_at_single_precision_and_never_twice() {
         .message();
     assert!(text.len() < 300, "{} bytes", text.len());
     assert!(text.contains(&format!("\"{}…\"", "a".repeat(64))), "{text}");
+}
+
+/// The single-precision match is for a coordinate stored as a 32-bit float
+/// only. One stored as an `f64` is what it says, so a value it does not hold
+/// finds no step, where narrowing both to `f32` would take a step the value
+/// is not (#1075).
+#[test]
+fn a_value_is_narrowed_only_for_a_coordinate_stored_narrow() {
+    let session = Session::open_store(picked_store()).expect("opens");
+    let index = |name: &str| {
+        session
+            .variables()
+            .into_iter()
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .index
+    };
+    let resolve = |variable: &str, selection: Selection| {
+        session.resolve_selection(index(variable), &[1, 2], &selection)
+    };
+    // Thirty seconds past the first hour. As `f32`s the two are one number
+    // (the spacing there is 128), so narrowing took step 0; the axis is
+    // stored as `f64`s, which hold no such step, and the nearest is named.
+    assert_eq!(
+        resolve("e", Selection::new().with_value("epoch", 1_700_000_030.0))
+            .expect_err("not a step")
+            .message(),
+        "no coordinate of dimension \"epoch\" of \"e\" is 1700000030; the nearest is \
+         1700000000 (index 0)"
+    );
+    assert_eq!(
+        resolve("e", Selection::new().with_value("epoch", 1_700_003_600.0)).expect("an hour"),
+        vec![1, 0, 0]
+    );
+    // 1e-50 is 0 as an `f32`, but not the step at 0 on an `f64` axis.
+    assert!(
+        resolve("z", Selection::new().with_value("zero", 1e-50)).is_err(),
+        "1e-50 is not the step at 0"
+    );
+    // A 32-bit float coordinate still finds the decimal a person types.
+    assert_eq!(
+        resolve("f", Selection::new().with_value("fl", 0.2)).expect("0.2 as an f32"),
+        vec![1, 0, 0]
+    );
 }

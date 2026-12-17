@@ -1858,6 +1858,15 @@ suite("NetCDF 2-D slice rendering (#122)", () => {
     assert.deepStrictEqual(selectionOf(cov, [2], [1, 3, 0]), { x: { index: 1 }, "x#2": { index: 3 } });
     const odd = { index: 2, name: "odd", dims: dims("__proto__", "y", "x") };
     assert.strictEqual(JSON.stringify(selectionOf(odd, [1, 2], [2, 0, 0])), '{"__proto__":{"index":2}}');
+    // A generated key skips a name a dimension has, as Rust's does.
+    const taken = { index: 3, name: "taken", dims: dims("d", "d", "d#2", "y", "x") };
+    assert.deepStrictEqual(selectionOf(taken, [3, 4], [1, 2, 3, 0, 0]), {
+      d: { index: 1 },
+      "d#3": { index: 2 },
+      "d#2": { index: 3 },
+    });
+    const first = { index: 4, name: "first", dims: dims("d#2", "d", "d", "d#3", "d") };
+    assert.deepStrictEqual(Object.keys(selectionOf(first, [], [0, 0, 0, 0, 0])), ["d#2", "d", "d#4", "d#3", "d#5"]);
     // A variable not listed holds nothing, for Rust to refuse.
     assert.deepStrictEqual(selectionOf(undefined, [], [0]), {});
   });

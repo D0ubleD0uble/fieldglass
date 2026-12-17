@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
-use fieldglass_core::array::{ArraySource, Dimension};
+use fieldglass_core::array::{ArraySource, Dimension, ElementType};
 
 use crate::error::Error;
 
@@ -38,9 +38,11 @@ pub enum Pick {
     /// stores, such as hours since its reference, not a date).
     ///
     /// The coordinate is the array named as the axis that runs along it
-    /// alone. A step matches when its coordinate equals the value, or, when
-    /// none does, when the two are equal at single precision, so `0.1` finds
-    /// a coordinate stored as a 32-bit float. A value no step matches is
+    /// alone. A step matches when its coordinate equals the value. When none
+    /// does and the coordinate is stored as a 16- or 32-bit float, a step
+    /// matches when the two are equal at that precision, so `0.1` finds a
+    /// coordinate stored as a 32-bit float; a coordinate stored at 64 bits,
+    /// or as integers, is only matched exactly. A value no step matches is
     /// refused naming the nearest step, and a value two steps match is
     /// refused naming both: neither is moved onto a step it is not. A step
     /// whose coordinate is missing matches nothing, and an axis with no
@@ -56,7 +58,8 @@ pub enum Pick {
 /// [`crate::LineRequest`]) hold a variable's other axes at. A key is a name
 /// in the variable's [`crate::VariableInfo::dims`]; an axis the variable
 /// uses twice is named `name#2` for its second use, `name#3` for its third,
-/// as a saved view names it.
+/// as a saved view names it, skipping a key a dimension of the variable
+/// already has (`d, d, d#2` are keyed `d, d#3, d#2`).
 ///
 /// Every held axis of more than one step is named; one of a single step may
 /// be left out, since it has one step to hold. The axes the call reads whole
@@ -148,6 +151,16 @@ impl Selection {
             )));
         }
         let keys = dimension_keys(dims.iter().map(|d| d.name.as_str()));
+        // Each key names one position, or a pick would land on the wrong one.
+        // `dimension_keys` makes them so; this keeps it a refusal rather than
+        // a wrong step if that ever stops being true.
+        let mut distinct = std::collections::HashSet::new();
+        if let Some(key) = keys.iter().find(|k| !distinct.insert(k.as_str())) {
+            return Err(Error::invalid_option(format!(
+                "two dimensions are both keyed {}",
+                fieldglass_core::quoted(key)
+            )));
+        }
         Ok(keys
             .into_iter()
             .zip(indices)
@@ -190,19 +203,36 @@ impl<S: Into<String>> FromIterator<(S, Pick)> for Selection {
 }
 
 /// The name a [`Selection`] gives each of `names`, in order: the name itself
-/// for its first use, `name#2`, `name#3` for later ones.
+/// for its first use, and for a later use the first of `name#2`, `name#3`, …
+/// that is no dimension's own name and no earlier key. So every position has
+/// a key of its own even when a file names a dimension `d#2` beside two `d`s:
+/// `d, d, d#2` are keyed `d, d#3, d#2`. The extension's `dimensionKeys`
+/// follows the same rule.
 pub(crate) fn dimension_keys<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    use std::collections::{HashMap, HashSet};
+    let names: Vec<&str> = names.into_iter().collect();
+    let own: HashSet<&str> = names.iter().copied().collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut uses: HashMap<&str, usize> = HashMap::new();
     names
-        .into_iter()
-        .map(|name| {
-            let n = seen.entry(name).or_insert(0);
+        .iter()
+        .map(|&name| {
+            let n = uses.entry(name).or_insert(0);
             *n += 1;
-            if *n == 1 {
+            let key = if *n == 1 {
                 name.to_string()
             } else {
-                format!("{name}#{n}")
-            }
+                let mut k = *n;
+                loop {
+                    let key = format!("{name}#{k}");
+                    if !own.contains(key.as_str()) && !taken.contains(&key) {
+                        break key;
+                    }
+                    k += 1;
+                }
+            };
+            taken.insert(key.clone());
+            key
         })
         .collect()
 }
@@ -326,27 +356,13 @@ fn value_index(
             named()
         )));
     }
-    let Some(coordinates) = coordinate_values(source, dim)? else {
+    let Some((coordinates, stored)) = coordinate_values(source, dim)? else {
         return Err(Error::invalid_option(format!(
             "{} has no coordinate array to find {value} in; pick its step by index",
             named()
         )));
     };
-    // The steps whose coordinate is `value`, then, if none is, those equal to
-    // it at single precision. A narrowing on purpose: a coordinate stored as
-    // a 32-bit float is read as the `f64` nearest it, which is rarely the
-    // decimal a person types. A missing coordinate matches nothing.
-    #[allow(clippy::cast_possible_truncation)]
-    let narrow = |c: f64| c as f32 == value as f32;
-    let at = |test: &dyn Fn(f64) -> bool| -> Vec<usize> {
-        (0..coordinates.len())
-            .filter(|&i| coordinates[i].is_some_and(test))
-            .collect()
-    };
-    let mut matches = at(&|c| c == value);
-    if matches.is_empty() {
-        matches = at(&narrow);
-    }
+    let matches = steps_at(&coordinates, &stored, value);
     match matches.as_slice() {
         // An axis's length fits a `u32` once it is in a selection's reach:
         // the reader refuses a longer one before a step on it is read.
@@ -379,9 +395,45 @@ fn value_index(
     }
 }
 
+/// The steps of `coordinates` whose value is `value`, then, if none is and
+/// the coordinate is `stored` narrower than an `f64`, those equal to it at
+/// the stored precision.
+///
+/// A coordinate stored as a 32-bit float is read as the `f64` nearest it,
+/// which is rarely the decimal a person types. One stored at 64 bits, or as
+/// integers, is what it says, and narrowing it would find a step the value is
+/// not (an epoch second, a tiny value against 0). A missing coordinate
+/// matches nothing.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+fn steps_at(coordinates: &[Option<f64>], stored: &ElementType, value: f64) -> Vec<usize> {
+    let at = |test: &dyn Fn(f64) -> bool| -> Vec<usize> {
+        (0..coordinates.len())
+            .filter(|&i| coordinates[i].is_some_and(test))
+            .collect()
+    };
+    let exact = at(&|c| c == value);
+    if !exact.is_empty() {
+        return exact;
+    }
+    match stored {
+        #[allow(clippy::cast_possible_truncation)]
+        ElementType::Float(32) => at(&|c| c as f32 == value as f32),
+        ElementType::Float(16) => {
+            let half = fieldglass_core::bits::f64_to_half;
+            at(&|c| half(c) == half(value))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A coordinate array's values, `None` where one is missing, and the type
+/// it is stored as.
+#[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+type Coordinates = (Vec<Option<f64>>, ElementType);
+
 /// The values of `dim`'s coordinate array, in physical units, `None` where
-/// one is missing; `Ok(None)` when no array of the axis's own name runs along
-/// it alone.
+/// one is missing, and the type it is stored as; `Ok(None)` when no array of
+/// the axis's own name runs along it alone.
 ///
 /// A read failure is the error it is, such as an object a host has not
 /// fetched yet, not "no coordinates": the axis has them, this read could not
@@ -390,15 +442,17 @@ fn value_index(
 fn coordinate_values(
     source: &dyn ArraySource,
     dim: &Dimension,
-) -> Result<Option<Vec<Option<f64>>>, Error> {
+) -> Result<Option<Coordinates>, Error> {
     let Some(array) = source.array(&dim.name) else {
         return Ok(None);
     };
     if array.dimensions.len() != 1 || array.dimensions[0] != dim.name {
         return Ok(None);
     }
+    let stored = array.element_type.clone();
     let whole = 0..dim.length;
-    super::read_physical(source, &dim.name, std::slice::from_ref(&whole)).map(Some)
+    super::read_physical(source, &dim.name, std::slice::from_ref(&whole))
+        .map(|values| Some((values, stored)))
 }
 
 #[cfg(test)]
@@ -411,6 +465,53 @@ mod tests {
             dimension_keys(["time", "x", "x", "y", "x"]),
             vec!["time", "x", "x#2", "y", "x#3"]
         );
+    }
+
+    /// A value is narrowed to the precision its coordinate is stored at, and
+    /// only then: a half finds the decimal typed for it, a 64-bit or integer
+    /// coordinate only an exact value.
+    #[cfg(any(feature = "netcdf", feature = "zarr", feature = "geotiff"))]
+    #[test]
+    fn a_value_is_narrowed_to_the_stored_precision_only() {
+        let half =
+            |v: f64| fieldglass_core::bits::half_to_f64(fieldglass_core::bits::f64_to_half(v));
+        let halves = [Some(half(0.0)), Some(half(0.1)), Some(half(0.2))];
+        assert_eq!(steps_at(&halves, &ElementType::Float(16), 0.1), vec![1]);
+        assert_eq!(
+            steps_at(&halves, &ElementType::Float(32), 0.1),
+            Vec::<usize>::new()
+        );
+        let singles = [Some(f64::from(0.1f32)), Some(f64::from(0.2f32))];
+        assert_eq!(steps_at(&singles, &ElementType::Float(32), 0.2), vec![1]);
+        let doubles = [Some(0.0), Some(1.0)];
+        assert!(steps_at(&doubles, &ElementType::Float(64), 1e-50).is_empty());
+        assert!(steps_at(&doubles, &ElementType::Int(32), 1e-50).is_empty());
+        assert_eq!(steps_at(&doubles, &ElementType::Float(64), 1.0), vec![1]);
+    }
+
+    /// A generated key skips a name a dimension has, so no two positions
+    /// share one and no pick lands on the wrong axis.
+    #[test]
+    fn a_generated_key_skips_a_name_already_taken() {
+        assert_eq!(
+            dimension_keys(["d", "d", "d#2", "y", "x"]),
+            vec!["d", "d#3", "d#2", "y", "x"]
+        );
+        assert_eq!(
+            dimension_keys(["d#2", "d", "d", "d#3", "d"]),
+            vec!["d#2", "d", "d#4", "d#3", "d#5"]
+        );
+        let dims: Vec<crate::DimensionInfo> = ["d", "d", "d#2", "y", "x"]
+            .iter()
+            .map(|n| {
+                serde_json::from_value(serde_json::json!({ "name": n, "length": 4 }))
+                    .expect("a dimension")
+            })
+            .collect();
+        let picked = Selection::from_indices(&dims, &[3, 4], &[1, 2, 3, 0, 0]).expect("keyed");
+        assert_eq!(picked.get("d"), Some(Pick::Index(1)));
+        assert_eq!(picked.get("d#3"), Some(Pick::Index(2)));
+        assert_eq!(picked.get("d#2"), Some(Pick::Index(3)));
     }
 
     #[test]
