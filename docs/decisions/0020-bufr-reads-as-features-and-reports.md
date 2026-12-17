@@ -4,9 +4,9 @@
 on #1992). Decision 7's element key accepted by the owner 2026-12-16 (on
 #1998), and decision 6's `count()` answering 0, the `snake_case` wire
 spelling of the feature types, decision 8's refusal of 2 21 and 2 41 to
-2 43, no century guessed for edition 3's year, and how master table
-versions without tables and master table 10 are read the same day (on
-#1991).
+2 43, no century guessed for edition 3's year, how master table versions
+without tables and master table 10 are read, and `bufr` staying out of the
+umbrella's default features the same day (on #1991).
 Decisions 5 to 9, and every rule elsewhere tagged "this record's
 call", proposed and pending the owner. Written 2026-12-11. Governs the BUFR
 epic #1991: #1993, #1994, #1995, #1996, #1997 and #1998, with #1999, #2000
@@ -606,7 +606,10 @@ answers them. They are left for the owner or the implementing issue:
   the npm package's default entry or only in `@fieldglass/wasm/full`, beside
   Zarr and the fetch planner (#1158); #1993's measurement says how much is
   at stake. And, if the BUFR DTOs are gated, how
-  `tools/gen_api_declarations.py` splits the declarations.
+  `tools/gen_api_declarations.py` splits the declarations. The first two are
+  settled by the owner, as shipped: `bufr` stays out of the umbrella's
+  default features in 0.7.0 (2026-12-16, on #1991), and BUFR ships in the
+  npm package's `@fieldglass/wasm/full` entry only (2026-12-15).
 - How a code-table element colors the map: as a category, or on the numeric
   ramp. A text element can't be colored and isn't offered. #1998 draws a
   code or flag figure on the numeric ramp, pending the owner.
