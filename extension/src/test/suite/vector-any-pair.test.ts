@@ -1197,11 +1197,12 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       return out;
     };
     const height = (meters: number) => (m: Buffer) => aboveGround(m, meters);
-    // A 2 m map: pairs in the boundary layer, at 40 m and at 80 m.
+    // A 2 m map: pairs in the boundary layer, at 80 m, 40 m and 60 m.
     const low = await startsWith(Buffer.concat([
-      ...pair(fixed(220), 0), ...pair(height(40), 5), ...pair(height(80), 10), aboveGround(as(GFS(), 0, 0, 40), 2),
-    ]), 6);
-    assert.deepStrictEqual(low.pair, ["2", "3"], "40 m, before 80 m and the boundary layer");
+      ...pair(fixed(220), 0), ...pair(height(80), 5), ...pair(height(40), 10), ...pair(height(60), 15),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]), 8);
+    assert.deepStrictEqual(low.pair, ["4", "5"], "40 m, before 60 m, 80 m and the boundary layer");
     // A 2 m map: pairs at 5 m, 10 m and 80 m. 5 m is nearer 2 m, and 10 m
     // still comes first.
     const ten = await startsWith(Buffer.concat([
@@ -1274,8 +1275,9 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
   test("a GRIB1 maximum over 18-24h starts on the 10 m winds at P2, not at P1 or on a pressure level", async () => {
     // ECMWF table 128, from `j_consecutive_latlon.grib1`: #0-#1 u/v (131,
     // 132) at 850 hPa, P1 24; #2-#3 10u/10v (165, 166) at 10 m, P1 0; #4-#5
-    // 10u/10v at 10 m, P1 12; #6-#7 10u/10v at 10 m, P1 24; #8 mx2t (201)
-    // at 2 m, its maximum from P1 18 to P2 24 (time range indicator 2).
+    // 10u/10v at 10 m, P1 12; #6-#7 10u/10v at 5 m, P1 24; #8-#9 10u/10v at
+    // 10 m, P1 24; #10 mx2t (201) at 2 m, its maximum from P1 18 to P2 24
+    // (time range indicator 2). 5 m is nearer 2 m, and 10 m comes first.
     const ECMWF = () => fixture("fieldglass-grib1", "j_consecutive_latlon.grib1");
     const of = (parameter: number, levelType: number, level: number, p1: number, p2 = 0, timeRange = 0) => {
       const out = Buffer.from(ECMWF());
@@ -1292,11 +1294,12 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
       of(131, 100, 850, 24), of(132, 100, 850, 24),
       of(165, 105, 10, 0), of(166, 105, 10, 0),
       of(165, 105, 10, 12), of(166, 105, 10, 12),
+      of(165, 105, 5, 24), of(166, 105, 5, 24),
       of(165, 105, 10, 24), of(166, 105, 10, 24),
       of(201, 105, 2, 18, 24, 2),
     ]);
-    const tmax = await startsWith(bytes, 8);
-    assert.deepStrictEqual(tmax.pair, ["6", "7"], "10 m at +24h");
+    const tmax = await startsWith(bytes, 10);
+    assert.deepStrictEqual(tmax.pair, ["8", "9"], "10 m at +24h");
   });
 });
 
