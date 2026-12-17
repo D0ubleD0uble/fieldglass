@@ -296,26 +296,19 @@ pub(crate) fn decode(body: &[u8]) -> Result<Datatype, FieldglassError> {
     if body.len() < 8 {
         return Err(FieldglassError::Parse("datatype message too small".into()));
     }
-    // The version is the high nibble of the first byte. The format
-    // specification (version 4.0, IV.A.2.d) defines versions 1 to 5: 0 is not
-    // a version, so the message is damaged. A version above 5 may be defined
-    // by a newer edition: valid, and not readable by this build (orchestrator
-    // decision, #1061).
-    match body[0] >> 4 {
-        0 => {
-            return Err(FieldglassError::Parse(
-                "HDF5 datatype message version 0 is not a version (the format \
-                 specification defines 1 to 5)"
-                    .into(),
-            ));
-        }
-        1..=5 => {}
-        v => {
-            return Err(FieldglassError::UnsupportedSection(format!(
-                "HDF5 datatype message version {v} is above the highest this build \
-                 knows (5), so it may come from a newer edition of the format"
-            )));
-        }
+    // The version is the high nibble of the first byte. HDF5 file format
+    // specification 4.0, IV.A.3.d "The Datatype Message": version 0 is "Never
+    // used" and 1 to 5 are defined, so 0 is damage. A version above 5 may be
+    // defined by a newer edition: valid, and not readable by this build
+    // (orchestrator decision, #1061).
+    let version = body[0] >> 4;
+    if !(1..=5).contains(&version) {
+        return Err(super::version_out_of_range(
+            "datatype message",
+            version,
+            1,
+            5,
+        ));
     }
     let class = class_of(body)?;
     let bit_field = read_uint_le(body, 1, 3)? as u32;

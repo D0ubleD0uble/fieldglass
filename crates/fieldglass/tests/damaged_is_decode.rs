@@ -321,6 +321,22 @@ fn an_hdf5_layout_version_follows_the_specification() {
     }
 }
 
+/// A superblock version above 3, the newest the format specification
+/// defines (4.0, II.A), may be a newer edition, so the file is `unsupported`
+/// rather than damaged (#1061).
+#[test]
+fn an_hdf5_superblock_version_above_the_newest_is_unsupported() {
+    let fixture =
+        std::fs::read("../fieldglass-netcdf/tests/fixtures/hdf5_no_userblock_earliest.h5").unwrap();
+    assert_eq!(fixture[8], 0, "a version-0 superblock");
+    for version in [4u8, 255] {
+        let mut bytes = fixture.clone();
+        bytes[8] = version;
+        let err = Session::open(bytes).expect_err("refused");
+        assert_code(&err, "unsupported", &format!("superblock {version}"));
+    }
+}
+
 /// `bytes` with `value` written at `at`.
 fn patched(bytes: &[u8], at: usize, value: &[u8]) -> Vec<u8> {
     let mut bytes = bytes.to_vec();

@@ -1117,10 +1117,15 @@ fn split_attribute_message(body: &[u8]) -> Result<SplitAttribute<'_>, Fieldglass
     let padded = match version {
         1 => true,
         2 | 3 => false,
+        // HDF5 file format specification 4.0, IV.A.3.m "The Attribute
+        // Message": versions 1 to 3 are defined; 0 is not a version.
         other => {
-            return Err(FieldglassError::Parse(format!(
-                "unsupported attribute message version {other}"
-            )));
+            return Err(super::version_out_of_range(
+                "attribute message",
+                other,
+                1,
+                3,
+            ));
         }
     };
     if version == 3 {
@@ -1567,10 +1572,27 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_version() {
-        let mut msg = attr_v3("x", &dt_int(4), &ds_scalar(), &1i32.to_le_bytes());
-        msg[0] = 9; // version 9
-        assert!(parse(&msg).is_err());
+    fn an_attribute_version_follows_the_specification() {
+        // Versions 1 to 3 are defined; 0 is not a version, and 4 and above
+        // may be a newer edition (#1061).
+        for (version, damaged) in [(0u8, true), (4, false), (9, false), (255, false)] {
+            let mut msg = attr_v3("x", &dt_int(4), &ds_scalar(), &1i32.to_le_bytes());
+            msg[0] = version;
+            // `parse` would hide the class: an attribute message that does
+            // not parse is left out of the listing, whichever class it has.
+            let err = split_attribute_message(&msg).err().unwrap();
+            if damaged {
+                assert!(
+                    matches!(err, FieldglassError::Parse(_)),
+                    "{version}: {err:?}"
+                );
+            } else {
+                assert!(
+                    matches!(err, FieldglassError::UnsupportedSection(_)),
+                    "{version}: {err:?}"
+                );
+            }
+        }
     }
 
     #[test]
