@@ -85,7 +85,11 @@ no file is opened or held twice: `decodeAsync`, `decodeSliceAsync`,
 `decodeLineAsync`, `decodeLineCombinedAsync`, `decodeDisplayAsync`,
 `renderGridAsync`, `renderDisplayGridAsync`, `projectOverlayAsync`,
 `projectContoursAsync`, `projectVectorsAsync`, `probePixelAsync`,
-`zonalMeanAsync` and `exportCsvAsync`. The handle holds its container behind
+`zonalMeanAsync` and `exportCsvAsync`, and for BUFR `reportMessagesAsync`,
+`reportAsync`, `reportElementsAsync`, `featureTypesAsync` and `pointsAsync`.
+The station map's two module functions have twins as well,
+`pointsMapAsync` and `projectPointsOverlayAsync`; they read no file and copy
+their points when called. The handle holds its container behind
 an `Arc<RwLock<…>>`, and a call takes the read lock once. napi-rs holds a
 borrow of the handle until an `AsyncTask` settles, and a `&mut self` method
 throws during it. So `close` takes `&self`: it lets go of the handle's share
@@ -95,8 +99,8 @@ the extension never calls it. The arguments are read on the host's thread as
 the synchronous method reads them, and a refusal rejects with the fields the
 synchronous call throws. An abort sets a `fieldglass_core::cancel` flag the
 Rust work runs under: every format's decode checks it once a row, chunk,
-record, tile or strip, and the warp, contour, arrow, zonal mean and CSV loops
-once a row, so the work stops soon after. The promise then rejects with
+record, tile or strip, the warp, contour, arrow, zonal mean and CSV loops
+once a row, and a BUFR read once a message, so the work stops soon after. The promise then rejects with
 `signal.reason`, once the work has stopped. napi itself cancels only work
 that has not started, which is why the flag is needed. The addon uses its own
 `abort` listener rather than napi-rs's `AbortSignal`, which replaces
@@ -109,7 +113,8 @@ event loop, and runs the call; an abort before the work starts rejects with
 changes nothing. Its twins are `decodeAsync`, `decodeSliceAsync`,
 `decodeLineAsync`, `decodeDisplayAsync`, `warpAsync`, `warpDisplayAsync`,
 `renderAsync`, `renderDisplayAsync`, `contoursAsync` and
-`contoursLonLatAsync`, and `decodeWindowAsync` in the full entry.
+`contoursLonLatAsync`, and in the full entry `decodeWindowAsync` and the
+five BUFR reads' twins.
 wasm-bindgen holds the handle and each field argument until the promise
 settles, so `close` takes `&self` there too, through a cell: a `close()`
 while a twin waits rejects it with `closed`. `free()` meanwhile throws
@@ -381,7 +386,10 @@ position over the existing map and overlays, through the same lon/lat path the
 overlays take, colored through the same `Palette` a field uses, and shows the
 full report on hover by asking `report(message, subset)` for the point under
 the cursor (#1998). The browser module returns the same `PointFeatures` and
-the app draws them its own way. Neither host decodes anything itself, and
+the app draws them its own way. The extension makes each of these calls
+through its `*Async` twin, so the editor stays responsive while a large file
+is read; the page and each running call hold a lease on the file, and closing
+the page aborts its calls (#1085). Neither host decodes anything itself, and
 neither keeps a value cache for BUFR: the reader keeps the offsets it found,
 so a second `report` call costs one subset. A skew-T for a sounding and track
 lines for a cyclone are later views (#2000).
