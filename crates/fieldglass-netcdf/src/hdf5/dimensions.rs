@@ -587,7 +587,7 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
     // too (#997) and numbered the variable in name order, as #1688 keeps it,
     // and the reader cannot tell a lost list from none.
     let mut later: Vec<(usize, &DatasetInfo)> = Vec::new();
-    let mut damaged_lists: HashSet<u64> = HashSet::new();
+    let mut damaged_lists: HashMap<u64, ListFault> = HashMap::new();
     for &(index, d) in &by_name {
         match resolve_variable_dimensions(
             source,
@@ -597,8 +597,14 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
             (&mut phony, &mut collections),
         )? {
             Ok(names) => dimension_names[index] = names,
-            Err(_) => {
-                damaged_lists.insert(d.address);
+            Err(fault) => {
+                // A version or a structure a newer edition may define is not
+                // damage, and the note does not call it so.
+                let fault = match fault {
+                    FieldglassError::UnsupportedSection(_) => ListFault::Newer,
+                    _ => ListFault::Damaged,
+                };
+                damaged_lists.insert(d.address, fault);
                 later.push((index, d));
             }
         }
@@ -619,7 +625,7 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
                 continue;
             }
             if list_collections(raw, o).any(|at| collections.is_refused(at)) {
-                damaged_lists.insert(d.address);
+                damaged_lists.insert(d.address, ListFault::Damaged);
                 later.push((index, d));
             }
         }
@@ -668,15 +674,23 @@ pub(crate) fn resolve_with_unread<S: ByteSource + ?Sized>(
             Some((lost, names)) => (Some(lost.clone()), names.clone()),
             None => (None, UnreadAttributeNames::default()),
         };
-        let damaged = damaged_lists.contains(&d.address);
-        let note = match (lost, damaged) {
-            (Some(lost), true) => Some(format!(
-                "{}; {DAMAGED_LIST}",
-                attribute::without_period(&lost)
-            )),
-            (lost, damaged) => lost.or(damaged.then(|| DAMAGED_LIST.to_string())),
+        // The attribute listing may have named `DIMENSION_LIST` already, with
+        // its own reason (a datatype version it does not read): then it is
+        // not named, or explained, a second time.
+        let named = names.names().any(|n| n == "DIMENSION_LIST");
+        let list_note = match damaged_lists.get(&d.address) {
+            Some(_) if named => None,
+            Some(ListFault::Damaged) => Some(DAMAGED_LIST),
+            Some(ListFault::Newer) => Some(NEWER_LIST),
+            None => None,
         };
-        if damaged {
+        let note = match (lost, list_note) {
+            (Some(lost), Some(list)) => {
+                Some(format!("{}; {list}", attribute::without_period(&lost)))
+            }
+            (lost, list) => lost.or(list.map(str::to_string)),
+        };
+        if list_note.is_some() {
             // An object's attribute names are its own, so none is both left
             // out and read in part.
             let part: Vec<String> = names.read_in_part().map(str::to_string).collect();
@@ -893,6 +907,22 @@ type Axes = Result<Vec<String>, FieldglassError>;
 /// the bytes is not in it.
 const DAMAGED_LIST: &str = "attribute \"DIMENSION_LIST\" not read: the file's record \
     of the variable's dimensions is damaged, so its axes are unnamed.";
+
+/// The note on a variable whose `DIMENSION_LIST` is in a version, or names a
+/// structure, that a newer edition of the format may define: valid, and not
+/// read here, so the file is not called damaged.
+const NEWER_LIST: &str = "attribute \"DIMENSION_LIST\" not read: the file's record \
+    of the variable's dimensions is written in a version Fieldglass doesn't read, so its \
+    axes are unnamed.";
+
+/// Why a variable's `DIMENSION_LIST` is not read.
+#[derive(Clone, Copy)]
+enum ListFault {
+    /// The file's record is damaged.
+    Damaged,
+    /// The file's record is valid and not read here.
+    Newer,
+}
 
 /// Decode a `DIMENSION_LIST` attribute (a vlen of object references) into the
 /// ordered names of the dimensions each axis is attached to. `rank` is the

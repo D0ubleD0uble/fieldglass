@@ -343,6 +343,59 @@ fn an_hdf5_superblock_version_above_the_newest_is_unsupported() {
     }
 }
 
+/// A Zarr v2 array whose dtype is `dtype`, beside a good array `ok`.
+fn zarr_with_dtype(dtype: &str) -> MemoryObjects {
+    let array = |dtype: &str| {
+        format!(
+            r#"{{"zarr_format":2,"shape":[2],"chunks":[2],"dtype":"{dtype}","compressor":null,"fill_value":null,"filters":null,"order":"C"}}"#
+        )
+        .into_bytes()
+    };
+    MemoryObjects::from_iter(vec![
+        (".zgroup".to_string(), br#"{"zarr_format":2}"#.to_vec()),
+        ("ok/.zarray".to_string(), array("<f8")),
+        ("ok/0".to_string(), vec![0u8; 16]),
+        ("bad/.zarray".to_string(), array(dtype)),
+        ("bad/0".to_string(), vec![0u8; 16]),
+    ])
+}
+
+/// A malformed datetime unit is damage in a store: the array is listed as
+/// left out with the cause `unreadableMetadata`, where a well-formed unit is
+/// `unsupportedDtype` (#1061). As the store's root array it is left out the
+/// same way: the store opens, and nothing throws `decode`.
+#[test]
+fn a_malformed_zarr_datetime_unit_is_unreadable_metadata_not_an_unsupported_dtype() {
+    for dtype in ["<M8[]", "<M8[n]s]", "<M8[ns][x]"] {
+        let session = Session::open_store(zarr_with_dtype(dtype)).expect("the store opens");
+        let left_out = session.left_out();
+        let bad: Vec<_> = left_out.iter().filter(|l| l.name == "bad").collect();
+        assert_eq!(bad.len(), 1, "{dtype}: {left_out:?}");
+        assert_eq!(bad[0].cause, LeftOutCause::UnreadableMetadata, "{dtype}");
+    }
+    let session = Session::open_store(zarr_with_dtype("<M8[ns]")).expect("the store opens");
+    let left_out = session.left_out();
+    assert!(
+        matches!(
+            left_out.iter().find(|l| l.name == "bad").map(|l| &l.cause),
+            Some(LeftOutCause::UnsupportedDtype { .. })
+        ),
+        "{left_out:?}"
+    );
+    // The array alone, as the store's root.
+    let alone = MemoryObjects::from_iter(vec![
+        (
+            ".zarray".to_string(),
+            br#"{"zarr_format":2,"shape":[2],"chunks":[2],"dtype":"<M8[]","compressor":null,"fill_value":null,"filters":null,"order":"C"}"#.to_vec(),
+        ),
+        ("0".to_string(), vec![0u8; 16]),
+    ]);
+    let session = Session::open_store(alone).expect("the store opens");
+    let left_out = session.left_out();
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+    assert_eq!(left_out[0].cause, LeftOutCause::UnreadableMetadata);
+}
+
 /// `bytes` with `value` written at `at`.
 fn patched(bytes: &[u8], at: usize, value: &[u8]) -> Vec<u8> {
     let mut bytes = bytes.to_vec();

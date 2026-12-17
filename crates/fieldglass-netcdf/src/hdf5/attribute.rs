@@ -357,13 +357,24 @@ impl Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Cap(err) | Self::Version(err) => write!(f, "{err}"),
+            Self::Cap(err) => write!(f, "{err}"),
+            // The reader's own wording, without the error kind's prefix. A
+            // version the format does not define is damage, and says so.
+            Self::Version(FieldglassError::Parse(message)) => {
+                write!(f, "{DAMAGED_VERSION} ({message})")
+            }
+            Self::Version(FieldglassError::UnsupportedSection(message)) => write!(f, "{message}"),
+            Self::Version(err) => write!(f, "{err}"),
             // Neutral on where: the IDs inline in the attribute message, or
             // the global-heap objects they name. The error says which.
             Self::Damaged(err) => write!(f, "{DAMAGED} ({err})"),
         }
     }
 }
+
+/// What an attribute whose version no edition defines is called, before the
+/// version that says which (#1061, #1604).
+const DAMAGED_VERSION: &str = "the file's record of the attribute's version is damaged";
 
 /// What a damaged string entry is called, before the parse error that says
 /// where (#1569, #1604).
@@ -451,6 +462,9 @@ impl Unread {
                 partial: cut.partial,
                 refusal: match &cut.refusal {
                     Refusal::Damaged(_) if !detail => DAMAGED.to_string(),
+                    Refusal::Version(FieldglassError::Parse(_)) if !detail => {
+                        DAMAGED_VERSION.to_string()
+                    }
                     refusal => refusal.to_string(),
                 },
             })
@@ -698,6 +712,9 @@ impl NotRead {
     fn in_heap(err: FieldglassError) -> Self {
         match err {
             FieldglassError::Parse(_) => Self::Damaged(err),
+            // A global heap collection of a newer edition: valid, so named
+            // as not read with that reason, not dropped (#1061, #1569).
+            FieldglassError::UnsupportedSection(_) => Self::Version(err),
             other => other.into(),
         }
     }
@@ -1187,6 +1204,10 @@ fn parse_attribute_message<S: ByteSource + ?Sized>(
     };
     let dataspace = dataspace::decode(split.dataspace_bytes, length_size)?;
     if vlen_text {
+        // A listing of numbers only shows no text, and says nothing of it.
+        if !heap.reads_text {
+            return Err(NotRead::Skipped);
+        }
         let strings = heap
             .strings(split.data, element_count(&dataspace))
             .map_err(NotRead::in_heap)?;
@@ -1659,6 +1680,57 @@ mod tests {
                 "{reason}"
             );
         }
+    }
+
+    /// A string whose global-heap collection is of a version this build does
+    /// not read is named as not read, with that reason, where it was dropped
+    /// without a word (#1061). Version 0 of a collection is damage.
+    #[test]
+    fn a_string_in_a_collection_of_another_version_is_named() {
+        for (version, text) in [
+            (2u8, "global heap collection version 2 is above the highest"),
+            (0, "the file's record of the text is damaged"),
+        ] {
+            let mut file = collection(&[(1, b"noleap")]);
+            file[4] = version;
+            let body = attr_v3("calendar", &dt_vlen_string(), &ds_scalar(), &id(6, 0, 1));
+            let got = listing(&file, &[body]);
+            assert!(got.attributes.is_empty(), "version {version}");
+            let reason = got.unread.expect("named").reason();
+            assert!(
+                reason.contains("calendar") && reason.contains(text),
+                "version {version}: {reason}"
+            );
+        }
+    }
+
+    /// What the note says for a refused version, word for word: the reader's
+    /// text without an error-kind prefix, and a version no edition defines
+    /// read briefly as damage when the parse detail is not wanted (#1604).
+    #[test]
+    fn the_note_for_a_refused_version_has_no_error_kind_prefix() {
+        let with_version = |version: u8| {
+            let mut datatype = dt_int(4);
+            datatype[0] = (version << 4) | (datatype[0] & 0x0f);
+            attr_v3("x", &datatype, &ds_scalar(), &[1, 0, 0, 0])
+        };
+        let newer = listing(&[], &[with_version(6)]).unread.expect("named");
+        let newer_text = "attribute \"x\" not read: HDF5 datatype message version 6 is \
+            above the highest this build knows (5), so it may come from a newer \
+            edition of the format.";
+        assert_eq!(newer.notes(true).to_string(), newer_text);
+        assert_eq!(newer.notes(false).to_string(), newer_text);
+        let zero = listing(&[], &[with_version(0)]).unread.expect("named");
+        assert_eq!(
+            zero.notes(true).to_string(),
+            "attribute \"x\" not read: the file's record of the attribute's version is \
+             damaged (HDF5 datatype message version 0 is not a version (the format \
+             specification defines 1 to 5))."
+        );
+        assert_eq!(
+            zero.notes(false).to_string(),
+            "attribute \"x\" not read: the file's record of the attribute's version is damaged."
+        );
     }
 
     #[test]
