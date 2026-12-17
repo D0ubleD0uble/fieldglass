@@ -1347,6 +1347,27 @@ export interface Georef {
 }
 
 /**
+ * One field of a container, as a vector operation names it: a message of a
+ * GRIB file, or one slice of a variable of a NetCDF file, a Zarr store or a
+ * GeoTIFF (#2201).
+ *
+ * On the wire it is what each holds: a message index, or a slice object
+ * `{ variable, yDim, xDim, selection }`. Anything else is refused. The
+ * two JavaScript hosts read it themselves, so their refusals name the
+ * field; serde's, for a Rust caller reading JSON, says only that neither
+ * form matched.
+ */
+export type GridField =
+  /**
+   * A message, by its index.
+   */
+  | number
+  /**
+   * A slice of a variable.
+   */
+  | SliceRequest;
+
+/**
  * Which of the operations that need a position for each grid point this
  * grid takes (#945), whether its warp can blend cells (#1225), and
  * whether its cells as stored are a picture of it (#2083).
@@ -1905,6 +1926,30 @@ export interface LonLatIsoline {
    * and in `[-180, 180]` (see the type).
    */
   segments: ([number, number, number, number])[];
+}
+
+/**
+ * Arrows placed on the Earth, for a host that draws them with its own map
+ * (#2201): what `Session::vectors_lonlat` returns.
+ */
+export interface LonLatVectors {
+  /**
+   * One `[lon, lat, eastward, northward]` per arrow: where it starts, its
+   * longitude in `[-180, 180]`, and the flow there as east and north
+   * components in the field's own units, turned from the grid's axes for
+   * a grid-relative pair. In row order of the cells sampled.
+   */
+  arrows: ([number, number, number, number])[];
+  /**
+   * The frame the components were read in. A grid-relative pair's arrows
+   * have been turned to east and north, and a host may say so.
+   */
+  componentFrame: ComponentFrame;
+  /**
+   * Whether the two are the components of one vector. The arrows are drawn
+   * whichever it is.
+   */
+  pairing: VectorPairing;
 }
 
 /**
@@ -4228,7 +4273,8 @@ export interface UnstructuredGridInfo {
   numberOfGridUsed: number;
   /**
    * Which of the grid's point sets the values are on
-   * (`numberOfGridInReference`). DWD's cell centers are 1.
+   * (`numberOfGridInReference`). DWD's and MeteoSwiss's cell centers
+   * are 1, and DWD's edge midpoints 3.
    */
   numberOfGridInReference: number;
   /**
@@ -4244,13 +4290,24 @@ export interface UnstructuredGridInfo {
    * global grid 26, `ICON-EPS` for 39, `ICON-D2` for 47,
    * `ICON-ART-EU` for 61, `ICON-EU` for 62 and `ICON-EU-EPS` for 63.
    * DWD's other runs on these grids, such as ICON-ART on 39 and
-   * ICON-D2-EPS on 47, get the same name. The name a grid is given
-   * is worded for display and may also change in a later release. On
-   * the cell centers (reference 1) it names a grid only when the
-   * point count is that grid's cell count. A center can renumber its
-   * grids, so nothing is matched on it.
+   * ICON-D2-EPS on 47, get the same name. It also knows MeteoSwiss's
+   * (center 215) two: `ICON-CH1` for grid 1 and `ICON-CH2` for grid
+   * 2, which its ensembles ICON-CH1-EPS and ICON-CH2-EPS run on. The
+   * name a grid is given is worded for display and may also change in
+   * a later release. On the cell centers (reference 1) it names a grid
+   * only when the point count is that grid's cell count. A center can
+   * renumber its grids, so nothing is matched on it.
    */
   model: string | null;
+  /**
+   * The center that sent the message (§1 `centre`), whose numbering
+   * the grid number and the reference number are in: what
+   * `MessageInfo::originating_centre_code` reports, here for a host
+   * that reads only the message list. Never matched on: coordinates
+   * from one center place a field from another when the four numbers
+   * agree (#2256).
+   */
+  originatingCentreCode: number;
 }
 
 /**
@@ -4665,6 +4722,44 @@ export interface VectorOptions {
   /**
    * Draw an arrow every `spacing` grid cells, in both directions. `None` and
    * `0` mean "about 24 arrows across the grid", which reads at any size.
+   */
+  spacing?: number | null;
+}
+
+/**
+ * Two fields drawn as arrows, and how (#2201): `u` and `v`, the two
+ * components, optionally `over`, the field the map colors, the spacing
+ * between arrows and a component frame that overrides the one the pair
+ * states.
+ *
+ * The keys a JavaScript host sends are the Node addon's `projectVectors`
+ * pair, `{ u, v, over?, spacing?, componentFrame? }`, and an unknown one is
+ * refused. Build one in Rust with `VectorPair::new` and the `with_*`
+ * setters.
+ */
+export interface VectorPair {
+  /**
+   * The eastward component, or the one along the grid's `x` axis.
+   */
+  u: GridField;
+  /**
+   * The northward component, or the one along the grid's `y` axis.
+   */
+  v: GridField;
+  /**
+   * The frame the components are read in, in place of the one the pair
+   * states. Left out, the pair's own. An unknown name is refused, with the
+   * nearest suggested.
+   */
+  componentFrame?: ComponentFrame | null;
+  /**
+   * The field the map colors, which the arrows are drawn over. Given, `u`
+   * must line up with it cell for cell.
+   */
+  over?: GridField | null;
+  /**
+   * An arrow every this many cells, along a row and down a column. Left
+   * out or `0`, about 24 arrows across the grid's long edge.
    */
   spacing?: number | null;
 }
