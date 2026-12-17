@@ -325,8 +325,8 @@ pub fn validate_grib2(bytes: Vec<u8>) -> Result<Vec<Finding>, Error> {
         .collect())
 }
 
-/// Every rule this build's readers can cite in a [`Finding`], by
-/// [`id`](Rule::id), each once.
+/// Every rule this build's readers, and format detection, can cite in a
+/// [`Finding`], by [`id`](Rule::id), each once.
 ///
 /// The rule table ADR-0022 calls for: where a host looks up a finding's
 /// rule, and what `crates/fieldglass/schema/rules.json` records so the
@@ -339,7 +339,7 @@ pub fn rules() -> Vec<Rule> {
     out
 }
 
-/// Every rule this build's readers can cite, as the readers' statics.
+/// Every rule this build's readers and detection can cite, as their statics.
 fn statics() -> impl Iterator<Item = &'static fieldglass_core::Rule> {
     // Each reader's list, or none when its feature is off.
     #[cfg(feature = "geotiff")]
@@ -350,5 +350,10 @@ fn statics() -> impl Iterator<Item = &'static fieldglass_core::Rule> {
     let grib2 = fieldglass_grib2::RULES;
     #[cfg(not(feature = "grib2"))]
     let grib2: &[&fieldglass_core::Rule] = &[];
-    geotiff.iter().chain(grib2).copied()
+    // Detection's, in every build: it is core's, and opens every format.
+    fieldglass_core::DETECT_RULES
+        .iter()
+        .chain(geotiff)
+        .chain(grib2)
+        .copied()
 }

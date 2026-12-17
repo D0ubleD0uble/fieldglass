@@ -2294,6 +2294,30 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
 
 ---
 
+## 41. A BUFR file with other bytes before its message opens (#2245)
+
+`crates/fieldglass/tests/bulletin_leading_bytes.rs` opens both files below,
+a FORTRAN-blocked NCEP file and GRIB files with the same leading bytes
+through `Session::open` and `Session::open_source`, and holds the finding
+that names the bytes skipped. The extension doesn't show findings yet, so
+the only thing to see is that the file opens.
+
+**`F: crates/fieldglass/tests/fixtures/goes16_nm.bufr`**, NESDIS GOES-16
+winds with four octets between the heading and the message;
+**`srals3_eumetsat.bufr`**, EUMETSAT altimetry under a heading whose day is
+55.
+
+- [ ] **GOES-16 opens.** Open `goes16_nm.bufr` from the Explorer. It opens
+      on the `BUFR` page with *Message 0* of 461 subsets, and subset 0's
+      report shows in the table. Failure looks like an `Unknown` page or VS
+      Code's binary-file warning.
+- [ ] **EUMETSAT opens, and says what it lacks.** Open
+      `srals3_eumetsat.bufr`. It opens on the `BUFR` page with one message,
+      refused for a local table Fieldglass doesn't have (center 254, local
+      version 1). Failure looks like an `Unknown` page.
+
+---
+
 ## No manual check
 
 `[Unreleased]` entries, or parts of them, with no check above, and why.
