@@ -244,6 +244,83 @@ fn a_complex_hdf5_dataset_is_left_out_not_a_failed_open() {
     );
 }
 
+/// A reserved datatype message version is damage; a version above the highest
+/// the format document defines may be a newer edition, so it is `unsupported`
+/// (orchestrator decision, #1061). The specification (version 4.0, IV.A.2.d)
+/// defines versions 1 to 5.
+#[test]
+fn an_hdf5_datatype_version_follows_the_specification() {
+    Session::open(hdf5_with_class(0x11)).expect("the unpatched file opens");
+    for version in 1u8..=5 {
+        Session::open(hdf5_with_class(version << 4 | 1)).expect("a defined version opens");
+    }
+    let err = Session::open(hdf5_with_class(0x01)).expect_err("version 0 is refused");
+    assert_code(&err, "decode", "datatype version 0");
+    assert!(err.message().contains("version 0"), "{}", err.message());
+    for version in [6u8, 15] {
+        // An unsupported type leaves its dataset out rather than failing the
+        // open (see the complex-class test below).
+        let session = Session::open(hdf5_with_class(version << 4 | 1)).expect("opens");
+        assert!(
+            session
+                .left_out()
+                .iter()
+                .any(|l| l.reason.contains("newer edition")),
+            "version {version}: {:?}",
+            session.left_out()
+        );
+    }
+}
+
+/// `hdf5_no_userblock_earliest.h5` with the version of every contiguous data
+/// layout message set to `version`.
+fn hdf5_with_layout_version(version: u8) -> Vec<u8> {
+    let mut bytes =
+        std::fs::read("../fieldglass-netcdf/tests/fixtures/hdf5_no_userblock_earliest.h5").unwrap();
+    // Message type 8, size 24, then a version-3 contiguous layout.
+    let head = [0x08, 0x00, 0x18, 0x00, 0, 0, 0, 0, 0x03, 0x01];
+    let mut patched = 0;
+    for at in 0..bytes.len() - head.len() {
+        if bytes[at..at + head.len()] == head {
+            bytes[at + 8] = version;
+            patched += 1;
+        }
+    }
+    assert!(patched > 0, "a layout message");
+    bytes
+}
+
+/// A data layout message version 0 is damage. Versions 1 and 2 are defined
+/// and not read, and one above 5 may be a newer edition (specification 4.0,
+/// IV.A.2.i, defines 1 to 5).
+#[test]
+fn an_hdf5_layout_version_follows_the_specification() {
+    let outcome = |version: u8| match Session::open(hdf5_with_layout_version(version)) {
+        Err(e) => Some(e.code()),
+        Ok(s) => s
+            .variables()
+            .iter()
+            .find_map(|v| {
+                let n = v.dims.len() as u32;
+                let indices = vec![0; v.dims.len()];
+                s.decode_slice(
+                    v.index,
+                    n.saturating_sub(2),
+                    n.saturating_sub(1),
+                    &indices,
+                    &DecodeOptions::default(),
+                )
+                .err()
+            })
+            .map(|e| e.code()),
+    };
+    assert_eq!(outcome(3), None);
+    assert_eq!(outcome(0), Some("decode"));
+    for version in [1u8, 2, 6, 255] {
+        assert_eq!(outcome(version), Some("unsupported"), "version {version}");
+    }
+}
+
 /// `bytes` with `value` written at `at`.
 fn patched(bytes: &[u8], at: usize, value: &[u8]) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
