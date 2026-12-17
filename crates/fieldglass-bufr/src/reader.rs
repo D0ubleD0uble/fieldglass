@@ -209,9 +209,10 @@ impl<S: ByteSource> BufrReader<S> {
     /// `subset` is not below its subset count
     /// ([`FieldglassError::OutOfRange`]), and when its data can't be read:
     /// section 4 ends inside a subset, an operator or a file's tables give
-    /// an element a width the reader can't read, a compressed message's subsets disagree on a
-    /// delayed replication count (malformed), or the replications resolve
-    /// past [`MAX_SUBSET_DESCRIPTORS`](crate::MAX_SUBSET_DESCRIPTORS) or
+    /// an element a width the reader can't read, a compressed message's
+    /// subsets disagree on a delayed replication count (malformed), or the
+    /// replications resolve past
+    /// [`MAX_SUBSET_DESCRIPTORS`](crate::MAX_SUBSET_DESCRIPTORS) or
     /// [`MAX_MESSAGE_DESCRIPTORS`](crate::MAX_MESSAGE_DESCRIPTORS). In an
     /// uncompressed message, a subset after one that can't be read can't be
     /// found, and fails with that subset's cause. In a compressed one, a
