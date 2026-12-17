@@ -1094,8 +1094,9 @@ export class FieldglassEditorProvider
     const native = this.loadReader();
     const header = document.bytes.slice(0, 32);
     // The whole buffer, not `header`: an HDF5 file may put its signature after
-    // a userblock, up to 16 KiB in (#936), and detection reads no further than
-    // that. The buffer is passed without a copy.
+    // a userblock, up to 16 KiB in (#936), and a GRIB or BUFR message found
+    // after other bytes is checked for `7777` where it says it ends, which
+    // can be past that (#2245). The buffer is passed without a copy.
     const format = native ? native.detectBytes(document.bytes) : "unknown";
     // A BUFR file has a page of its own: reports, not fields (#1998).
     if (native && format === "bufr") {
