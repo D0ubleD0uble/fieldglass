@@ -70,6 +70,11 @@ class Shipped(unittest.TestCase):
             "extension/src/render/panel.ts",
             "extension/media/coastline-110m.json",
             "extension/icon.png",
+            "extension/samples/ersst_v5_2023_sst.nc",
+            "extension/samples/NOTICE.md",
+            "extension/NOTICE",
+            "extension/LICENSE.md",
+            "extension/README.md",
         ):
             with self.subTest(path=path):
                 self.assertTrue(chk.shipped(path), path)
@@ -97,7 +102,6 @@ class Shipped(unittest.TestCase):
             # Lockfiles, tooling, CI and docs.
             "Cargo.lock",
             "extension/package-lock.json",
-            "extension/README.md",
             "extension/scripts/copy-package-files.cjs",
             ".github/workflows/ci.yml",
             "tools/check_changelog_required.py",
@@ -107,6 +111,13 @@ class Shipped(unittest.TestCase):
             "crates/src/lib.rs",
             "crates/Cargo.toml",
             "extension/srcx/a.ts",
+            # Near misses on the extension's single files and samples.
+            "extension/samples",
+            "extension/samplesx/a.nc",
+            "extension/NOTICE.md",
+            "extension/LICENSE",
+            "extension/src/test/fixtures/NOTICE.md",
+            "samples/ersst_v5_2023_sst.nc",
         ):
             with self.subTest(path=path):
                 self.assertFalse(chk.shipped(path), path)
@@ -299,6 +310,14 @@ class EndToEnd(unittest.TestCase):
         self.write("CHANGELOG.md", BASE.replace("Closes #10.\n", "Closes #10.\n- **Master.** Closes #14.\n", 1))
         self.base = self.commit("master moves on")
         self.assertEqual(self.main(head, "--author", "someone"), 1)
+
+    def test_a_bundled_sample_alone_needs_an_entry_or_the_label(self):
+        # The acceptance case of #2226: the .vsix ships the samples, so a PR
+        # that only changes one fails without an entry, and the label passes.
+        self.write("extension/samples/x", "a sample\n")
+        head = self.commit("sample")
+        self.assertEqual(self.main(head, "--author", "someone"), 1)
+        self.assertEqual(self.main(head, "--author", "someone", "--labels", json.dumps(["no-changelog"])), 0)
 
     def test_a_bad_labels_argument_is_an_error(self):
         head = self.commit_code()

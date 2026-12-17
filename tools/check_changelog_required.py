@@ -13,9 +13,11 @@ release time. (Owner decision on #1873, 2026-11-19.)
 manifests, the files a crate package carries into its build (`build.rs`, the
 host API `schema/`, the `conformance/` data `include_str!` reads), the npm
 and napi `package.json` files, and the extension's non-test sources, its
-`media/` and its icon. The root `Cargo.toml` counts, since its workspace
-version, dependencies and lints are every crate's. Left out: tests, examples,
-fuzz crates, READMEs, lockfiles, the root `package.json` (dev tooling only),
+`media/`, its icon, and the other files its .vsix carries: `samples/`,
+`NOTICE`, `LICENSE.md` and `README.md` (as `vsce ls` lists them). The root
+`Cargo.toml` counts, since its workspace version, dependencies and lints are
+every crate's. Left out: tests, examples, fuzz crates, the other READMEs,
+lockfiles, the root `package.json` (dev tooling only),
 and the two crates that never ship, `fieldglass-perf` and
 `fieldglass-verify` (both `publish = false`, neither in the .vsix). Some
 paths do affect what ships but are deliberately not counted: `Cargo.lock`,
@@ -70,6 +72,12 @@ SHIPPED = (
     "extension/src/**",
     "extension/media/**",
     "extension/icon.png",
+    # The .vsix also carries these: `vsce ls` lists them, and
+    # `extension/.vscodeignore` leaves them in (#2226).
+    "extension/samples/**",
+    "extension/NOTICE",
+    "extension/LICENSE.md",
+    "extension/README.md",
 )
 
 UNSHIPPED_CRATES = ("fieldglass-perf", "fieldglass-verify")
