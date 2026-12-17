@@ -41,8 +41,8 @@ use fieldglass::{
 };
 
 use crate::{
-    Handle, WasmDisplayField, WasmField, full_stats_from_js, read_orientation, request,
-    strict_options, throw,
+    Handle, ReadError, WasmDisplayField, WasmField, array_args, full_stats_from_js, guarded,
+    read_orientation, request, strict_options, throw,
 };
 
 /// The interface `asyncOptions` is declared as.
@@ -74,11 +74,21 @@ impl Signal {
     /// Read `asyncOptions`: `{ signal }`, where `signal` is an `AbortSignal`,
     /// `undefined` or `null`, or the whole object left out. Any other key, or
     /// a `signal` that is not one, throws `invalid_option`, as the other
-    /// option objects refuse a key they do not take (#1075).
-    pub(crate) fn read(options: JsValue) -> Result<Self, JsValue> {
+    /// option objects refuse a key they do not take (#1075). An exception
+    /// from a getter or proxy of the caller's is [`ReadError::Thrown`].
+    pub(crate) fn read(options: JsValue) -> Result<Self, ReadError> {
         if options.is_undefined() || options.is_null() {
             return Ok(Self(None));
         }
+        guarded(move || Self::read_object(&options))
+    }
+
+    fn read_object(options: &JsValue) -> Result<Self, JsValue> {
+        // A getter or proxy of the caller's that throws: rethrown, for
+        // `guarded` to hand back as thrown.
+        let get = |target: &JsValue, key: &str| {
+            Reflect::get(target, &key.into()).unwrap_or_else(|e| wasm_bindgen::throw_val(e))
+        };
         if !options.is_object() {
             return Err(throw(fieldglass::Error::invalid_option(
                 "`asyncOptions` is not an object",
@@ -90,16 +100,12 @@ impl Signal {
                 return Err(throw(fieldglass::Error::unknown_option(&key, &["signal"])));
             }
         }
-        let signal = Reflect::get(&options, &"signal".into())?;
+        let signal = get(options, "signal");
         if signal.is_undefined() || signal.is_null() {
             return Ok(Self(None));
         }
-        let is_function =
-            |name: &str| Reflect::get(&signal, &name.into()).is_ok_and(|f| f.is_function());
-        let aborted = signal
-            .is_object()
-            .then(|| Reflect::get(&signal, &"aborted".into()).ok())
-            .flatten();
+        let is_function = |name: &str| get(&signal, name).is_function();
+        let aborted = signal.is_object().then(|| get(&signal, "aborted"));
         if !aborted.is_some_and(|a| a.as_bool().is_some())
             || !is_function("addEventListener")
             || !is_function("removeEventListener")
@@ -179,17 +185,22 @@ fn listen(
 
 /// Start an `*Async` call: `read` reads `asyncOptions` and the arguments now
 /// and hands back the signal and the work, which runs a turn of the event loop
-/// later unless the signal aborts first. A refusal from `read` rejects.
-pub(crate) fn later<W>(read: impl FnOnce() -> Result<(Signal, W), JsValue>) -> Promise
+/// later unless the signal aborts first. A refusal from `read` rejects; an
+/// exception the caller's own getter or proxy threw while `read` ran is
+/// thrown, as the method's `Err` (#2280).
+pub(crate) fn later<W>(
+    read: impl FnOnce() -> Result<(Signal, W), ReadError>,
+) -> Result<Promise, JsValue>
 where
     W: FnOnce() -> Result<JsValue, JsValue> + 'static,
 {
     match read() {
-        Err(e) => Promise::reject(&e),
-        Ok((signal, work)) => future_to_promise(async move {
+        Err(ReadError::Thrown(e)) => Err(e),
+        Err(ReadError::Refused(e)) => Ok(Promise::reject(&e)),
+        Ok((signal, work)) => Ok(future_to_promise(async move {
             signal.turn().await?;
             work()
-        }),
+        })),
     }
 }
 
@@ -211,7 +222,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let handle = self.share();
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -234,7 +245,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let handle = self.share();
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -260,7 +271,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let handle = self.share();
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -286,7 +297,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let handle = self.share();
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -311,7 +322,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let (handle, field) = (self.share(), field.share());
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -332,7 +343,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let (handle, field) = (self.share(), field.share());
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -356,7 +367,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let (handle, field) = (self.share(), field.share());
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -385,7 +396,7 @@ impl Handle {
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let (handle, field) = (self.share(), field.share());
         later(|| {
             let signal = Signal::read(async_options)?.unless_aborted()?;
@@ -404,16 +415,17 @@ impl Handle {
     pub fn contours_async(
         &self,
         field: &WasmField,
-        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: Vec<f64>,
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
         #[wasm_bindgen(
             js_name = "asyncOptions",
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let (handle, field) = (self.share(), field.share());
         later(|| {
+            let levels = array_args::f64_array(levels, "levels")?;
             let signal = Signal::read(async_options)?.unless_aborted()?;
             let options: ContourOptions = strict_options(options)?;
             Ok((signal, move || {
@@ -428,16 +440,17 @@ impl Handle {
     pub fn contours_lon_lat_async(
         &self,
         field: &WasmField,
-        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: Vec<f64>,
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
         #[wasm_bindgen(
             js_name = "asyncOptions",
             unchecked_optional_param_type = "AsyncOptions | null"
         )]
         async_options: JsValue,
-    ) -> Promise {
+    ) -> Result<Promise, JsValue> {
         let (handle, field) = (self.share(), field.share());
         later(|| {
+            let levels = array_args::f64_array(levels, "levels")?;
             let signal = Signal::read(async_options)?.unless_aborted()?;
             let options: ContourOptions = strict_options(options)?;
             Ok((signal, move || {
