@@ -132,7 +132,20 @@ suite("an ICON grid in the file page's words (#1987)", () => {
     });
     assert.strictEqual(gridPublishedAt("ICON-EU")?.clat, "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/CLAT/");
     assert.strictEqual(gridPublishedAt("ICON")?.clon, "https://opendata.dwd.de/weather/nwp/v1/m/icon/p/CLON/");
+    assert.strictEqual(gridPublishedAt("ICON-ART-EU")?.clat, "https://opendata.dwd.de/weather/nwp/v1/m/icon-art-eu/p/CLAT/");
+    assert.strictEqual(gridPublishedAt("ICON-EU-EPS")?.clon, "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu-eps/p/CLON/");
     assert.strictEqual(gridPublishedAt(null), null);
     assert.strictEqual(gridPublishedAt("../x"), null);
+    assert.strictEqual(gridPublishedAt(""), null);
+  });
+
+  test("a grid two models share is named by both and found in the first one's folder (#2209)", () => {
+    const shared = { numberOfGridUsed: 39, model: "ICON-EPS, ICON-ART" };
+    assert.strictEqual(unstructuredGridName(shared), "grid 39 (ICON-EPS, ICON-ART)");
+    assert.deepStrictEqual(gridPublishedAt(shared.model), {
+      clat: "https://opendata.dwd.de/weather/nwp/v1/m/icon-eps/p/CLAT/",
+      clon: "https://opendata.dwd.de/weather/nwp/v1/m/icon-eps/p/CLON/",
+    });
+    assert.strictEqual(gridPublishedAt("../x, ICON"), null);
   });
 });

@@ -132,21 +132,44 @@ pub(super) fn info(centre: u16, gds: &GridDefinitionSection) -> Option<Unstructu
         number_of_grid_used: grid.number_of_grid_used(),
         number_of_grid_in_reference: grid.number_of_grid_in_reference(),
         points: grid.points(),
-        model: model(centre, grid.number_of_grid_used()).map(str::to_string),
+        model: model(centre, &grid).map(str::to_string),
     })
 }
 
-/// The model DWD runs on its grid `number`, from the grid numbers the
-/// scoping of #419 read off DWD's open data (ADR-0019 D2). For display only:
-/// DWD regridded ICON-EU in 2026, so a number can be reused, and nothing is
-/// matched on this.
-fn model(centre: u16, number: u32) -> Option<&'static str> {
-    match (centre, number) {
-        (CENTRE_DWD, 47) => Some("ICON-D2"),
-        (CENTRE_DWD, 62) => Some("ICON-EU"),
-        (CENTRE_DWD, 26) => Some("ICON"),
-        _ => None,
+/// The ICON grids DWD's open data publishes on template 3.101: the grid
+/// number, its cell count, and the models DWD runs on it, each named as its
+/// folder under `https://opendata.dwd.de/weather/nwp/v1/m/` is, uppercased.
+/// Read from section 3 of one CLAT in each model's folder on 2026-12-17
+/// (#2209): every one is center 78, reference 1. ICON-D2's ensemble and
+/// rapid-update runs (`icon-d2-eps`, `icon-d2-ruc`) are on grid 47 too, and
+/// ICON-EPS and ICON-ART share grid 39, with the same UUID.
+const DWD_GRIDS: [(u32, u32, &str); 6] = [
+    (26, 2_949_120, "ICON"),
+    (39, 1_310_720, "ICON-EPS, ICON-ART"),
+    (47, 542_040, "ICON-D2"),
+    (61, 1_013_404, "ICON-ART-EU"),
+    (62, 768_608, "ICON-EU"),
+    (63, 342_428, "ICON-EU-EPS"),
+];
+
+/// The models the originating center runs on `grid`, where this build knows
+/// them (ADR-0019 D2). For display only: DWD regridded ICON-EU in 2026, so a
+/// number can be reused, and nothing is matched on this. A field on the cell
+/// centers (reference 1) is named only when its point count is the grid's
+/// cell count, so a reused number on another grid is not given the old name;
+/// another of a grid's point sets, such as its edges, has a count of its own
+/// and is named by the number.
+fn model(centre: u16, grid: &UnstructuredGrid) -> Option<&'static str> {
+    if centre != CENTRE_DWD {
+        return None;
     }
+    DWD_GRIDS
+        .iter()
+        .find(|(number, cells, _)| {
+            *number == grid.number_of_grid_used()
+                && (grid.number_of_grid_in_reference() != 1 || *cells == grid.points())
+        })
+        .map(|(_, _, name)| *name)
 }
 
 /// The coordinate message `msg` is, when it is one this release reads: a
@@ -672,6 +695,11 @@ impl Session {
     /// A grid with one half stays [`Placement::GridUnresolved`] until the
     /// other arrives, from a later call or from the session's own file.
     ///
+    /// A point that either half masks, or gives a `NaN` (as IEEE packing, or
+    /// a grid file's variable with no fill value, can), has no position: the
+    /// field's value there is never drawn, and the other points keep their
+    /// places (#2211).
+    ///
     /// Every set of coordinates must match a field already in this session on
     /// all four numbers of the grid key: `uuidOfHGrid`, `numberOfGridUsed`,
     /// `numberOfGridInReference` and the point count (D3). Once both halves
@@ -711,8 +739,8 @@ impl Session {
     /// UUID, its `number_of_grid_used` no grid number, its `clat` and `clon`
     /// not one value for each cell of one dimension, their units missing or
     /// neither radians nor degrees; when a coordinate
-    /// does not give one finite position a point, or gives a latitude past a
-    /// pole or a longitude more than a full turn from the prime meridian;
+    /// gives a point a latitude past a pole or a longitude more than a full
+    /// turn (360°) from the prime meridian, an infinite one included;
     /// and when the grid's two halves, once these bytes complete it, place
     /// nothing: no point has both, or the points all share their places.
     pub fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), Error> {
@@ -741,8 +769,9 @@ impl Session {
     /// attribute is 78 (ADR-0019 D3). The values are read with their CF
     /// `scale_factor`, `add_offset` and fill applied, in the units their
     /// `units` attribute names, radians as the ICON files store them or
-    /// degrees; a cell either leaves out has no position, as a masked point
-    /// of a CLAT or CLON message has none.
+    /// degrees; a cell either leaves out, or gives a `NaN` that is not its
+    /// fill value, has no position, as a masked point of a CLAT or CLON
+    /// message has none.
     ///
     /// The grid file states its centers exactly, where DWD's CLAT and CLON
     /// messages pack them at 16 bits; the two agree to within that packing.

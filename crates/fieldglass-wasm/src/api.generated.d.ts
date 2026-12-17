@@ -4171,10 +4171,16 @@ export interface UnstructuredGridInfo {
   points: number;
   /**
    * The model the originating center runs on this grid, where this
-   * build knows it: for DWD (center 78), `ICON-D2` for grid 47,
-   * `ICON-EU` for 62 and `ICON` for the global grid 26. `None` for any
-   * other center or grid number. Worded for display: a center can
-   * renumber its grids, so nothing is matched on it.
+   * build knows it, and `None` where it does not. The grids a build
+   * knows may grow in any release, so a grid that is `None` today may
+   * be named later. This one knows the six ICON grids DWD (center 78)
+   * publishes in its open data: `ICON` for the global grid 26,
+   * `ICON-EPS, ICON-ART` for 39, which the two models share,
+   * `ICON-D2` for 47, `ICON-ART-EU` for 61, `ICON-EU` for 62 and
+   * `ICON-EU-EPS` for 63. On the cell centers (reference 1) it names
+   * a grid only when the point count is that grid's cell count.
+   * Worded for display: a center can renumber its grids, so nothing
+   * is matched on it.
    */
   model: string | null;
 }
