@@ -4,7 +4,7 @@
 //! every target here draws through one: the warp sizes its raster from the
 //! source grid, and the overlays project through the same target. So the
 //! points are drawn over a **backdrop**, a regular lat/lon grid around them
-//! with no values ([`points_backdrop`]). It decides the raster and the window
+//! with no values ([`backdrop_params`]). It decides the raster and the window
 //! as a field's grid would, and nothing of it is painted. The points then go
 //! through the forward map an overlay goes through, so a station lands on the
 //! coastline the same call draws, and their colors through the same
@@ -97,22 +97,6 @@ impl PointsMap {
     }
 }
 
-/// The backdrop grid the points at `lat` and `lon` are drawn over: a regular
-/// lat/lon grid around every point that has a position, with a margin of a
-/// tenth of their extent (at least 1°), and the whole globe when there is no
-/// such point or they span more than half of it. Its longer side has 720
-/// cells.
-///
-/// A point has a position when its latitude is within ±90 and its longitude
-/// is finite, as `Session::points` gives only such points. The others are
-/// left out of the window. Longitudes are taken modulo 360, and the window
-/// crosses the antimeridian when that makes it narrower, so stations either
-/// side of 180° get one map rather than one around the world.
-#[must_use]
-pub fn points_backdrop(lat: &[f64], lon: &[f64]) -> GridGeometry {
-    GridGeometry::LatLon(backdrop_params(lat, lon, 90.0))
-}
-
 /// The latitude a backdrop for `options`' target frames stations up to.
 /// Web Mercator draws no latitude past ±85.0511°, so its window is framed as
 /// if a station beyond were at ±85°: the map is drawn around the band
@@ -130,7 +114,22 @@ fn lat_limit(options: &RenderOptions) -> f64 {
 /// the window's margin to reach into it.
 const MERCATOR_FRAME_LAT: f64 = 85.0;
 
-/// [`points_backdrop`]'s grid.
+/// The backdrop grid the points at `lat` and `lon` are drawn over: a regular
+/// lat/lon grid around every point that has a position, with a margin of a
+/// tenth of their extent (at least 1°) on each side, widened if needed so it
+/// is no flatter than 2 to 1 either way. It is the whole globe when there is
+/// no such point, or when that window spans 180° of longitude or more, so
+/// points spread over about 150° already get the globe. Its longer side has
+/// 720 cells.
+///
+/// A point has a position when its latitude is within ±90 and its longitude
+/// is finite, as `Session::points` gives only such points. The others are
+/// left out of the window. Longitudes are taken modulo 360, and the window
+/// crosses the antimeridian when that makes it narrower, so stations either
+/// side of 180° get one map rather than one around the world.
+///
+/// Latitudes are framed as if clamped to ±`lat_limit` ([`lat_limit`]), so on
+/// Web Mercator the window stops at ±85° plus its margin.
 fn backdrop_params(lat: &[f64], lon: &[f64], lat_limit: f64) -> LatLonParams {
     let Some(st) = Stations::of(lat, lon) else {
         return global();
@@ -272,7 +271,7 @@ impl Stations {
 fn backdrop_source(geometry: &GridGeometry) -> Source<'_> {
     let (ni, nj) = match geometry {
         GridGeometry::LatLon(p) => (p.ni, p.nj),
-        // `points_backdrop` makes only a lat/lon grid.
+        // `backdrop_params` makes only a lat/lon grid.
         _ => (0, 0),
     };
     Source {
@@ -335,9 +334,10 @@ fn same_length(lat: &[f64], lon: &[f64], values: usize) -> Result<(), Error> {
 }
 
 /// Draw points at `lat` and `lon` colored by `values` (`None` for no value),
-/// onto the target `options` names, over [`points_backdrop`]. A globe, a
-/// polar view or a world map given no center or preset is centered on the
-/// points.
+/// onto the target `options` names, over a lat/lon backdrop around them. On
+/// Web Mercator the backdrop is framed as if no station were past ±85°, and
+/// a station beyond that is outside the view. A globe, a polar view or a
+/// world map given no center or preset is centered on the points.
 ///
 /// The color range is [`color_range`](crate::color_range) over the present
 /// values, with the manual ends, center and scale `options` gives, and each

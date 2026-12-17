@@ -14,13 +14,7 @@
 use fieldglass_core::bytes::ByteSource;
 #[cfg(feature = "zarr")]
 use fieldglass_core::bytes::ObjectSource;
-#[cfg(any(
-    feature = "grib1",
-    feature = "grib2",
-    feature = "netcdf",
-    feature = "geotiff",
-    feature = "bufr"
-))]
+#[cfg(any(feature = "grib1", feature = "grib2"))]
 use fieldglass_core::bytes::read_head;
 #[cfg(any(feature = "grib1", feature = "grib2"))]
 use fieldglass_core::units::normalize_table_units;
@@ -1096,30 +1090,20 @@ fn build_field(
     }
 }
 
-/// Enough for [`detect_from_bytes`] to tell a GRIB or BUFR edition (`"GRIB"` or
-/// `"BUFR"` plus the edition octet), a TIFF header (four bytes) or a classic
-/// NetCDF file (`"CDF"` plus the version byte).
-/// Opening from a source reads this much and not the file (#709). A NetCDF-4
-/// file with a userblock has its HDF5 signature further in (#936), so
-/// `Session::open_source` looks for it at the offsets it may sit at when this
-/// prefix finds nothing.
-#[cfg(any(
-    feature = "grib1",
-    feature = "grib2",
-    feature = "netcdf",
-    feature = "geotiff",
-    feature = "bufr"
-))]
+/// Enough for [`detect_from_bytes`] to tell a GRIB edition (`"GRIB"` plus
+/// the edition octet): what [`Session::open_message_at`] reads at its offset,
+/// and not the file (#709).
+#[cfg(any(feature = "grib1", feature = "grib2"))]
 const DETECT_PREFIX: usize = 8;
 
 /// The container `source` holds, from its first bytes: what
 /// [`Session::open_source`] and `Session::attach_grid_source` open by.
 ///
-/// Eight bytes is everything `detect_from_bytes` needs for a GRIB edition or
-/// a classic NetCDF version. `read_head` rather than a fixed read, so a
-/// source shorter than that says "no container" instead of "short read". An
-/// HDF5 signature after a userblock (#936) is past the prefix. Its offsets
-/// are a fixed handful, so this is a few small reads, not a scan.
+/// `fieldglass_core::detect_from_source`: the answer `detect_from_bytes`
+/// gives on the first `DETECT_WINDOW` bytes, read as eight bytes, the HDF5
+/// signature's few offsets (#936), and the whole window only when those eight
+/// bytes may start WMO bulletin framing (#1998). A source shorter than eight
+/// bytes says "no container" instead of "short read".
 #[cfg(any(
     feature = "grib1",
     feature = "grib2",
@@ -1128,13 +1112,7 @@ const DETECT_PREFIX: usize = 8;
     feature = "bufr"
 ))]
 fn detect_source(source: &Bytes) -> Result<CoreFormat, Error> {
-    let head = read_head(source, 0, DETECT_PREFIX)?;
-    let format = detect_from_bytes(&head);
-    drop(head);
-    if format == CoreFormat::Unknown && fieldglass_core::find_hdf5_signature(source)?.is_some() {
-        return Ok(CoreFormat::NetCdf);
-    }
-    Ok(format)
+    Ok(fieldglass_core::detect_from_source(source)?)
 }
 
 /// One slice's placement: the grid, its storage order, and its raster shape.
@@ -3312,7 +3290,11 @@ impl Session {
     /// The format is detected from the first eight bytes, which is all
     /// [`detect_from_bytes`] needs to tell a GRIB edition or a classic NetCDF
     /// file; an HDF5 signature after a userblock is looked for at the few
-    /// offsets it may sit at. Opening costs those small reads and not the file.
+    /// offsets it may sit at. Only when none of those match, and the eight
+    /// bytes may start WMO bulletin framing, are the first
+    /// [`DETECT_WINDOW`](fieldglass_core::DETECT_WINDOW) bytes read, for a
+    /// GRIB or BUFR message behind a bulletin heading. Opening costs those
+    /// small reads and not the file.
     ///
     /// # Files, not stores
     ///

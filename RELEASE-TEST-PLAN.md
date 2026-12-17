@@ -2228,8 +2228,8 @@ reader.
 **`F: crates/fieldglass-bufr/tests/fixtures/synop_compressed.bufr`**, one
 compressed message of 13 SYNOP stations;
 **`ecmwf_tc_tracks.bufr`**, 11 cyclone tracks; **`dwd_temp.bufr`**, a DWD
-sounding (it starts with a bulletin heading, so copy it from its first
-`BUFR`, for example with `tail -c +NN`).
+sounding; **`dwd_synop.bufr`**, DWD's SYNOP bulletin file, which starts with
+WMO bulletin headings before its first `BUFR`.
 
 - [ ] **priority** **It opens by double-click.** Open
       `synop_compressed.bufr` from the Explorer. It opens without *Open
@@ -2239,9 +2239,12 @@ sounding (it starts with a bulletin heading, so copy it from its first
       or an `Unknown` page.
 - [ ] **The table.** Press *Subset 5*. The table shows descriptor, name,
       value, unit and meaning, and a code figure such as station type shows
-      its meaning. Open `dwd_temp.bufr` (from its first message): the
-      sounding's levels show as a replication row with numbered repetitions
-      under it, indented.
+      its meaning. Open `dwd_temp.bufr`: the sounding's levels show as a
+      replication row with numbered repetitions under it, indented.
+- [ ] **A file with bulletin headings.** Open `dwd_synop.bufr` as it is,
+      without cutting the headings off (#1998). It opens on the `BUFR` page
+      with 7 messages, *Message 0* first, and no refusal. Failure looks like
+      an `Unknown` page or VS Code's binary-file warning.
 - [ ] **The map.** Pick *Temperature/air temperature (K) · 0 12 101 #1*.
       The dots sit over Germany and its neighbors with coastlines and
       borders drawn, colored over 269.85 K to 282.65 K on the color bar.
