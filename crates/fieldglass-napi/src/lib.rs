@@ -1387,16 +1387,31 @@ pub struct ProjectedVectors {
     pub pairing: String,
     /// The frame the components were drawn in (#1048): the one the pair
     /// states, a GRIB message by its flag and a variable by its
-    /// `standard_name`, or the one asked for. What a host says beside arrows
-    /// it rotated to true north.
+    /// `standard_name` or `GRIB_uvRelativeToGrid`, the one WRF writes its
+    /// winds in, east and north when nothing states one, or the one asked
+    /// for (#2199). What a host says beside arrows it rotated to true north.
     #[napi(ts_type = "ComponentFrame")]
     pub component_frame: String,
+    /// What the pair's own frame rests on, whatever was asked for (#2199),
+    /// `fieldglass::FrameBasis`: `"stated"` when the file states it,
+    /// `"convention"` when WRF's convention gives it, `"repaired"` when an
+    /// attribute that states it disagrees with another or can't be read, and
+    /// `"unstated"` when nothing does. A host offers a choice of frame for
+    /// anything but `"stated"`.
+    #[napi(ts_type = "\"stated\" | \"convention\" | \"repaired\" | \"unstated\"")]
+    pub frame_basis: String,
+    /// What to say beside the arrows about their frame, when the file does
+    /// not plainly state it and the two frames draw different arrows on this
+    /// grid: `fieldglass::VectorFrame::note_on`. `null` otherwise.
+    pub frame_note: Option<String>,
 }
 
 impl ProjectedVectors {
     fn from_arrows(
         a: fieldglass::render::VectorArrows,
         pairing: fieldglass::VectorPairing,
+        frame: &fieldglass::VectorFrame,
+        geometry: &GridGeometry,
     ) -> Self {
         Self {
             xy: a.runs.xy.into(),
@@ -1405,6 +1420,8 @@ impl ProjectedVectors {
             reference_length: a.reference_length,
             pairing: pairing.as_str().to_string(),
             component_frame: a.component_frame.as_str().to_string(),
+            frame_basis: frame.basis().as_str().to_string(),
+            frame_note: frame.note_on(geometry).map(str::to_string),
         }
     }
 }
@@ -1744,24 +1761,6 @@ impl MessageStream {
         index: u32,
     ) -> Result<Option<fieldglass::SpectralTruncation>, RenderError> {
         Ok(self.session.message(index).into_refusal()?.truncation)
-    }
-
-    /// The frame a u/v pair's components are in, for `project_vectors` (#805):
-    /// along the grid's axes or east and north.
-    ///
-    /// Each message states its own (GRIB1 GDS octet 17, GRIB2 Flag Table 3.3,
-    /// bit 5); `fieldglass::component_frame` refuses a pair whose two differ
-    /// and otherwise resolves `requested` against them.
-    fn component_frame(
-        &self,
-        u: u32,
-        v: u32,
-        requested: Option<fieldglass::ComponentFrame>,
-    ) -> Result<fieldglass::ComponentFrame, RenderError> {
-        let stated = |i: u32| -> Result<Option<fieldglass::ComponentFrame>, RenderError> {
-            Ok(self.session.message(i).into_refusal()?.component_frame())
-        };
-        fieldglass::component_frame(stated(u)?, stated(v)?, requested).into_refusal()
     }
 
     /// Message `index`'s parameter name and units, which label a zonal mean.
@@ -2295,9 +2294,14 @@ impl<B> GribFile<B> {
             let placed_over = self.stream.placed(over)?;
             fieldglass::aligned(&placed_over.source(), &placed_u.source()).into_refusal()?;
         }
-        let component_frame =
-            self.stream
-                .component_frame(message_index_u, message_index_v, component_frame)?;
+        // Each message states its own frame (GRIB1 GDS octet 17, GRIB2 Flag
+        // Table 3.3, bit 5); a pair whose two differ is refused (#805), and
+        // one that states none says so (#2199).
+        let frame = self
+            .stream
+            .session
+            .vector_frame(message_index_u, message_index_v, component_frame)
+            .into_refusal()?;
         let pairing = self
             .stream
             .session
@@ -2309,9 +2313,9 @@ impl<B> GribFile<B> {
             (&placed_v, v.as_ref()),
             &options,
             spacing,
-            component_frame,
+            frame.frame(),
         )
-        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing))
+        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing, &frame, &placed_u.geometry))
     }
 
     /// Read the field under a rendered pixel (#172): the point-probe readout.
@@ -3264,21 +3268,15 @@ impl ZarrStore {
             let placed = self.place(over.variable, over.y_dim, over.x_dim)?;
             fieldglass::aligned(&placed.source(), &su.placed.source()).into_refusal()?;
         }
-        // Each variable's frame is the one its `standard_name` states: along
-        // the grid's axes for `x_wind` and its kind, east and north for
-        // `eastward_wind` (#1048). A pair that states two is refused, as a
-        // GRIB pair whose flags differ is (#805).
-        let variables = self.session.variables();
-        let stated = |index: u32| {
-            variables
-                .iter()
-                .find(|var| var.index == index)
-                .and_then(|var| var.standard_name.as_deref())
-                .and_then(fieldglass::ComponentFrame::of_standard_name)
-        };
-        let component_frame =
-            fieldglass::component_frame(stated(u.variable), stated(v.variable), component_frame)
-                .into_refusal()?;
+        // Each variable's frame is the one its `standard_name` or its
+        // `GRIB_uvRelativeToGrid` states (#1048, #2199), WRF's along the
+        // model grid where neither does, and east and north otherwise. A
+        // pair that states two is refused, as a GRIB pair whose flags differ
+        // is (#805).
+        let frame = self
+            .session
+            .vector_frame(u.variable, v.variable, component_frame)
+            .into_refusal()?;
         let pairing = self
             .session
             .vector_pairing(u.variable, v.variable)
@@ -3289,9 +3287,9 @@ impl ZarrStore {
             (&sv.placed, sv.values.as_slice()),
             &options,
             spacing,
-            component_frame,
+            frame.frame(),
         )
-        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing))
+        .map(|arrows| ProjectedVectors::from_arrows(arrows, pairing, &frame, &su.placed.geometry))
     }
 
     /// Sample the field under one output pixel.

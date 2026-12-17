@@ -316,6 +316,18 @@ const CLASSIFICATION: &[(&str, Class, &str)] = &[
     // --- align.rs: which way a vector's components run, sent by name (#1075).
     ("ComponentFrame", Class::Wire, ""),
     (
+        "FrameBasis",
+        Class::Engine,
+        "what a pair's frame rests on, read in Rust; a host writes it by \
+         `as_str` as the addon's `frameBasis` (#2199)",
+    ),
+    (
+        "VectorFrame",
+        Class::Engine,
+        "`Session::vector_frame`'s answer, read in Rust through its methods; \
+         a host takes the frame, basis and note out of it (#2199)",
+    ),
+    (
         "ColormapChoice",
         Class::Engine,
         "a colormap by name or table, for a Rust caller's `with_colormap`; a \
