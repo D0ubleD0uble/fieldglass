@@ -942,6 +942,17 @@ file places against those CLAT and CLON, to within one 16-bit step.
 | `icon_synthetic_grid_other_count.nc` | One more cell | 10368 | `b545c0695351bd6201757930c237c0d705c74ced5abd03d55b41d8ce645568ab` |
 | `icon_synthetic_grid_no_clon.nc` | No `clon` | 6996 | `1ff51fed4c00a67aceadb99b17f69b0ba8689da135915ac71c2de55cfa3e14c1` |
 | `icon_synthetic_grid_ecmwf.nc` | `centre` 98 (ECMWF) | 10344 | `e134d1ba1604e873a42847c24212810ffcf66b34b4eeac9f65aa616225a4bc61` |
+| `icon_grid_declares_64mi_cells.nc` | Crafted: 64 Mi cells, one chunk of each center written | 28678 | `385d635722379cbdaa94bf56e4450c9df1bbbe1b91a4ef01a8895da37563e739` |
+| `icon_grid_4_by_4_places.nc` | Crafted: 4096 cells in 16 places | 15305 | `a3b40038649594280b93f7f08b83d1a762ac5f2e851d4e5f554069afbfd64ba3` |
+
+The two crafted files (#2206) are NetCDF-4, written by the same script, with
+ICON-D2's grid key (UUID `c6b12daa-91ad-6404-5b26-c1b6452a2a20`, grid 47) so
+DWD's T_2M matches them once its §3 point count is changed. Their `clat` and
+`clon` are chunked and deflated. The first declares 64 Mi cells in chunks of
+1 Mi and writes only the first chunk of each, one constant, so it stores far
+less than one bit a cell. The second gives 4096 cells one of four latitudes
+and one of four longitudes each, drawn with a fixed seed, about 1.5 kB a
+center.
 
 The positions and values are synthetic. The GRIB2 headers kept are DWD's
 data: CC BY 4.0, "Source: Deutscher Wetterdienst". Modified as described.
