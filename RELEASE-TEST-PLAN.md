@@ -2774,6 +2774,14 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   renders the masked reduced 10° lat/lon fixture over the budget and checks
   its `maskedPixels` and RGBA against a draw off a kept plan. Section 33's
   swatch checks cover the ordinary path.
+- **#2276, a numeric array argument the browser module can't allocate.**
+  Nothing to see: the refusal is an `invalid_option` error in place of a
+  WebAssembly trap, for a value no page passes by accident.
+  `crates/fieldglass-wasm/tests/node/conformance.mjs` ("numeric array
+  arguments") passes hostile lengths and non-arrays to `contours`,
+  `contoursLonLat`, their twins, `open`, `validateGrib2`,
+  `decodeDisplayPrefix` and `attachGrid`, then checks every accepted form
+  still answers the same; `tests/node/fetchplan.mjs` does `verifyEnvelope`.
 
 ## Recording the outcome
 

@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { getEventListeners } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
+import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1385,6 +1386,186 @@ let combinedCount = 0;
   } finally {
     grib.free();
     netcdf.free();
+  }
+  if (lines.length) {
+    failures += 1;
+    console.error(`FAIL ${current}`);
+    for (const line of lines) console.error(`       ${line}`);
+  }
+}
+
+// The numeric array arguments (#2276): `levels` and every `bytes`. Each is
+// read by this binding rather than by wasm-bindgen's glue, which allocated
+// whatever `length` the value claimed and trapped with `unreachable` on
+// `{ length: -1 }` or `{ length: 1e12 }`. A length that is no whole number of
+// elements, one linear memory cannot hold, or a value that is no array, is
+// refused with `invalid_option`: thrown by the synchronous call, rejected by
+// its twin with the same error. The module answers as before afterwards, and
+// every array the glue read (a plain array, another typed array, an
+// array-like, a typed array from another realm) still reads the same.
+{
+  current = 'numeric array arguments (#2276)';
+  const lines = [];
+  const read = (path) => new Uint8Array(readFileSync(join(repoRoot, path)));
+  const gribBytes = read('crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2');
+  const grib = wasm.open(gribBytes);
+  const thrownBy = (call) => {
+    try {
+      call();
+    } catch (e) {
+      return e;
+    }
+    return undefined;
+  };
+  const hostile = [
+    ['{ length: -1 }', { length: -1 }],
+    ['{ length: 1e12 }', { length: 1e12 }],
+    ['{ length: 2 ** 31 }', { length: 2 ** 31 }],
+    ['{ length: 2 ** 32 }', { length: 2 ** 32 }],
+    ['{ length: 2 ** 53 }', { length: 2 ** 53 }],
+    ['{ length: 1.5 }', { length: 1.5 }],
+    ['{ length: NaN }', { length: NaN }],
+    ['{ length: "3" }', { length: '3' }],
+    ['a length that throws', { get length() { throw new Error('no length'); } }],
+    ['an element that throws', { length: 1, get 0() { throw new Error('no element'); } }],
+    ['a number', 5],
+    ['a string', '280'],
+    ['null', null],
+    ['undefined', undefined],
+    ['a Set', new Set([280])],
+    ['a DataView', new DataView(new ArrayBuffer(8))],
+    ['a BigInt64Array', new BigInt64Array(1)],
+  ];
+  const refusedLike = (e) => e?.name === 'FieldglassError' && e.code === 'invalid_option';
+  try {
+    const field = grib.decode(0);
+    const levels = Float64Array.of(270, 280, 290);
+    const want = {
+      contours: JSON.stringify(grib.contours(field, levels)),
+      contoursLonLat: JSON.stringify(grib.contoursLonLat(field, levels)),
+    };
+    for (const [label, bad] of hostile) {
+      for (const name of ['contours', 'contoursLonLat']) {
+        const sync = thrownBy(() => grib[name](field, bad));
+        if (!refusedLike(sync)) {
+          lines.push(`${name}(${label}) threw ${sync?.name} ${sync?.code} ${sync?.message}, not invalid_option`);
+        }
+        let promise;
+        const threw = thrownBy(() => (promise = grib[`${name}Async`](field, bad)));
+        if (threw !== undefined) {
+          lines.push(`${name}Async(${label}) threw ${threw?.name} ${threw?.message} rather than rejected`);
+          continue;
+        }
+        let err;
+        try {
+          await promise;
+        } catch (e) {
+          err = e;
+        }
+        if (!refusedLike(err) || err.message !== sync?.message) {
+          lines.push(`${name}Async(${label}) rejected with ${err?.code} ${err?.message}, not what ${name} threw`);
+        }
+      }
+    }
+    // An element whose getter calls back into the module and grows its
+    // memory: `set` would then drop the elements after it in silence.
+    {
+      const growing = {
+        length: 3,
+        0: 270,
+        get 1() {
+          thrownBy(() => wasm.open(new Uint8Array(256 << 20)));
+          return 280;
+        },
+        2: 290,
+      };
+      const e = thrownBy(() => grib.contours(field, growing));
+      if (!refusedLike(e)) lines.push(`contours over a getter that grows memory: ${e?.code ?? 'answered'}`);
+    }
+    // The refusal says what was wrong with the value.
+    {
+      const e = thrownBy(() => grib.contours(field, 5));
+      if (!/must be an array or a typed array, not number/.test(e?.message)) lines.push(`contours(field, 5) said: ${e?.message}`);
+    }
+    // `levels` is read first, as the glue read it: before the signal.
+    {
+      let err;
+      try {
+        await grib.contoursAsync(field, { length: -1 }, null, { signal: AbortSignal.abort('stop') });
+      } catch (e) {
+        err = e;
+      }
+      if (!refusedLike(err)) lines.push(`contoursAsync({ length: -1 }) on an aborted signal: ${err?.code ?? String(err)}`);
+    }
+    // Still answering, and every array the glue took still reads the same.
+    const other = vm.runInNewContext('Float64Array.of(270, 280, 290)');
+    for (const [label, same] of [
+      ['the same Float64Array', levels],
+      ['a plain array', [270, 280, 290]],
+      ['a Float32Array', Float32Array.of(270, 280, 290)],
+      ['an array-like', { 0: 270, 1: 280, 2: 290, length: 3 }],
+      ['a Float64Array from another realm', other],
+      // `set` copies a typed array's own elements, whatever `length` says.
+      ['a Float64Array whose length getter lies', new (class extends Float64Array {
+        get length() { return -1; }
+      })([270, 280, 290])],
+    ]) {
+      for (const name of ['contours', 'contoursLonLat']) {
+        const got = thrownBy(() => {
+          if (JSON.stringify(grib[name](field, same)) !== want[name]) throw new Error('answered differently');
+        });
+        if (got !== undefined) lines.push(`${name}(${label}) after the refusals: ${got?.message}`);
+        const twin = JSON.stringify(await grib[`${name}Async`](field, same));
+        if (twin !== want[name]) lines.push(`${name}Async(${label}) after the refusals answered differently`);
+      }
+    }
+    // An empty array still asks for the levels the color range chooses.
+    if (grib.contours(field, []).length === 0) lines.push('contours(field, []) chose no levels');
+    field.free();
+
+    // Every `bytes`: the same refusals, then the same answers.
+    const byteCalls = [
+      ['open', (b) => wasm.open(b)],
+      ['validateGrib2', (b) => wasm.validateGrib2(b)],
+      ['decodeDisplayPrefix', (b) => wasm.decodeDisplayPrefix(b)],
+      ['attachGrid', (b) => grib.attachGrid(b)],
+    ];
+    for (const [label, bad] of hostile) {
+      for (const [name, call] of byteCalls) {
+        const e = thrownBy(() => call(bad));
+        if (!refusedLike(e)) lines.push(`${name}(${label}) threw ${e?.name} ${e?.code} ${e?.message}, not invalid_option`);
+      }
+    }
+    const fieldOf = (handle) => {
+      const f = handle.decode(0);
+      const seen = JSON.stringify([f.ni(), f.nj(), Array.from(f.values())]);
+      f.free();
+      return seen;
+    };
+    const opened = fieldOf(grib);
+    for (const [label, same] of [
+      ['a Uint8Array', gribBytes],
+      ['a Buffer', readFileSync(join(repoRoot, 'crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2'))],
+      ['a plain array', Array.from(gribBytes)],
+      ['a Uint8Array from another realm', vm.runInNewContext('(b) => new Uint8Array(b)')(Array.from(gribBytes))],
+    ]) {
+      const handle = thrownBy(() => {
+        const h = wasm.open(same);
+        try {
+          if (fieldOf(h) !== opened) throw new Error('decoded differently');
+        } finally {
+          h.free();
+        }
+      });
+      if (handle !== undefined) lines.push(`open(${label}) after the refusals: ${handle?.message}`);
+    }
+    if (wasm.validateGrib2(Array.from(gribBytes)).length !== wasm.validateGrib2(gribBytes).length) {
+      lines.push('validateGrib2(a plain array) found differently');
+    }
+  } catch (e) {
+    lines.push(`threw ${e?.stack ?? e}`);
+  } finally {
+    grib.free();
   }
   if (lines.length) {
     failures += 1;

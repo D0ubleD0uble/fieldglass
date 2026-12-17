@@ -127,6 +127,18 @@ check(
 const bytes = new Uint8Array(committed(recording.envelope.path));
 check('the envelope holds, and states the length', wasm.verifyEnvelope(item, bytes) === 210);
 
+// `bytes` whose length no memory can hold, or that are no array, are refused
+// with `invalid_option` rather than trapping the module (#2276), and the
+// module answers as before afterwards.
+for (const [label, bad] of [
+  ['{ length: -1 }', { length: -1 }],
+  ['{ length: 1e12 }', { length: 1e12 }],
+  ['a number', 5],
+]) {
+  check(`verifyEnvelope(item, ${label}) is invalid_option`, codeOf(() => wasm.verifyEnvelope(item, bad)) === 'invalid_option');
+}
+check('the envelope still holds after them', wasm.verifyEnvelope(item, bytes) === 210);
+
 // The bytes the plan promised, opened: RH, zero everywhere (eccodes 2.34.1).
 const handle = wasm.open(bytes);
 const info = handle.message(0);

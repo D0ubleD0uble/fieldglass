@@ -41,7 +41,7 @@ use fieldglass::{
 };
 
 use crate::{
-    Handle, WasmDisplayField, WasmField, full_stats_from_js, read_orientation, request,
+    Handle, WasmDisplayField, WasmField, array_args, full_stats_from_js, read_orientation, request,
     strict_options, throw,
 };
 
@@ -404,7 +404,7 @@ impl Handle {
     pub fn contours_async(
         &self,
         field: &WasmField,
-        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: Vec<f64>,
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
         #[wasm_bindgen(
             js_name = "asyncOptions",
@@ -414,6 +414,7 @@ impl Handle {
     ) -> Promise {
         let (handle, field) = (self.share(), field.share());
         later(|| {
+            let levels = array_args::f64_array(&levels, "levels")?;
             let signal = Signal::read(async_options)?.unless_aborted()?;
             let options: ContourOptions = strict_options(options)?;
             Ok((signal, move || {
@@ -428,7 +429,7 @@ impl Handle {
     pub fn contours_lon_lat_async(
         &self,
         field: &WasmField,
-        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: Vec<f64>,
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
         #[wasm_bindgen(
             js_name = "asyncOptions",
@@ -438,6 +439,7 @@ impl Handle {
     ) -> Promise {
         let (handle, field) = (self.share(), field.share());
         later(|| {
+            let levels = array_args::f64_array(&levels, "levels")?;
             let signal = Signal::read(async_options)?.unless_aborted()?;
             let options: ContourOptions = strict_options(options)?;
             Ok((signal, move || {

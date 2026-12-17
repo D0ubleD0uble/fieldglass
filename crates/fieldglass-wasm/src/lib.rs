@@ -69,6 +69,7 @@ use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
+mod array_args;
 mod async_calls;
 
 #[cfg(feature = "fetchplan")]
@@ -426,9 +427,10 @@ fn closed(what: &str) -> JsValue {
 /// edition there. The Node addon's `validateGrib2`.
 #[wasm_bindgen(js_name = validateGrib2, unchecked_return_type = "Finding[]")]
 pub fn validate_grib2(
-    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
 ) -> Result<JsValue, JsValue> {
-    to_js(&fieldglass::validate_grib2(bytes.to_vec()).map_err(throw)?)
+    let bytes = array_args::byte_array(&bytes, "bytes")?;
+    to_js(&fieldglass::validate_grib2(bytes).map_err(throw)?)
 }
 
 /// Every rule a finding can cite, by `id`, each once: its title and the
@@ -634,22 +636,26 @@ impl Handle {
     }
 }
 
-// The `unchecked_param_type` on each numeric slice parameter (`open`,
-// `decodeDisplayPrefix`, `verifyEnvelope`, `contours`, `contoursLonLat`) keeps
-// the declared type the typed array it was. wasm-bindgen 0.2.130 declares such
-// a slice as `Uint8Array | number[]`, which the glue accepts, but the published
-// type does not widen (#1965), and `open` and `decodeDisplayPrefix` keep the
-// signature the Node addon shares (`tools/check_js_api.py`).
+// Each numeric array parameter (`open`, `validateGrib2`, `decodeDisplayPrefix`,
+// `attachGrid`, `verifyEnvelope`, `contours`, `contoursLonLat` and the two
+// contour twins) crosses as a `JsValue` and is read by `array_args`, which
+// refuses a length the module cannot allocate rather than trapping (#2276).
+// The `unchecked_param_type` keeps the declared type the typed array it was:
+// the published type does not widen (#1965), and `open` and
+// `decodeDisplayPrefix` keep the signature the Node addon shares
+// (`tools/check_js_api.py`).
 
 /// Open a container from its bytes. The format is detected from the bytes.
 ///
 /// The buffer is copied into linear memory; the caller may reuse or free its
-/// own immediately.
+/// own immediately. Throws `invalid_option` for `bytes` with no `length`
+/// that is a whole number, such as a number or `null`, or with a `length`
+/// memory can't hold (#2276).
 #[wasm_bindgen]
 pub fn open(
-    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
 ) -> Result<Handle, JsValue> {
-    let session = Session::open(bytes.to_vec()).map_err(throw)?;
+    let session = Session::open(array_args::byte_array(&bytes, "bytes")?).map_err(throw)?;
     Ok(Handle::new(session))
 }
 
@@ -680,11 +686,12 @@ pub fn open(
 /// Free the field when you are done.
 #[wasm_bindgen(js_name = decodeDisplayPrefix)]
 pub fn decode_display_prefix(
-    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "DisplayDecodeOptions | null")] options: JsValue,
 ) -> Result<WasmDisplayField, JsValue> {
+    let bytes = array_args::byte_array(&bytes, "bytes")?;
     let options: DisplayDecodeOptions = strict_options(options)?;
-    let field = Session::decode_display_prefix(bytes.to_vec(), &options).map_err(throw)?;
+    let field = Session::decode_display_prefix(bytes, &options).map_err(throw)?;
     Ok(WasmDisplayField::new(field))
 }
 
@@ -897,11 +904,13 @@ impl Handle {
     #[wasm_bindgen(js_name = attachGrid)]
     pub fn attach_grid(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<(), JsValue> {
+        // Read before the borrow: reading it runs the caller's JavaScript.
+        let bytes = array_args::byte_array(&bytes, "bytes")?;
         let mut session = self.session.borrow_mut();
         let session = session.as_mut().ok_or_else(|| closed("handle"))?;
-        session.attach_grid(bytes.to_vec()).map_err(throw)
+        session.attach_grid(bytes).map_err(throw)
     }
 
     /// Whether `u` and `v` are the two components of one vector, by the
@@ -1303,15 +1312,18 @@ impl Handle {
     /// center?, scale? }`, the range half of the options `render` takes, so
     /// pass the same values and the isolines follow the colors (#1155). A
     /// range `render` would refuse throws the same `invalid_option`, with
-    /// `e.rangeRefusal`.
+    /// `e.rangeRefusal`. `invalid_option` too for a `levels` with no `length`
+    /// that is a whole number, such as a number or `null`, or with a `length`
+    /// memory can't hold (#2276).
     #[wasm_bindgen(unchecked_return_type = "Isoline[]")]
     pub fn contours(
         &self,
         field: &WasmField,
-        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        self.contours_with(field, levels, &strict_options(options)?)
+        let levels = array_args::f64_array(&levels, "levels")?;
+        self.contours_with(field, &levels, &strict_options(options)?)
     }
 
     /// The isolines `contours` traces, at the same levels and for the same
@@ -1337,10 +1349,11 @@ impl Handle {
     pub fn contours_lon_lat(
         &self,
         field: &WasmField,
-        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: &[f64],
+        #[wasm_bindgen(unchecked_param_type = "Float64Array")] levels: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "ContourOptions | null")] options: JsValue,
     ) -> Result<JsValue, JsValue> {
-        self.contours_lon_lat_with(field, levels, &strict_options(options)?)
+        let levels = array_args::f64_array(&levels, "levels")?;
+        self.contours_lon_lat_with(field, &levels, &strict_options(options)?)
     }
 
     /// The field as an `R32F` texture wants it: transformed by the palette's
