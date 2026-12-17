@@ -1498,19 +1498,12 @@ fn wide_element_seed() -> Vec<u8> {
     .concat()
 }
 
-/// The committed fuzz seed is the one built above, and each of its data
-/// messages is refused.
+/// Each data message of the fuzz seed is refused. The test builds the seed
+/// rather than reading the corpus copies, because `fuzz/` is not in the
+/// published crate.
 #[test]
 fn the_wide_element_fuzz_seed_is_refused() {
     let seed = wide_element_seed();
-    assert_eq!(
-        include_bytes!("../fuzz/corpus/scan/wide_element.bufr").as_slice(),
-        seed
-    );
-    assert_eq!(
-        include_bytes!("../fuzz/corpus/decode/wide_element.bufr").as_slice(),
-        seed
-    );
     let reader = BufrReader::from_bytes(seed).unwrap();
     assert_eq!(reader.message_count(), 4);
     for (index, element) in [(1, 63000), (2, 31031), (3, 31001)] {
