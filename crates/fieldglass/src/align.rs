@@ -413,13 +413,23 @@ impl VectorFrame {
         names: (&str, &str),
         requested: Option<ComponentFrame>,
     ) -> Result<Self, Error> {
-        let stated = component_frame(u.stated, v.stated, None)?;
         let mut parts: Vec<String> = Vec::new();
         for (statement, name) in [(u, names.0), (v, names.1)] {
             if let Some(repair) = &statement.repair {
                 parts.push(format!("{name}: {repair}"));
             }
         }
+        // A refusal names what was not read, so a reader can tell a frame
+        // that differs from one an unreadable attribute left to another.
+        let stated = component_frame(u.stated, v.stated, None).map_err(|mut refused| {
+            if let Error::Unsupported { detail, .. } = &mut refused
+                && !parts.is_empty()
+            {
+                detail.push_str(". ");
+                detail.push_str(&parts.join(" "));
+            }
+            refused
+        })?;
         let repaired = !parts.is_empty();
         let (frame, basis) = if u.stated.is_some() || v.stated.is_some() {
             let basis = if repaired {
@@ -448,10 +458,7 @@ impl VectorFrame {
         };
         let frame = requested.unwrap_or(frame);
         if !parts.is_empty() {
-            parts.push(format!(
-                "The arrows are drawn {}.",
-                drawn(frame, requested.is_some())
-            ));
+            parts.push(drawn(frame, requested.is_some()).to_string());
         }
         Ok(Self {
             frame,
@@ -505,11 +512,15 @@ impl VectorFrame {
 /// How a note says which frame the arrows are drawn in.
 fn drawn(frame: ComponentFrame, requested: bool) -> &'static str {
     match (frame, requested) {
-        (ComponentFrame::EarthRelative, false) => "as east and north",
-        (ComponentFrame::GridRelative, false) => "along the grid's axes and rotated to true north",
-        (ComponentFrame::EarthRelative, true) => "as east and north, as asked",
+        (ComponentFrame::EarthRelative, false) => "The arrows are drawn as east and north.",
+        (ComponentFrame::GridRelative, false) => {
+            "u and v are read along the grid's axes and turned to true north."
+        }
+        (ComponentFrame::EarthRelative, true) => {
+            "The arrows are drawn as east and north, as asked."
+        }
         (ComponentFrame::GridRelative, true) => {
-            "along the grid's axes, as asked, and rotated to true north"
+            "u and v are read along the grid's axes, as asked, and turned to true north."
         }
     }
 }

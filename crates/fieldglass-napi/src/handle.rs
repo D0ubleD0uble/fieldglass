@@ -4786,9 +4786,7 @@ mod tests {
             let note = own.frame_note.clone().expect("a note");
             assert!(note.contains(said), "{note}");
             assert!(
-                note.ends_with(
-                    "The arrows are drawn along the grid's axes and rotated to true north."
-                ),
+                note.ends_with("u and v are read along the grid's axes and turned to true north."),
                 "{note}"
             );
             let grid = draw(Some("grid_relative"));

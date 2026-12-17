@@ -2735,6 +2735,9 @@ function takePickedMessage(p: PickedMessage) {
         ? String(p.vPartner)
         : (Array.from(v.options).find((o) => o.value !== String(p.index)) || { value: '' }).value;
       if (start !== '') v.value = start;
+      // A pair started afresh starts on its own frame, as one the user
+      // picks does (#2199).
+      clearFramePick();
       // The note follows the pair, so a pair started afresh takes its u's
       // frame until its arrows say (#1048).
       UV_GRID_RELATIVE = p.uvRelativeToGrid === true;
@@ -3935,6 +3938,13 @@ function vectorPairKey(): string {
 function pickedFrame(): 'earth_relative' | 'grid_relative' | undefined {
   const value = (document.getElementById('vector-frame') as HTMLSelectElement | null)?.value;
   return value === 'earth_relative' || value === 'grid_relative' ? value : undefined;
+}
+
+// Put the Components picker back on the frame the file gives, for a pair
+// other than the one it was picked for (#2199).
+function clearFramePick() {
+  const frame = document.getElementById('vector-frame') as HTMLSelectElement | null;
+  if (frame) frame.value = '';
 }
 
 // Whether the row offers a choice of frame (#2199): the arrows on screen
@@ -6718,7 +6728,8 @@ function restoreState() {
   const ownU = DATA.messageIndex !== null ? String(DATA.messageIndex) : undefined;
   const savedU = vectors.u !== undefined ? vectors.u : vectors.v !== undefined ? ownU : undefined;
   const lostU = restoreMessagePick('vector-field-u', savedU, vectors.u !== undefined ? vectors.uKey : undefined);
-  if (restoreMessagePick('vector-field-v', vectors.v, vectors.vKey) || lostU) {
+  const lostPair = restoreMessagePick('vector-field-v', vectors.v, vectors.vKey) || lostU;
+  if (lostPair) {
     setChk('overlay-vectors', false);
     dropped = true;
   } else {
@@ -6727,8 +6738,11 @@ function restoreState() {
   syncVectorFields();
   setVal('vector-spacing', vectors.spacing);
   // The frame picked for a pair whose file does not plainly state one
-  // (#2199). An answer that finds the pair states its frame puts it back.
-  setVal('vector-frame', vectors.frame);
+  // (#2199). An answer that finds the pair states its frame puts it back,
+  // and a pair the restore could not find again takes none: the frame was
+  // that pair's.
+  if (lostPair) clearFramePick();
+  else setVal('vector-frame', vectors.frame);
   setVal('width-vectors', vectors.width);
   const vc = document.getElementById('color-vectors');
   if (vc && vectors.color && savedUserSet(vectors.colorUserSet)) {
@@ -7062,8 +7076,7 @@ function attachControls() {
       vectorPairChosen = true;
       // A frame picked for one pair is not said of another (#2199): the
       // new pair starts on its own, which its answer states or says.
-      const frame = document.getElementById('vector-frame') as HTMLSelectElement | null;
-      if (frame) frame.value = '';
+      clearFramePick();
       setVectorSearchNote(false);
       // Another pair is another set of words.
       vectorRowArmed = false;

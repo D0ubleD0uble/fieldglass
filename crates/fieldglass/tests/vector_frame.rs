@@ -191,7 +191,7 @@ fn a_grib_flag_copied_by_cfgrib_is_followed_over_its_standard_name() {
         "u10: its standard_name says east and north, and its GRIB_uvRelativeToGrid says \
          along the grid's axes; the GRIB flag is followed.",
         "v10: its standard_name says east and north",
-        "The arrows are drawn along the grid's axes and rotated to true north.",
+        "u and v are read along the grid's axes and turned to true north.",
     ] {
         assert!(said.contains(part), "{part:?} in {said:?}");
     }
@@ -280,6 +280,22 @@ fn an_unstated_pair_says_so_and_a_split_pair_is_refused() {
     };
     assert!(
         detail.contains("(u: grid-relative, v: earth-relative)"),
+        "{detail}"
+    );
+
+    // A refusal says which attribute was not read, so the frame it names for
+    // that component can be told from a stated one.
+    let Err(Error::Unsupported { detail, .. }) = session.vector_frame(
+        variable(&session, "u10_bad"),
+        variable(&session, "v10"),
+        None,
+    ) else {
+        panic!("an earth-relative u with a grid-relative v was accepted");
+    };
+    assert!(
+        detail.contains("(u: earth-relative, v: grid-relative)")
+            && detail
+                .contains("u10_bad: its GRIB_uvRelativeToGrid is not 0 or 1, and is not read."),
         "{detail}"
     );
 
