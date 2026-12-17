@@ -133,10 +133,9 @@ function callAsync(handle: AsyncHandle, method: OffThreadMethod, args: unknown[]
   return twin.call(handle, ...padded, { signal });
 }
 
-/** How many arguments each method takes before its twin's `asyncOptions`,
- *  as the addon's `index.d.ts` declares them. A method left out fails to
- *  compile, and so does an arity that disagrees with the declarations
- *  ({@link ArityMatchesTheAddon}). */
+/** How many arguments each method takes before its twin's `asyncOptions`.
+ *  A method left out fails to compile, and so does an arity that disagrees
+ *  with the twin as `native.ts` declares it ({@link ArityMatchesTheAddon}). */
 export const ARITY = {
   renderGrid: 2,
   projectOverlay: 3,
@@ -155,9 +154,12 @@ const ARITY_OF = new Map(Object.entries(ARITY) as [OffThreadMethod, number][]);
 /** Whether `A` and `B` are the same type. */
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
-/** For each method, whether the parameter at `ARITY[M]` of the addon's
- *  `${M}Async`, as `native.ts` declares it (held to the addon's `index.d.ts`
- *  by `tools/check_native_declarations.py`), is `asyncOptions`. */
+/** For each method, whether the parameter at `ARITY[M]` of `${M}Async`, as
+ *  `native.ts` declares it, is `asyncOptions`. tsc holds `ARITY` to
+ *  `native.ts` only. `tools/check_native_declarations.py` holds `native.ts`'s
+ *  method names to the addon's `index.d.ts`, not their parameters, so a
+ *  parameter that drifts between `native.ts` and the addon is caught only by
+ *  the Electron tests that call each method on the real addon. */
 type ArityChecks = {
   [M in OffThreadMethod]: Same<Parameters<Handle[`${M}Async`]>[(typeof ARITY)[M]], AsyncOptions | null | undefined>;
 };

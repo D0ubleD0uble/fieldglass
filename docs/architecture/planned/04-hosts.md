@@ -128,7 +128,7 @@ its answer.
 The provider reaches the addon through one interface,
 `OffThread.run(handle, method, args, signal)` (`AsyncOffThread`), which
 calls the method's twin with `{ signal }`. `ARITY` says where each twin's
-`asyncOptions` goes, and `tsc` holds it to the twins' declarations. A call that a newer one of the
+`asyncOptions` goes, and `tsc` holds it to the twins as `native.ts` declares them. A call that a newer one of the
 same kind replaced is left to run, and its answer is dropped, until a later
 cancel stops it too. Listing a file (`count`, `messageListing`, `variables`,
 `sliceGrid`, `axisValues`) stays on the host's thread, reading what the
