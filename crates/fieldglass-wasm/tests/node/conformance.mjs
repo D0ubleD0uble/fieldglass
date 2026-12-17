@@ -1400,7 +1400,9 @@ let combinedCount = 0;
 // `{ length: -1 }` or `{ length: 1e12 }`. A length that is no whole number of
 // elements, one linear memory cannot hold, or a value that is no array, is
 // refused with `invalid_option`: thrown by the synchronous call, rejected by
-// its twin with the same error. The module answers as before afterwards, and
+// its twin with the same error. An exception raised while the value is read
+// (its own getter, or `set` on a BigInt array) is the caller's, and is thrown
+// unchanged by both (#2280). The module answers as before afterwards, and
 // every array the glue read (a plain array, another typed array, an
 // array-like, a typed array from another realm) still reads the same.
 {
@@ -1426,15 +1428,19 @@ let combinedCount = 0;
     ['{ length: 1.5 }', { length: 1.5 }],
     ['{ length: NaN }', { length: NaN }],
     ['{ length: "3" }', { length: '3' }],
-    ['a length that throws', { get length() { throw new Error('no length'); } }],
-    ['an element that throws', { length: 1, get 0() { throw new Error('no element'); } }],
     ['a number', 5],
     ['a string', '280'],
     ['null', null],
     ['undefined', undefined],
     ['a Set', new Set([280])],
     ['a DataView', new DataView(new ArrayBuffer(8))],
-    ['a BigInt64Array', new BigInt64Array(1)],
+  ];
+  const noLength = new Error('no length');
+  const noElement = new Error('no element');
+  const throwing = [
+    ['a length that throws', { get length() { throw noLength; } }, (e) => e === noLength],
+    ['an element that throws', { length: 1, get 0() { throw noElement; } }, (e) => e === noElement],
+    ['a BigInt64Array', new BigInt64Array(1), (e) => e instanceof TypeError],
   ];
   const refusedLike = (e) => e?.name === 'FieldglassError' && e.code === 'invalid_option';
   try {
@@ -1465,6 +1471,12 @@ let combinedCount = 0;
         if (!refusedLike(err) || err.message !== sync?.message) {
           lines.push(`${name}Async(${label}) rejected with ${err?.code} ${err?.message}, not what ${name} threw`);
         }
+      }
+    }
+    for (const [label, bad, isIt] of throwing) {
+      for (const name of ['contours', 'contoursLonLat', 'contoursAsync', 'contoursLonLatAsync']) {
+        const e = thrownBy(() => grib[name](field, bad));
+        if (!isIt(e)) lines.push(`${name}(${label}) threw ${e?.name} ${e?.message}, not the exception it raised`);
       }
     }
     // An element whose getter calls back into the module and grows its
@@ -1536,6 +1548,12 @@ let combinedCount = 0;
         if (!refusedLike(e)) lines.push(`${name}(${label}) threw ${e?.name} ${e?.code} ${e?.message}, not invalid_option`);
       }
     }
+    for (const [label, bad, isIt] of throwing) {
+      for (const [name, call] of byteCalls) {
+        const e = thrownBy(() => call(bad));
+        if (!isIt(e)) lines.push(`${name}(${label}) threw ${e?.name} ${e?.message}, not the exception it raised`);
+      }
+    }
     const fieldOf = (handle) => {
       const f = handle.decode(0);
       const seen = JSON.stringify([f.ni(), f.nj(), Array.from(f.values())]);
@@ -1566,6 +1584,159 @@ let combinedCount = 0;
     lines.push(`threw ${e?.stack ?? e}`);
   } finally {
     grib.free();
+  }
+  if (lines.length) {
+    failures += 1;
+    console.error(`FAIL ${current}`);
+    for (const line of lines) console.error(`       ${line}`);
+  }
+}
+
+// A caller's own getter or proxy that throws while a method reads its
+// arguments (#2280). Its exception reaches the caller unchanged, from a twin
+// too, synchronously; and the handle and the fields the call was handed can
+// still be freed afterwards. Unguarded, the exception unwound past the
+// method's own frames and left wasm-bindgen's borrow of each in place, so
+// `free()` threw "attempted to take ownership of Rust value while it was
+// borrowed".
+{
+  current = "a caller's exception while arguments are read (#2280)";
+  const lines = [];
+  const read = (path) => new Uint8Array(readFileSync(join(repoRoot, path)));
+  const gribBytes = read('crates/fieldglass-grib2/tests/fixtures/regular_latlon_surface.grib2');
+  const ncBytes = read('crates/fieldglass-netcdf/tests/fixtures/ersst_v5_187001_cdf1.nc');
+  const boom = new Error('the caller threw');
+  const trap = new Proxy(
+    {},
+    {
+      get() {
+        throw boom;
+      },
+      ownKeys() {
+        throw boom;
+      },
+      getOwnPropertyDescriptor() {
+        throw boom;
+      },
+    },
+  );
+  // Each argument is tried two ways: a proxy that throws on any access, and
+  // a plain object whose getter for one key the argument reads throws, which
+  // serde-wasm-bindgen reaches past the checks before it.
+  const getterOn = (key) =>
+    Object.defineProperty({}, key, {
+      enumerable: true,
+      get() {
+        throw boom;
+      },
+    });
+  const both = (key) => [
+    ['a proxy', trap],
+    [`a getter for ${key}`, getterOn(key)],
+  ];
+  const thrownBy = (call) => {
+    try {
+      call();
+    } catch (e) {
+      return e;
+    }
+    return undefined;
+  };
+  const expectBoom = (name, call) => {
+    const e = thrownBy(call);
+    if (e !== boom) lines.push(`${name}: threw ${e?.name} ${e?.code} ${e?.message ?? e}, not the caller's exception`);
+  };
+  const freed = (name, ...objects) => {
+    for (const o of objects) {
+      const e = thrownBy(() => o.free());
+      if (e !== undefined) lines.push(`${name}: free() afterwards threw ${e?.message ?? e}`);
+    }
+  };
+  try {
+    const onGrib = [
+      ['decode options', 'dtype', (g, f, d, bad) => g.decode(0, bad)],
+      ['decodeAsync options', 'dtype', (g, f, d, bad) => g.decodeAsync(0, bad)],
+      ['decodeAsync asyncOptions', 'signal', (g, f, d, bad) => g.decodeAsync(0, null, bad)],
+      ['decodeDisplay options', 'dtype', (g, f, d, bad) => g.decodeDisplay(0, bad)],
+      ['decodeDisplayAsync options', 'dtype', (g, f, d, bad) => g.decodeDisplayAsync(0, bad)],
+      ['findMessages', 'abbreviation', (g, f, d, bad) => g.findMessages(bad)],
+      ['warp', 'width', (g, f, d, bad) => g.warp(f, bad)],
+      ['warpAsync', 'width', (g, f, d, bad) => g.warpAsync(f, bad)],
+      ['warpDisplay', 'width', (g, f, d, bad) => g.warpDisplay(d, bad)],
+      ['warpDisplayAsync', 'width', (g, f, d, bad) => g.warpDisplayAsync(d, bad)],
+      ['palette', 'colormap', (g, f, d, bad) => g.palette(f, bad)],
+      ['paletteDisplay fullStats', 'min', (g, f, d, bad) => g.paletteDisplay(d, bad, null)],
+      ['paletteDisplay options', 'colormap', (g, f, d, bad) => g.paletteDisplay(d, null, bad)],
+      ['render', 'colormap', (g, f, d, bad) => g.render(f, bad, null)],
+      ['renderAsync', 'colormap', (g, f, d, bad) => g.renderAsync(f, bad, null)],
+      ['renderDisplay fullStats', 'min', (g, f, d, bad) => g.renderDisplay(d, bad, null, null)],
+      ['renderDisplayAsync options', 'colormap', (g, f, d, bad) => g.renderDisplayAsync(d, null, bad, null)],
+      ['contours levels', 'length', (g, f, d, bad) => g.contours(f, bad)],
+      ['contours options', 'min', (g, f, d, bad) => g.contours(f, [], bad)],
+      ['contoursAsync levels', 'length', (g, f, d, bad) => g.contoursAsync(f, bad)],
+      ['contoursAsync options', 'min', (g, f, d, bad) => g.contoursAsync(f, [], bad)],
+      ['contoursLonLat options', 'min', (g, f, d, bad) => g.contoursLonLat(f, [], bad)],
+      ['contoursLonLatAsync asyncOptions', 'signal', (g, f, d, bad) => g.contoursLonLatAsync(f, [], null, bad)],
+      ['shaderValues', 'colormap', (g, f, d, bad) => g.shaderValues(f, bad)],
+      ['shaderMask', 'colormap', (g, f, d, bad) => g.shaderMask(f, bad)],
+      ['attachGrid', 'length', (g, f, d, bad) => g.attachGrid(bad)],
+    ];
+    for (const [name, key, call] of onGrib) {
+      for (const [how, bad] of both(key)) {
+        const g = wasm.open(gribBytes);
+        const f = g.decode(0);
+        const d = g.decodeDisplay(0);
+        expectBoom(`${name} (${how})`, () => call(g, f, d, bad));
+        freed(`${name} (${how})`, f, d, g);
+      }
+    }
+    const nc = wasm.open(ncBytes);
+    const sst = nc.variables()[0];
+    nc.free();
+    const held = (skip) =>
+      Object.fromEntries(sst.dims.filter((_, i) => !skip.includes(i)).map((dim) => [dim.name, { index: 0 }]));
+    const slice = { variable: sst.index, yDim: 2, xDim: 3, selection: held([2, 3]) };
+    const line = { variable: sst.index, alongDim: 3, selection: held([3]) };
+    for (const [name, key, call] of [
+      ['decodeSlice', 'variable', (h, bad) => h.decodeSlice(bad)],
+      ['decodeSlice options', 'dtype', (h, bad) => h.decodeSlice(slice, bad)],
+      ['decodeSliceAsync', 'variable', (h, bad) => h.decodeSliceAsync(bad)],
+      ['decodeLine', 'variable', (h, bad) => h.decodeLine(bad)],
+      ['decodeLineAsync asyncOptions', 'signal', (h, bad) => h.decodeLineAsync(line, null, bad)],
+    ]) {
+      for (const [how, bad] of both(key)) {
+        const h = wasm.open(ncBytes);
+        expectBoom(`${name} (${how})`, () => call(h, bad));
+        freed(`${name} (${how})`, h);
+      }
+    }
+    if (READS_BUFR) {
+      const bufrBytes = read('crates/fieldglass-bufr/tests/fixtures/synop_compressed.bufr');
+      for (const [name, key, call] of [
+        ['points', 'element', (h, bad) => h.points(bad)],
+        ['pointsAsync', 'element', (h, bad) => h.pointsAsync(bad)],
+        ['reportAsync asyncOptions', 'signal', (h, bad) => h.reportAsync(0, 0, bad)],
+      ]) {
+        for (const [how, bad] of both(key)) {
+          const h = wasm.open(bufrBytes);
+          expectBoom(`${name} (${how})`, () => call(h, bad));
+          freed(`${name} (${how})`, h);
+        }
+      }
+    }
+    // Functions on no handle: nothing is borrowed, but the exception is the
+    // caller's all the same.
+    for (const [name, key, call] of [
+      ['open', 'length', (bad) => wasm.open(bad)],
+      ['validateGrib2', 'length', (bad) => wasm.validateGrib2(bad)],
+      ['decodeDisplayPrefix bytes', 'length', (bad) => wasm.decodeDisplayPrefix(bad)],
+      ['decodeDisplayPrefix options', 'dtype', (bad) => wasm.decodeDisplayPrefix(gribBytes, bad)],
+      ['defaultPalette', 'units', (bad) => wasm.defaultPalette(bad)],
+    ]) {
+      for (const [how, bad] of both(key)) expectBoom(`${name} (${how})`, () => call(bad));
+    }
+  } catch (e) {
+    lines.push(`threw ${e?.stack ?? e}`);
   }
   if (lines.length) {
     failures += 1;

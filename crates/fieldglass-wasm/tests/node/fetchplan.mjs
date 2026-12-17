@@ -139,6 +139,29 @@ for (const [label, bad] of [
 }
 check('the envelope still holds after them', wasm.verifyEnvelope(item, bytes) === 210);
 
+// A caller's own getter or proxy that throws while an argument is read: its
+// exception reaches the caller unchanged, and a sidecar handle whose `select`
+// threw can still be freed (#2280).
+{
+  const boom = new Error('the caller threw');
+  const trap = new Proxy({}, { get() { throw boom; }, ownKeys() { throw boom; } });
+  const thrown = (f) => {
+    try {
+      f();
+    } catch (e) {
+      return e;
+    }
+    return undefined;
+  };
+  const again = wasm.parseWgrib2Idx(gfs.key, committed(gfs.path).toString('utf8'));
+  check('select throws the caller\'s exception', thrown(() => again.select(trap)) === boom);
+  const getter = Object.defineProperty({}, 'abbreviation', { enumerable: true, get() { throw boom; } });
+  check('select throws a getter\'s exception', thrown(() => again.select(getter)) === boom);
+  check('and the sidecar handle frees after it', thrown(() => again.free()) === undefined);
+  check('verifyEnvelope throws the caller\'s exception', thrown(() => wasm.verifyEnvelope(trap, bytes)) === boom);
+  check('verifyEnvelope throws it from bytes too', thrown(() => wasm.verifyEnvelope(item, trap)) === boom);
+}
+
 // The bytes the plan promised, opened: RH, zero everywhere (eccodes 2.34.1).
 const handle = wasm.open(bytes);
 const info = handle.message(0);

@@ -2782,6 +2782,13 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `contoursLonLat`, their twins, `open`, `validateGrib2`,
   `decodeDisplayPrefix` and `attachGrid`, then checks every accepted form
   still answers the same; `tests/node/fetchplan.mjs` does `verifyEnvelope`.
+- **#2280, freeing a browser-module handle after a caller's getter threw.**
+  Nothing to see: the case needs a getter written to throw.
+  `crates/fieldglass-wasm/tests/node/conformance.mjs` ("a caller's exception
+  while arguments are read") calls every method that reads a caller object,
+  each `*Async` twin too, with a throwing proxy and a throwing getter, checks
+  the exception is the caller's own, thrown, and then frees the handle and
+  its fields; `zarr.mjs` and `fetchplan.mjs` do the Zarr and planner calls.
 
 ## Recording the outcome
 

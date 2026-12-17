@@ -16,19 +16,24 @@
 //! read a number, a `Set` or a `DataView` as no elements at all (so
 //! `contours(field, 5)` chose its own levels in silence), a string one
 //! character at a time, and threw a `TypeError` on `null`.
+//!
+//! An exception raised while the value is read, by its own `length` or
+//! element getter, a proxy, a `valueOf`, or by `set` itself (a BigInt array),
+//! is not a refusal: it reaches the caller unchanged, as
+//! [`ReadError::Thrown`], with the handle's borrow released ([`guarded`]).
 
 use js_sys::{ArrayBuffer, Object, Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use crate::throw;
+use crate::{ReadError, guarded, throw};
 
 #[wasm_bindgen]
 extern "C" {
     /// `Float64Array.prototype.set.call(dst, src)`: `src`'s elements written
-    /// into `dst`, a view of linear memory. With `catch`, so a getter, a
-    /// `valueOf` or a BigInt array that throws is a refusal and not an
-    /// exception through the module's frames.
+    /// into `dst`, a view of linear memory. With `catch`, so an exception
+    /// from a getter, a `valueOf` or a BigInt array comes back here, to be
+    /// rethrown inside [`guarded`].
     #[wasm_bindgen(catch, js_namespace = Float64Array, js_name = "prototype.set.call")]
     fn fill_f64(dst: &mut [f64], src: &JsValue) -> Result<(), JsValue>;
 
@@ -39,13 +44,13 @@ extern "C" {
 
 /// `value` as `f64`s, refusing a value that is not an array or array-like, or
 /// that is longer than linear memory can hold.
-pub(crate) fn f64_array(value: &JsValue, what: &str) -> Result<Vec<f64>, JsValue> {
-    read(value, what, 0.0, fill_f64)
+pub(crate) fn f64_array(value: JsValue, what: &'static str) -> Result<Vec<f64>, ReadError> {
+    guarded(move || read(&value, what, 0.0, fill_f64))
 }
 
 /// `value` as bytes, refused as [`f64_array`] refuses.
-pub(crate) fn byte_array(value: &JsValue, what: &str) -> Result<Vec<u8>, JsValue> {
-    read(value, what, 0, fill_u8)
+pub(crate) fn byte_array(value: JsValue, what: &'static str) -> Result<Vec<u8>, ReadError> {
+    guarded(move || read(&value, what, 0, fill_u8))
 }
 
 fn read<T: Clone>(
@@ -56,7 +61,7 @@ fn read<T: Clone>(
 ) -> Result<Vec<T>, JsValue> {
     let mut out = reserved(value, what, zero)?;
     let before = memory_buffer();
-    fill(&mut out, value).map_err(|e| unreadable(what, &e))?;
+    fill(&mut out, value).unwrap_or_else(|e| wasm_bindgen::throw_val(e));
     // `set` writes into a view of linear memory. A getter or `valueOf` that
     // calls back into this module and grows memory detaches that view, and
     // `set` then drops each later element without an error, so the vector
@@ -115,7 +120,7 @@ fn length_of(value: &JsValue, what: &str) -> Result<usize, JsValue> {
             ))
         })?
     } else {
-        Reflect::get(value, &"length".into()).map_err(|e| unreadable(what, &e))?
+        Reflect::get(value, &"length".into()).unwrap_or_else(|e| wasm_bindgen::throw_val(e))
     };
     let Some(n) = length.as_f64() else {
         return Err(refuse(format!(
@@ -151,12 +156,4 @@ fn typed_array_length(value: &JsValue) -> Result<JsValue, JsValue> {
 
 fn refuse(detail: String) -> JsValue {
     throw(fieldglass::Error::invalid_option(detail))
-}
-
-/// A refusal for an array whose `length` or elements threw when read.
-fn unreadable(what: &str, e: &JsValue) -> JsValue {
-    let reason = e
-        .dyn_ref::<js_sys::Error>()
-        .map_or_else(|| "it threw".to_string(), |e| String::from(e.message()));
-    refuse(format!("{what} could not be read: {reason}"))
 }
