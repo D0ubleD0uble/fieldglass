@@ -675,6 +675,23 @@ fn unreadable(what: &str, e: &dyn std::fmt::Display) -> RenderError {
     Error::invalid_option(format!("could not read the {what}: {e}")).into()
 }
 
+/// A byte limit JavaScript passed as a number: a whole number from 0 to
+/// `Number.MAX_SAFE_INTEGER`, applied as given. Anything else is refused as
+/// `invalid_option`, never wrapped, rounded or clamped: napi's `u32` takes a
+/// number through `ToUint32`, which sent 2^32 to 0 and `NaN` to 0 (#2210).
+fn byte_limit(limit: f64) -> Result<u64, RenderError> {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+    if limit.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER).contains(&limit) {
+        // A whole number in range: the cast is exact. (-0 is 0.)
+        Ok(limit as u64)
+    } else {
+        Err(Error::invalid_option(format!(
+            "`readLimit` is {limit}, not a whole number of bytes from 0 to 2^53 - 1"
+        ))
+        .into())
+    }
+}
+
 /// An argument that must be an object: `Ok(None)` when left out or `null`, and
 /// refused as `invalid_option` when it is anything but an object.
 ///
@@ -1274,6 +1291,11 @@ impl Handle {
     /// nobody chose costs a bounded read and a bounded decode; a file the
     /// user chose, or one remembered from that choice, has none.
     ///
+    /// `readLimit` is a whole number of bytes from 0 up to
+    /// `Number.MAX_SAFE_INTEGER`; anything else (`NaN`, a negative or
+    /// fractional number, a larger one) throws `invalid_option` rather than
+    /// being rounded or clamped (#2210).
+    ///
     /// Throws as `attachGrid` does, and with `code: "decode"` when the file
     /// can't be opened or read (missing, a folder, no permission, past
     /// `readLimit`), when its coordinates would be read into more than
@@ -1285,9 +1307,9 @@ impl Handle {
         &mut self,
         env: Env,
         path: String,
-        read_limit: Option<u32>,
+        read_limit: Option<f64>,
     ) -> napi::Result<()> {
-        self.attach_grid_file(std::path::Path::new(&path), read_limit.map(u64::from))
+        self.attach_grid_file_within(std::path::Path::new(&path), read_limit)
             .map_err(|e| e.throw(&env))
     }
 
@@ -1858,6 +1880,16 @@ impl Handle {
     /// See `attach_grid_for_js`.
     pub(crate) fn attach_grid(&mut self, bytes: Vec<u8>) -> Result<(), RenderError> {
         self.attach_grid_from(|| Ok(bytes), None)
+    }
+
+    /// `attach_grid_file` under the limit as JavaScript gave it, a number
+    /// that is read as a byte count or refused (#2210).
+    pub(crate) fn attach_grid_file_within(
+        &mut self,
+        path: &std::path::Path,
+        read_limit: Option<f64>,
+    ) -> Result<(), RenderError> {
+        self.attach_grid_file(path, read_limit.map(byte_limit).transpose()?)
     }
 
     /// See `attach_grid_file_for_js`.
