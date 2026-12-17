@@ -2631,6 +2631,20 @@ sounding (it starts with a bulletin heading, so copy it from its first
   ICON field and back to an ordinary message, and checks what is drawn and the
   picker. The picker rules are unit-tested in `render-panel-shared.test.ts`.
 
+- **#2206, a crafted grid file that claims millions of cells.** No real
+  file is like it, and section 34's checks attach real grid files.
+  `crates/fieldglass/tests/unstructured_attach_cost.rs` attaches a 29 kB
+  NetCDF-4 grid file that declares 64 Mi cells and holds the peak under
+  1 MiB, and a grid file storing a few bits a cell is read and refused in
+  its own names.
+
+- **#2207, an ICON field's grid files read once on open.** Speed, which a
+  manual pass can't judge. Section 34's checks cover what is drawn. The
+  Electron test `icon-grid-files.test.ts` checks that each file beside the
+  field is attached once, and that files the look tried and must not keep
+  don't overrule the user's choice; `unstructured_attach_cost.rs` checks
+  that the first listing after an attach builds nothing.
+
 - **#2143, a canceled message pick in the GRIB editor.** Pressing Cancel
   while a picked message is being drawn depends on the machine's speed, so a
   manual check would pass or fail by timing. `canceled-pick.test.ts` holds the

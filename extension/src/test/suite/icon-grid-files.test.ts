@@ -15,7 +15,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { GRID_FILES_NAME, gridKey, RememberedGridFiles } from "../../grid-files";
-import type { Handle } from "../../native";
+import { type Handle, loadNative } from "../../native";
 import { FieldglassEditorProvider } from "../../provider";
 import { extensionPath, isType, openEditor, openReal, pageNumberOf, provider } from "./real-panel";
 
@@ -190,8 +190,25 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
     // A named pipe, which would hold the scan forever if it were opened.
     if (process.platform !== "win32") execFileSync("mkfifo", [path.join(dir, "pipe")]);
     const dialogs = stubDialogs({});
-    const editor = await openEditor(p, file);
+    // Each file the look attaches, by name: the look tries them on the
+    // document's own handle, so each is read once, not once on a scratch
+    // session and again on the handle (#2207).
+    const attached: string[] = [];
+    const proto = (loadNative() as Any).Handle.prototype;
+    const attach = proto.attachGridFile;
+    proto.attachGridFile = function (this: Handle, file: string, ...rest: unknown[]) {
+      attached.push(path.relative(dir, file));
+      return attach.call(this, file, ...rest);
+    };
+    const editor = await openEditor(p, file).finally(() => {
+      proto.attachGridFile = attach;
+    });
     try {
+      assert.deepStrictEqual(
+        attached.filter((f) => f.endsWith(".grib2")).sort(),
+        ["clat.grib2", "clon.grib2"],
+        "each file beside it is read once",
+      );
       assert.ok(!editor.html().includes("choose-grid"), "nothing to choose");
       assert.strictEqual(handleOf(p, file).messageListing(0).placement, "placed");
       const panel = await openReal(p, () => editor.send({ type: "decodeGrid", messageIndex: 0 }));
@@ -265,6 +282,64 @@ suite("An ICON field whose grid isn't open (#1987)", () => {
       dialogs.restore();
       editor.close();
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The look tries the files on the document's own handle (#2207). A session
+  // keeps what it takes, so a handle that took files it must not keep is
+  // put aside: the user's choice is then not overruled by them.
+  test("of files beside it that disagree, the one the user picks is used, not the one the look tried first", async () => {
+    const p = await provider();
+    const dir = folder({
+      "t_2m.grib2": fixture("icon_d2_t_2m.grib2"),
+      "clat.grib2": fixture("icon_d2_clat.grib2"),
+      "clat_shifted.grib2": otherClat(),
+      "clon.grib2": fixture("icon_d2_clon.grib2"),
+    });
+    const file = path.join(dir, "t_2m.grib2");
+    const dialogs = stubDialogs({ quickPick: () => ["clat_shifted.grib2", "clon.grib2"] });
+    const editor = await openEditor(p, file);
+    try {
+      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved");
+      editor.send({ type: "chooseGridFile" });
+      await until(() => handleOf(p, file).messageListing(0).placement === "placed", "the chosen files to place it");
+      assert.deepStrictEqual(dialogs.warnings, [], "neither chosen file was refused");
+      assert.deepStrictEqual(store(p).get(D2_KEY), [path.join(dir, "clat_shifted.grib2"), path.join(dir, "clon.grib2")]);
+    } finally {
+      dialogs.restore();
+      editor.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("remembered files that no longer place the grid leave nothing attached", async () => {
+    const p = await provider();
+    const fields = folder({ "t_2m.grib2": fixture("icon_d2_t_2m.grib2") });
+    const grid = folder({
+      "CLAT.grib2": fixture("icon_d2_clat.grib2"),
+      "CLAT_shifted.grib2": otherClat(),
+      "CLON.grib2": fixture("icon_d2_clon.grib2"),
+      "wrong.grib2": fixture("regular_latlon_surface.grib2"),
+    });
+    const file = path.join(fields, "t_2m.grib2");
+    // Remembered with a CLON that has since been replaced: the CLAT is
+    // taken, the CLON is not.
+    store(p).remember(D2_KEY, [path.join(grid, "CLAT.grib2"), path.join(grid, "wrong.grib2")]);
+    const dialogs = stubDialogs({
+      open: () => [path.join(grid, "CLAT_shifted.grib2"), path.join(grid, "CLON.grib2")],
+    });
+    const editor = await openEditor(p, file);
+    try {
+      assert.strictEqual(handleOf(p, file).messageListing(0).placement, "grid_unresolved");
+      assert.strictEqual(store(p).get(D2_KEY), undefined, "forgotten");
+      editor.send({ type: "chooseGridFile" });
+      await until(() => handleOf(p, file).messageListing(0).placement === "placed", "the chosen files to place it");
+      assert.deepStrictEqual(dialogs.warnings, [], "the remembered CLAT was not kept to refuse the chosen one");
+    } finally {
+      dialogs.restore();
+      editor.close();
+      fs.rmSync(fields, { recursive: true, force: true });
+      fs.rmSync(grid, { recursive: true, force: true });
     }
   });
 
