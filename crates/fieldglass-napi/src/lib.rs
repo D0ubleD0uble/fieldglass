@@ -3233,11 +3233,13 @@ impl ZarrStore {
     /// (#793), and so is one whose `u` does not line up with `over`, the
     /// slice the map colors, when it is given.
     ///
-    /// The frame the components are in comes from each variable's
-    /// `standard_name`: `x_wind` and `y_wind` are along the grid's axes, and
-    /// `eastward_wind` and `northward_wind` are east and north. A pair that
-    /// states two frames is refused. `component_frame`, when given, replaces
-    /// the stated frame, and a pair that states none is east and north.
+    /// The frame the components are in is `Session::vector_frame`'s (#2199):
+    /// each variable's `GRIB_uvRelativeToGrid` or `standard_name` (`x_wind`
+    /// and `y_wind` along the grid's axes, `eastward_wind` and
+    /// `northward_wind` east and north), the model grid for a WRF file that
+    /// states neither, and east and north otherwise. A pair that states two
+    /// frames is refused. `component_frame`, when given, replaces the frame,
+    /// and `frameBasis` and `frameNote` say what the pair's own rests on.
     /// Whether the two are a u/v pair is read from their `standard_name`s and
     /// reported in `pairing`, as `Session::vector_pairing` reads it; a pair
     /// that is not one is still drawn.
@@ -4735,8 +4737,8 @@ fn project_contours_impl(
 /// drawn on `u`'s placement. `component_frame` says whether both components
 /// run along the grid's own axes rather than east and north, which is what GRIB's resolution
 /// flag reports and what HRRR and NAM set: the handles resolve it, and refuse a
-/// pair that states two different frames, in `MessageStream::component_frame`
-/// (#805).
+/// pair that states two different frames, through `Session::vector_frame`
+/// (#805, #2199).
 fn project_vectors_impl(
     warps: &fieldglass::WarpMemo,
     (placed_u, u): (&Placed, &[Option<f64>]),
