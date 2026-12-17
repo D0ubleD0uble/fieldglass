@@ -1301,6 +1301,115 @@ suite("Arrows from any u/v pair over any colored field (#1048)", function () {
     const tmax = await startsWith(bytes, 10);
     assert.deepStrictEqual(tmax.pair, ["8", "9"], "10 m at +24h");
   });
+
+  /** A GRIB2 message at fixed surface `type` (§4 octet 23), its value 0, and
+   *  `second` as the layer's bottom (octets 29-34) when given. */
+  function surface(msg: Buffer, type: number, second?: { type: number; value: number }): Buffer {
+    const out = Buffer.from(msg);
+    const s4 = section(out, 4);
+    out[s4 + 22] = type;
+    out[s4 + 23] = 0;
+    out.writeUInt32BE(0, s4 + 24);
+    if (second) {
+      out[s4 + 28] = second.type;
+      out[s4 + 29] = 0;
+      out.writeUInt32BE(second.value, s4 + 30);
+    }
+    return out;
+  }
+
+  test("a mean sea level map starts on the 10 m winds, as a map at the ground does", async () => {
+    // #0-#1 winds in the boundary layer, #2-#3 at 10 m, #4-#5 at 80 m, #6
+    // PRMSL (0-3-1) at mean sea level (101).
+    const bytes = Buffer.concat([
+      ...[2, 3].map((n) => surface(as(GFS(), 2, n), 220)),
+      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n, 5), 10)),
+      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n, 10), 80)),
+      surface(as(GFS(), 3, 1, 40), 101),
+    ]);
+    const prmsl = await startsWith(bytes, 6);
+    assert.deepStrictEqual(prmsl.pair, ["2", "3"], "the 10 m winds");
+  });
+
+  test("winds in a layer rank after the 10 m winds over a 2 m map", async () => {
+    // #0-#1 winds in the layer from 10 m above ground down to the ground
+    // (103, 10, then 1), #2-#3 at 10 m, #4-#5 at 80 m, #6 TMP at 2 m.
+    const layer = (m: Buffer) => {
+      const out = surface(m, 103, { type: 1, value: 0 });
+      out.writeUInt32BE(10, section(out, 4) + 24);
+      return out;
+    };
+    const bytes = Buffer.concat([
+      ...[2, 3].map((n) => layer(as(GFS(), 2, n))),
+      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n, 5), 10)),
+      ...[2, 3].map((n) => aboveGround(as(GFS(), 2, n, 10), 80)),
+      aboveGround(as(GFS(), 0, 0, 40), 2),
+    ]);
+    const native = loadNative()!;
+    const listed = native.open(bytes);
+    try {
+      assert.ok(listed.vectorMismatch(0, 2).level, "the layer is not the 10 m level");
+    } finally {
+      listed.close();
+    }
+    const at2m = await startsWith(bytes, 6);
+    assert.deepStrictEqual(at2m.pair, ["2", "3"], "10 m, not the layer down from it");
+  });
+
+  test("many winds that pair with nothing leave the search over every field its share of the budget", async () => {
+    // #0 u-component of current (10-1-2) +0h, #1-#10 TMP +0h, #11
+    // v-component of current (10-1-3) +0h, #12-#111 wind speed (0-2-1) at
+    // +6h, #112 the map: TMP +6h. The winds are all at the map's time and
+    // pair with nothing; the current pair is past the neighbors.
+    const current = (n: number) => {
+      const out = as(GFS(), 1, n);
+      out[6] = 10;
+      return out;
+    };
+    const bytes = Buffer.concat([
+      current(2),
+      ...Array.from({ length: 10 }, (_, i) => as(GFS(), 0, 0, i)),
+      current(3),
+      ...Array.from({ length: 100 }, (_, i) => forecast(as(GFS(), 2, 1, i), 6)),
+      forecast(as(GFS(), 0, 0, 40), 6),
+    ]);
+    const native = loadNative()!;
+    const listed = native.open(bytes);
+    try {
+      assert.strictEqual(listed.vectorPairing(0, 11), "recognized");
+      assert.strictEqual(listed.messageListing(12).parameter, "Wind speed");
+    } finally {
+      listed.close();
+    }
+    const on = await startedOn(bytes, 112);
+    try {
+      assert.deepStrictEqual([on.u, on.v], ["0", "11"], "the current pair at +0h");
+      assert.strictEqual((await on.panel.drive([])).vectorSearchNote, "", "and the search did not stop");
+    } finally {
+      on.panel.dispose();
+      on.editor.close();
+      fs.rmSync(path.dirname(on.f), { recursive: true, force: true });
+    }
+  });
+
+  test("a window whose end is coded missing ranks by its forecast time", async () => {
+    // #0-#1 winds +0h, #2-#3 +18h, #4-#5 +30h, #6 TMP 18-24h max with its
+    // end time (§4 octets 35-41) coded missing: valid from +18h.
+    const winds = (hours: number, shift: number) =>
+      [2, 3].map((n) => forecast(aboveGround(as(GFS(), 2, n, shift), 10), hours));
+    const tmax = aboveGround(overWindow(as(GFS(), 0, 4, 40), 6, 2, 18), 2);
+    tmax.fill(0xff, section(tmax, 4) + 34, section(tmax, 4) + 41);
+    const native = loadNative()!;
+    const listed = native.open(tmax);
+    try {
+      const fp = listed.messageListing(0).fingerprint;
+      assert.ok(fp.edition === "grib2" && Number.isNaN(Date.parse(String(fp.rangeEnd))), `an end that does not parse: ${JSON.stringify(fp)}`);
+    } finally {
+      listed.close();
+    }
+    const on = await startsWith(Buffer.concat([...winds(0, 0), ...winds(18, 5), ...winds(30, 10), tmax]), 6);
+    assert.deepStrictEqual(on.pair, ["2", "3"], "the +18h winds");
+  });
 });
 
 /** A GRIB2 message as a statistic over the `hours` from its reference time

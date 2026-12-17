@@ -5412,10 +5412,10 @@ function messageValidAt(m: Pick<MessageListing, "referenceTime" | "forecastHours
     value != null && seconds !== undefined ? reference + value * seconds * 1000 : null;
   const hours = m.forecastHours != null ? reference + m.forecastHours * 3_600_000 : null;
   if (fp.edition === "grib2") {
-    if (fp.rangeEnd != null) {
-      const end = Date.parse(fp.rangeEnd);
-      return Number.isNaN(end) ? null : end;
-    }
+    // An end that does not parse (one coded missing) falls back to the
+    // forecast time, as a field at an instant has.
+    const end = fp.rangeEnd != null ? Date.parse(fp.rangeEnd) : NaN;
+    if (!Number.isNaN(end)) return end;
     return fp.forecastTimeUnit != null
       ? (lead(fp.forecastTime, GRIB2_TIME_UNIT_SECONDS[fp.forecastTimeUnit]) ?? hours)
       : hours;
@@ -5504,7 +5504,9 @@ function ranksBefore(a: readonly number[], b: readonly number[]): boolean {
  *  neither (#2198), the search runs over the winds ({@link isWind}) first,
  *  and over every field only when it finds no wind pair (#2251), so a wind
  *  at another time beats a momentum flux at the map's. Each of the two runs
- *  these steps, and the first step that finds a pair wins:
+ *  these steps, and the first step that finds a pair wins. The run over the
+ *  winds asks at most half of `budget` in all, so the run over every field
+ *  keeps the rest:
  *
  *  1. each field against the {@link VECTOR_PAIR_NEIGHBORS} after it in file
  *     order, which is where a GRIB file puts a v, among the fields at the
@@ -5648,19 +5650,23 @@ export function defaultVectorPair<F extends { index: number }>(
     };
     const half = Math.floor(budget / 2);
     const inMoment = new Set(moment.map((f) => f.index));
-    const steps =(keep: (f: F) => boolean): VectorPairSearch | undefined => {
+    // The four steps over the fields `keep` keeps, which ask until `asked`
+    // reaches `limit` in all.
+    const steps = (keep: (f: F) => boolean, limit: number): VectorPairSearch | undefined => {
       const [atLevel, atTime, any] = [level.filter(keep), moment.filter(keep), onGrid.filter(keep)];
       const early = neighbors(atLevel) ?? neighbors(atTime);
       if (early) return early;
-      const inTime = scan(atLevel, half) ?? scan(atTime, half);
+      const inTime = scan(atLevel, Math.min(half, limit)) ?? scan(atTime, Math.min(half, limit));
       if (inTime && !inTime.capped) return inTime;
-      return neighbors(any) ?? scan(any, budget, inMoment);
+      return neighbors(any) ?? scan(any, limit, inMoment);
     };
     // The winds first (#2251), then every field. The budget is the search's,
-    // across both.
-    const wind = steps((f) => winds.has(f.index));
+    // across both, and the winds ask at most half of it, so that many winds
+    // that pair with nothing (a wind speed at every level) leave the search
+    // over every field the rest.
+    const wind = steps((f) => winds.has(f.index), half);
     if (wind?.pair) return wind;
-    const every = steps(() => true);
+    const every = steps(() => true, budget);
     if (every?.pair) return every;
     return { capped: Boolean(every?.capped || wind?.capped) };
   } catch {
