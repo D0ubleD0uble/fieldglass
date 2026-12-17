@@ -4,6 +4,7 @@
 //! cases are `fieldglass-netcdf`'s `tests/hdf5_dimension_scales.rs`, which
 //! describes the patch made here.
 
+use fieldglass::Selection;
 use fieldglass::{DecodeOptions, Session};
 
 const EARLIEST: &[u8] =
@@ -62,7 +63,7 @@ fn a_variable_whose_dimension_list_is_damaged_opens_on_anonymous_axes_with_a_not
     // Its values are untouched. With its axes unnamed it has no coordinates,
     // so it is drawn unplaced rather than on `y` and `x`.
     let field = |s: &Session, index: u32| {
-        s.decode_slice(index, 0, 1, &[0, 0], &DecodeOptions::default())
+        s.decode_slice(index, 0, 1, &Selection::new(), &DecodeOptions::default())
             .expect("v decodes")
     };
     let whole_v = whole

@@ -1769,13 +1769,13 @@ export interface Line {
 
 /**
  * Which line through a variable a host asks for: the variable, the axis to
- * read along, and a position on every axis (#1073).
+ * read along, and the step on every other axis (#1073, #1075).
  *
  * What a JavaScript host's `decodeLine` takes as one object, where
  * `Session::decode_line` takes the same three as arguments, for the reason
- * `SliceRequest` gives. `slice_indices` holds one entry per axis, the one
- * read along included and ignored. Every key is required and an unknown one
- * is refused.
+ * `SliceRequest` gives. `selection` holds every axis but the one read
+ * along, as `Selection` says. Every key is required and an unknown one is
+ * refused.
  */
 export interface LineRequest {
   /**
@@ -1787,10 +1787,9 @@ export interface LineRequest {
    */
   alongDim: number;
   /**
-   * A position on every axis of the variable, in its declared order, the
-   * one read along ignored. A JavaScript host also takes a `Uint32Array`.
+   * The step on every other axis, by the axis's name (#1075).
    */
-  sliceIndices: number[] | Uint32Array;
+  selection: Selection;
 }
 
 /**
@@ -3178,6 +3177,40 @@ export interface PaletteSubject {
 }
 
 /**
+ * The step a `Selection` holds one axis at: its index, or the value of
+ * its coordinate there (#1075).
+ *
+ * **On the wire** it is an object with one key, `{ "index": 3 }` or
+ * `{ "value": 500 }`.
+ */
+export type Pick =
+  /**
+   * The step at this position on the axis, counted from 0.
+   */
+  | {
+    index: number;
+  }
+  /**
+   * The step whose coordinate is this value, in the coordinate's own units
+   * as `Session::axis_values` gives them (a time is the number the file
+   * stores, such as hours since its reference, not a date).
+   *
+   * The coordinate is the array named as the axis that runs along it
+   * alone. A step matches when its coordinate equals the value. When none
+   * does and the coordinate is stored as a 16- or 32-bit float, a step
+   * matches when the two are equal at that precision, so `0.1` finds a
+   * coordinate stored as a 32-bit float; a coordinate stored at 64 bits,
+   * or as integers, is only matched exactly. A value no step matches is
+   * refused naming the nearest step, and a value two steps match is
+   * refused naming both: neither is moved onto a step it is not. A step
+   * whose coordinate is missing matches nothing, and an axis with no
+   * coordinate array can only be picked by index.
+   */
+  | {
+    value: number;
+  };
+
+/**
  * Whether a grid can be placed on the Earth, and why not when it cannot
  * (#776).
  *
@@ -3893,6 +3926,39 @@ export type ScaleMode =
   | "log10";
 
 /**
+ * The step on each held axis of a slice or a line, by the axis's name
+ * (#1075).
+ *
+ * What `Session::decode_slice`, `Session::decode_line` and
+ * the request objects a JavaScript host takes (`SliceRequest`,
+ * `LineRequest`) hold a variable's other axes at. A key is a name
+ * in the variable's `VariableInfo::dims`; an axis the variable
+ * uses twice is named `name#2` for its second use, `name#3` for its third,
+ * as a saved view names it, skipping a key a dimension of the variable
+ * already has (`d, d, d#2` are keyed `d, d#3, d#2`).
+ *
+ * Every held axis of more than one step is named; one of a single step may
+ * be left out, since it has one step to hold. The axes the call reads whole
+ * (a slice's two, a line's one) are left out. Anything else is
+ * `Error::InvalidOption`: a name the variable does not have (with the
+ * nearest of its names suggested, in a build with `render` or `analysis`),
+ * a drawn axis, a held axis of more than one step left out, and a
+ * `Pick::Value` no step matches. An index past the end of its axis is
+ * refused as before, and so is a slice across an axis with no steps.
+ *
+ * **On the wire** it is an object keyed by dimension name:
+ * `{ "time": { "index": 3 }, "level": { "value": 500 } }`.
+ *
+ * ```
+ * use fieldglass::Selection;
+ *
+ * let at = Selection::new().with_index("time", 3).with_value("level", 500.0);
+ * assert_eq!(at.len(), 2);
+ * ```
+ */
+export type Selection = { [key: string]: Pick };
+
+/**
  * How bad a finding is: what the reader's action implies.
  */
 export type Severity =
@@ -3914,7 +3980,7 @@ export type Severity =
 
 /**
  * Which slice of a variable a host asks for: the variable, its two image axes,
- * and a position on every axis (#1073).
+ * and the step on every other axis (#1073, #1075).
  *
  * What a JavaScript host's `decodeSlice` takes as one object, where
  * `Session::decode_slice` takes the same four as arguments. The object is
@@ -3924,12 +3990,13 @@ export type Severity =
  *
  * `variable` is a position in `variables()` on every host: the list
  * `Session::variables` returns. `y_dim` and `x_dim` are
- * positions in that variable's axes, and `slice_indices` holds **one entry per
- * axis** in the same order, the two image axes ignored rather than absent.
+ * positions in that variable's axes, and `selection` holds every other axis
+ * at a step, by its name, as `Selection` says.
  *
  * **On the wire** it is a camelCase object. Every key is required and an
- * unknown one is refused: a misspelt `sliceIndex` dropped silently would
- * decode the first time step and label it the one asked for.
+ * unknown one is refused: a misspelt `selecton` dropped silently would
+ * decode the first time step and label it the one asked for. The
+ * `sliceIndices` list of 0.6 is refused naming `selection`.
  */
 export interface SliceRequest {
   /**
@@ -3945,10 +4012,9 @@ export interface SliceRequest {
    */
   xDim: number;
   /**
-   * A position on every axis of the variable, in its declared order, the two
-   * image axes ignored. A JavaScript host also takes a `Uint32Array`.
+   * The step on every other axis, by the axis's name (#1075).
    */
-  sliceIndices: number[] | Uint32Array;
+  selection: Selection;
 }
 
 /**
@@ -4278,7 +4344,7 @@ export interface VariableInfo {
   name: string;
   /**
    * Its axes in declared (C) order — the order `y_dim` and `x_dim`
-   * index into, and the order `slice_indices` is given in.
+   * index into. A slice's `selection` names them by `name`.
    */
   dims: DimensionInfo[];
   /**

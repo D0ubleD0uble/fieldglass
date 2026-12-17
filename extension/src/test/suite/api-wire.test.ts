@@ -17,7 +17,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { loadNative, type MessageInfo } from "../../native";
-import { listMessages } from "../../provider";
+import { listMessages, sliceOf, lineOf } from "../../provider";
 
 const EXT_ID = "fieldglass.fieldglass";
 
@@ -424,7 +424,7 @@ suite("API wire contract (#574)", () => {
     nullUnderItsKey("AxisValues", nc.axisValues(bounds.index, x), ["coordinates", "calendar"]);
     nullUnderItsKey(
       "LineResult",
-      nc.decodeLine({ variable: bounds.index, alongDim: x, sliceIndices: bounds.dims.map(() => 0) }),
+      nc.decodeLine(lineOf(nc.variables(), bounds.index, x, bounds.dims.map(() => 0))),
       ["coordinates", "coordinateUnits", "coordinateCalendar"],
     );
 
@@ -435,7 +435,7 @@ suite("API wire contract (#574)", () => {
       orientation: "north_up" as const,
     };
     const zero = bounds.dims.map(() => 0);
-    nullUnderItsKey("RenderedGrid", nc.renderGrid({ variable: bounds.index, yDim: y, xDim: x, sliceIndices: zero }, options), [
+    nullUnderItsKey("RenderedGrid", nc.renderGrid(sliceOf({ variableIndex: bounds.index, yDim: y, xDim: x, sliceIndices: zero }, nc.variables()), options), [
       "usedLatMin",
       "usedLatMax",
       "usedLonMin",
@@ -443,7 +443,7 @@ suite("API wire contract (#574)", () => {
     ]);
 
     // ProbeResult: a cell nothing places has a value and no position.
-    const probe = nc.probePixel({ variable: bounds.index, yDim: y, xDim: x, sliceIndices: zero }, options, 0, 0);
+    const probe = nc.probePixel(sliceOf({ variableIndex: bounds.index, yDim: y, xDim: x, sliceIndices: zero }, nc.variables()), options, 0, 0);
     assert.ok(probe, "the pixel is on the raster");
     nullUnderItsKey("ProbeResult", probe, ["lat", "lon"]);
     assert.strictEqual(typeof probe.value, "number", "and it still reads the value");

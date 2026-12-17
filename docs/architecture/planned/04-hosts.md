@@ -45,7 +45,7 @@ in both: the camelCase of its `Session` name.
 | ask first | `format()`, `addressing()` |
 | list | `count()`, `message(index)`, `messageListing(index)`, `variables()`, `dimensions()`, `leftOut()`, `undrawable()`, `undecodable()` |
 | ask about a pair | `vectorPairing(u, v)`, `vectorMismatch(u, v)` |
-| decode | `decode(index, { dtype })`, `decodeSlice({ variable, yDim, xDim, sliceIndices }, { dtype })`, `decodeLine({ variable, alongDim, sliceIndices }, { dtype })`, `decodeDisplay(index, { reduction, dtype })` |
+| decode | `decode(index, { dtype })`, `decodeSlice({ variable, yDim, xDim, selection }, { dtype })`, `decodeLine({ variable, alongDim, selection }, { dtype })`, `decodeDisplay(index, { reduction, dtype })` |
 | read reports (BUFR, #1997) | `reportMessages()`, `report(message, subset)`, `reportElements()`, `featureTypes()`, `points({ element, message })` |
 | release | `close()`, which is also `[Symbol.dispose]`, so `using` works |
 
@@ -167,7 +167,7 @@ sequenceDiagram
     H-->>W: ChunkRef[] for the coordinate arrays
     W->>B: GET each coordinate chunk
     W->>H: openStore(objects + coordinates)
-    W->>H: planWindow({ variable, yDim, xDim, bounds, sliceIndices })
+    W->>H: planWindow({ variable, yDim, xDim, bounds, selection })
     H-->>W: WindowPlan { rows, columns, chunks }
     W->>B: GET each planned chunk
     W->>H: openStore(objects + chunks)

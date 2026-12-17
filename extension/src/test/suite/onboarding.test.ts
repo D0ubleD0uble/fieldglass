@@ -19,7 +19,7 @@ import { SUPPORTED_FORMATS, supportedExtensions } from "../../formats";
 import { loadNative } from "../../native";
 import { OPEN_SAMPLE_COMMAND, SAMPLE_PATH } from "../../onboarding";
 import { asksRecentMap, EXPORT_MENU, noMapText, PanelCommandRunner } from "../../panel-commands";
-import { FieldglassEditorProvider, fileSizeText, READER_MISSING_TEXT, REOPEN_WITH_COMMAND, UNRECOGNIZED_TEXT } from "../../provider";
+import { FieldglassEditorProvider, fileSizeText, READER_MISSING_TEXT, REOPEN_WITH_COMMAND, UNRECOGNIZED_TEXT, sliceOf } from "../../provider";
 import { pageBundle } from "./fake-webview";
 import { extensionPath, isType, type Msg, openEditor, openReal, provider, waitUntil } from "./real-panel";
 import { waitFor } from "./themed-panel";
@@ -302,7 +302,7 @@ suite("Onboarding (#1069)", function () {
       // Probe the middle of the map, the tropical Pacific: the value the
       // decoder gives at the cell the probe names.
       const at = (time: number) => {
-        const grid = handle.decodeSlice({ variable: sst.index, yDim: 1, xDim: 2, sliceIndices: [time, 0, 0] });
+        const grid = handle.decodeSlice(sliceOf({ variableIndex: sst.index, yDim: 1, xDim: 2, sliceIndices: [time, 0, 0] }, handle.variables()));
         return (i: number, j: number) => grid.values[j * grid.ni + i];
       };
       let from = panel.sent.length;
