@@ -314,13 +314,27 @@ publishes anything; only pushing a `v*` tag does.
    ```sh
    gh pr create --base master
    ```
-   The required checks are `Lint + test via pre-commit`, `Build extension`,
-   `Analyze (rust)`, `Analyze (javascript-typescript)`, `Semgrep SAST`,
-   `Public API vs last tag`, `Semver files need the semver-change label`,
-   `wasm32 build, bundle size, decode benchmark`,
-   `Published crates' tests from the unpacked .crate`,
-   `npm API and extension contributions vs last tag` and
-   `Published crates build on the declared minimum Rust`.
+   Master requires 13 checks, each named here by its job name, with the
+   workflow file and job that runs it:
+   - `Lint + test via pre-commit`: `ci.yml`, job `pre-commit`.
+   - `Build extension`: `ci.yml`, job `build-extension`.
+   - `Analyze (rust)` and `Analyze (javascript-typescript)`: `codeql.yml`,
+     job `analyze`, one run per language.
+   - `Semgrep SAST`: `semgrep.yml`, job `semgrep`.
+   - `Public API vs last tag`: `semver.yml`, job `semver-checks`.
+   - `Semver files need the semver-change label`: `semver-guard.yml`, job
+     `guard`.
+   - `wasm32 build, bundle size, decode benchmark`: `ci.yml`, job `wasm`.
+   - `Published crates' tests from the unpacked .crate`: `ci.yml`, job
+     `packaged-crate-tests`.
+   - `npm API and extension contributions vs last tag`: `ci.yml`, job
+     `release-api`.
+   - `Published crates build on the declared minimum Rust`: `ci.yml`, job
+     `msrv`.
+   - `Color range agrees across hosts`: `ci.yml`, job `range-hosts`.
+   - `CHANGELOG entry for shipped changes`: `changelog-required.yml`, job
+     `changelog-required`. It runs on pull requests only. In the merge queue
+     the job is skipped, which counts as passing.
 
 At release time, a short-lived `release-prep/X.Y.Z` branch off `master` bumps
 the versions and turns the `## [Unreleased]` heading into the release's. That
