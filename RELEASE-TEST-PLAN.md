@@ -2318,6 +2318,20 @@ last row 33.1° N); **`cf_projected_mappings.nc`** (see section 7).
   `a_limit_that_is_no_byte_count_is_refused` (`file_source.rs`) check the
   read limit, the decoded-size limit and every refused value.
 
+- **#2260, more HDF5, Zarr, classic NetCDF and GeoTIFF version fields follow
+  #1061's rule.** A change to the code an error carries, on files no sample
+  has: each needs one version byte changed by hand. The one thing a screen
+  shows is the note on a variable whose dimension scale has a `CLASS` in a
+  newer datatype version, which now says "written in a version Fieldglass
+  doesn't read" where it said "damaged". The `version_tests` module in
+  `crates/fieldglass-netcdf/src/hdf5.rs` patches each HDF5 structure's
+  version in a committed fixture, and `a_scale_whose_class_is_in_a_newer_version_is_not_called_damaged`
+  (`crates/fieldglass/tests/damaged_dimension_list.rs`) checks the note
+  through `Session`. The Zarr, classic NetCDF and GeoTIFF cases are
+  `an_array_documents_zarr_format_follows_the_edition_rule`,
+  `a_version_byte_follows_the_specification` and
+  `a_directory_version_of_0_is_damaged`.
+
 - **#2198, the Vectors row starting on winds at the map's time.** The samples
   have one forecast step, so a manual pass could not see a wrong step. The
   Electron tests in `extension/src/test/suite/vector-any-pair.test.ts` build

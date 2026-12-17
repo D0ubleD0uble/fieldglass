@@ -120,6 +120,35 @@ fn a_dimension_list_in_a_newer_collection_is_not_called_damaged() {
     assert!(v.dims.iter().all(|d| d.name.starts_with("phony_dim_")));
 }
 
+/// A dimension scale whose `CLASS` attribute has a datatype version above
+/// the newest may still be a scale, so the variable that names it is on
+/// anonymous axes with a note that does not call the file damaged (#2260).
+/// A `CLASS` of datatype version 0, which no edition defines, is damage.
+#[test]
+fn a_scale_whose_class_is_in_a_newer_version_is_not_called_damaged() {
+    // `x`'s `CLASS`: an attribute message of version 1 at 1536, its string
+    // datatype, class 3 and version 1, at 1552. A message of version 4 is
+    // not split, so its name is not read, and it may be the `CLASS`.
+    for (at, was, byte, note) in [
+        (1552, 0x13, 0x63, NEWER_NOTE),
+        (1536, 0x01, 0x04, NEWER_NOTE),
+        (1552, 0x13, 0x03, DAMAGED_NOTE),
+    ] {
+        let session = Session::open(with_byte(at, was, byte)).expect("the file opens");
+        let v = session
+            .variables()
+            .into_iter()
+            .find(|v| v.name == "v")
+            .expect("v is listed");
+        assert_eq!(v.attributes_not_read.as_deref(), Some(note), "{byte:#x}");
+        assert!(
+            v.dims.iter().all(|d| d.name.starts_with("phony_dim_")),
+            "{byte:#x}: {:?}",
+            v.dims
+        );
+    }
+}
+
 /// A `DIMENSION_LIST` whose datatype message is version 6 is named once, by
 /// the attribute listing, with its own reason; the dimension scales add
 /// neither a second name nor a "damaged" note.
