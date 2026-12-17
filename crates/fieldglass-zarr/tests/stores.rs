@@ -650,9 +650,9 @@ fn every_kind_of_refused_document_gets_its_own_code() {
 }
 
 /// An array document whose `zarr_format` names no edition is damaged, and one
-/// that names an edition this crate does not read, 1 or above 3, is valid and
-/// not read (#2260). Reading v3's number in a `.zarray` or v2's in a
-/// `zarr.json` is a document at odds with itself, so damaged.
+/// that names an edition above 3 is valid and not read (#2260). Version 1 had
+/// no `.zarray` or `zarr.json`, so 1 in one is damage, and so is v3's number
+/// in a `.zarray` or v2's in a `zarr.json`: a document at odds with itself.
 #[test]
 fn an_array_documents_zarr_format_follows_the_edition_rule() {
     let v2 = |format: u64| {
@@ -674,7 +674,7 @@ fn an_array_documents_zarr_format_follows_the_edition_rule() {
     };
     for (format, want) in [
         (0, LeftOutCause::UnreadableMetadata),
-        (1, LeftOutCause::Unsupported),
+        (1, LeftOutCause::UnreadableMetadata),
         (4, LeftOutCause::Unsupported),
         (255, LeftOutCause::Unsupported),
     ] {
