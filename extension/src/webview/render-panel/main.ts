@@ -26,6 +26,7 @@ import {
   composeSubtitle,
   sliceNoteParts,
   composeVectorMismatchNote,
+  composeVectorMapNote,
   composeVectorUnitsNote,
   composeVectorPairingNote,
   composeVectorScale,
@@ -4015,6 +4016,8 @@ function handleVectorResult(msg: VectorResultReply & { error?: string; canceled?
     pairNote.textContent = lastVectors
       ? [composeVectorPairingNote(lastVectors.pairing, names[0], names[1]),
         composeVectorMismatchNote(lastVectors.mismatch),
+        // And whether they are at the map's time, run and member (#2198).
+        composeVectorMapNote(lastVectors.mapMismatch),
         // And whether they are in one unit (#1048), which two fields that
         // are no pair at all need not be told.
         lastVectors.pairing === 'not_a_pair' ? '' : composeVectorUnitsNote(lastVectors.units, lastVectors.unitsV),
