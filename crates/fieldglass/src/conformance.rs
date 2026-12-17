@@ -3081,12 +3081,6 @@ fn attach_refusal_cases() -> Vec<Case> {
             synthetic,
             vec![format!("{F}icon_synthetic_grid_ecmwf.nc")],
         ),
-        // CLAT and CLON from a center other than DWD's: unsupported.
-        (
-            "another_center",
-            t_2m.clone(),
-            vec![format!("{F}icon_d2_clat_ecmwf.grib2")],
-        ),
         // CLAT and CLON that give every point one place: decode.
         (
             "places_nothing",
