@@ -3202,8 +3202,10 @@ impl Session {
     /// folder, as zipping a `.zarr` folder leaves it.
     ///
     /// A GRIB or BUFR message found after bytes that are not bulletin
-    /// framing is opened as a repair, and [`Session::findings`] names it
-    /// (#2245).
+    /// framing names the format, as a repair, and [`Session::findings`]
+    /// names the bytes read past (#2245). The reader then reads the file as
+    /// any other of that format, so a broken section 0 in front of the
+    /// message can still make it refuse.
     pub fn open(bytes: Vec<u8>) -> Result<Self, Error> {
         let detection = fieldglass_core::detection_from_bytes(&bytes);
         let mut session = Self::from_detected(detection.format(), Box::new(bytes))?;
@@ -3357,7 +3359,7 @@ impl Session {
     /// [`DETECT_WINDOW`](fieldglass_core::DETECT_WINDOW) bytes read, for a
     /// GRIB or BUFR message behind a bulletin heading or other bytes, and then
     /// four bytes where each section 0 after other bytes says its message ends. The
-    /// first that ends on `7777` opens as a repair, which
+    /// first that ends on `7777` names the format, as a repair, which
     /// [`Session::findings`] names (#2245). Opening costs those small reads
     /// and not the file.
     ///

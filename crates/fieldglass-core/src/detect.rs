@@ -66,7 +66,7 @@
 //!
 //! When the framing is out of shape instead, or a bulletin's text starts with
 //! binary octets that are not a message, a message further in is looked for,
-//! and read as a repair (#2245). That is not the Manual: it is how files
+//! and its format is the answer, as a repair (#2245). That is not the Manual: it is how files
 //! that carry GRIB and BUFR are found in practice, as eccodes reads them,
 //! which skips any bytes before a message:
 //!
@@ -204,8 +204,11 @@ pub fn detection_from_source<S: ByteSource + ?Sized>(
     const PREFIX: usize = 8;
     let head = read_head(source, 0, PREFIX)?;
     let format = detect_from_bytes(&head);
+    // A marker at byte 0 with an edition no reader has is final, as it is
+    // for `detect_from_bytes`: no HDF5 signature or message is looked for.
+    let unknown_edition = wmo_message(&head) == Some(Format::Unknown);
     drop(head);
-    if format != Format::Unknown {
+    if format != Format::Unknown || unknown_edition {
         return Ok(Detection::plain(format));
     }
     if find_hdf5_signature(source)?.is_some() {
@@ -532,7 +535,8 @@ fn is_text(b: u8) -> bool {
 ///
 /// The repair the [module docs](self) describe. Each offset is tried once,
 /// so the cost is one pass over the window and at most one `ends_on_7777`
-/// per section 0 that fits, which are at least eight bytes apart.
+/// per section 0 that fits. Two of those start at least three bytes apart:
+/// `GRIB` and `BUFR` can share only the `B`, as in `GRIBUFR`.
 fn message_after<E>(
     window: &[u8],
     from: usize,
@@ -1956,7 +1960,7 @@ mod tests {
     }
 
     /// A window packed with markers that each state an end past it costs one
-    /// four-byte read per marker, at most one per eight bytes of window.
+    /// four-byte read per marker, here one per eight bytes of window.
     #[test]
     fn a_window_of_decoys_costs_one_small_read_each() {
         let decoy = *b"BUFR\xff\xff\xff\x04";
@@ -2030,6 +2034,31 @@ mod tests {
             assert_eq!(detection, Detection::plain(Format::Unknown));
             let source = Counting::new(bytes.clone());
             assert_eq!(detection_from_source(&source).expect("reads"), detection);
+        }
+    }
+
+    /// A GRIB edition 3 or BUFR edition 5 marker at byte 0, with an HDF5
+    /// signature after a 512-byte userblock.
+    pub(super) fn unknown_edition_then_hdf5() -> [Vec<u8>; 2] {
+        [b"GRIB\0\0\0\x03".as_slice(), b"BUFR\0\0\x10\x05"].map(|marker| {
+            let mut bytes = signature_at(512, 1024);
+            bytes[..8].copy_from_slice(marker);
+            bytes
+        })
+    }
+
+    /// The marker's unknown edition is final over a source too: the HDF5
+    /// signature behind it is not looked for, so both answer `Unknown`.
+    #[test]
+    fn an_unknown_edition_at_byte_zero_hides_an_hdf5_signature() {
+        for bytes in unknown_edition_then_hdf5() {
+            assert_eq!(detect_from_bytes(&bytes), Format::Unknown);
+            let source = Counting::new(bytes.clone());
+            assert_eq!(
+                detection_from_source(&source).expect("reads"),
+                Detection::plain(Format::Unknown)
+            );
+            assert_eq!(source.served(), 8);
         }
     }
 
@@ -2153,6 +2182,10 @@ mod fs_tests {
     #[test]
     fn a_file_answers_as_bytes_do_on_unknown_editions_and_huge_decoys() {
         for bytes in super::tests::unknown_edition_then_grib2() {
+            let file = temp_file(".bin", &bytes);
+            assert_eq!(detect_format(path_of(&file)), Format::Unknown);
+        }
+        for bytes in super::tests::unknown_edition_then_hdf5() {
             let file = temp_file(".bin", &bytes);
             assert_eq!(detect_format(path_of(&file)), Format::Unknown);
         }
